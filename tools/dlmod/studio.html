@@ -62,7 +62,7 @@ canvas { display: block; }
 .tabs button { flex: 1; border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: none; color: var(--dim);
   padding: 7px 2px; font-size: 12px; }
 .tabs button.on { color: var(--text); border-bottom-color: var(--accent); }
-input[type=search], input[type=text] { font: inherit; color: var(--text); background: #23262e; border: 1px solid var(--line);
+input[type=search], input[type=text], input[type=password] { font: inherit; color: var(--text); background: #23262e; border: 1px solid var(--line);
   border-radius: 6px; padding: 6px 8px; width: 100%; }
 .chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 8px; }
 .chips button { font-size: 12px; padding: 3px 8px; border-radius: 99px; }
@@ -78,6 +78,22 @@ input[type=search], input[type=text] { font: inherit; color: var(--text); backgr
 .list button { font-size: 12px; padding: 2px 8px; }
 .list .yours { color: var(--ok); font-size: 12px; }
 .play { width: 28px; padding: 2px 0 !important; }
+/* Sounds tab: AI voice lines from VoiceStudio */
+.vs-connect { display: grid; grid-template-columns: 1fr auto; gap: 6px; margin-top: 8px; }
+.vs-key summary { font-size: 12px; color: var(--dim); cursor: pointer; margin-top: 6px; }
+.vs-key input { margin-top: 6px; }
+.vs-grid { display: grid; grid-template-columns: 64px 1fr; gap: 6px 8px; align-items: center; margin: 8px 0; }
+.vs-grid label { color: var(--dim); font-size: 12px; }
+.vs-grid input[type=number] { width: 100%; }
+.vs-check { display: flex; gap: 6px; align-items: center; font-size: 12px; margin: 4px 0; }
+#vsProgress .bar { margin: 8px 0 4px; }
+#vsSection .info a { color: var(--accent); }
+.info .bad { color: var(--bad); }
+.list .vs-text { font-size: 12px; color: var(--dim); max-width: 560px; cursor: text; }
+.list .vs-text.edited { color: var(--accent); }
+.list .vs-cell { white-space: nowrap; }
+.vs-state { font-size: 11px; color: var(--dim); margin-right: 4px; }
+.vs-state.made { color: var(--ok); } .vs-state.failed { color: var(--bad); cursor: help; } .vs-state.working { color: var(--accent); }
 .empty-panel { color: var(--dim); padding: 40px 0; text-align: center; }
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px; }
 .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px; display: flex; flex-direction: column; gap: 8px; }
@@ -328,6 +344,31 @@ input[type=search], input[type=text] { font: inherit; color: var(--text); backgr
     <div class="buttons"><button id="soundRestoreAll" disabled>Restore all of this hero's sounds</button></div>
     <div class="log" id="soundLog"></div>
   </section>
+  <section id="vsSection">
+    <h2>AI voice lines</h2>
+    <div class="info">Says the hero's voice lines, as the game's subtitles write them, in a voice from
+      <a href="https://github.com/debpalash/voicestudio" target="_blank" rel="noopener noreferrer">VoiceStudio</a> running on
+      this computer. Use a voice that is yours or that you may use.</div>
+    <div class="vs-connect"><input type="text" id="vsURL" spellcheck="false" placeholder="http://127.0.0.1:3900/elevenlabs"><button id="vsConnect">Connect</button></div>
+    <details class="vs-key"><summary>API key, for a VoiceStudio on another computer</summary>
+      <input type="password" id="vsKey" autocomplete="off" placeholder="Not needed on this computer">
+      <label class="vs-check"><input type="checkbox" id="vsForgetKey"> Forget the saved key</label>
+    </details>
+    <div class="vs-grid">
+      <label for="vsVoice">Voice</label><select id="vsVoice"><option value="">Connect first</option></select>
+      <label for="vsLanguage">Subtitles</label><select id="vsLanguage"><option value="english">English</option></select>
+      <label for="vsSpeed">Speed</label><input type="number" id="vsSpeed" min="0.7" max="1.2" step="0.05" value="1">
+      <label for="vsWorkers">At once</label><select id="vsWorkers"><option value="1">1 line at a time</option><option>2</option><option>3</option>
+        <option>4</option><option>5</option><option>6</option><option>7</option><option>8</option></select>
+    </div>
+    <label class="vs-check"><input type="checkbox" id="vsRedo"> Say lines made before again</label>
+    <label class="vs-check"><input type="checkbox" id="vsAutoInstall" checked> Install when done</label>
+    <button class="primary" id="vsAll" disabled>Say all of the hero's lines</button>
+    <div class="buttons"><button id="vsShown" disabled>Say the shown lines</button><button id="vsInstall" disabled>Install made lines</button></div>
+    <div class="buttons"><button id="vsPause" disabled>Pause</button><button id="vsStop" disabled>Stop</button></div>
+    <div id="vsProgress" hidden><div class="bar"><i id="vsBar"></i></div><div class="info" id="vsInfo"></div></div>
+    <div class="log" id="vsLog"></div>
+  </section>
   </div>
 
   <div id="tab-model">
@@ -435,7 +476,7 @@ input[type=search], input[type=text] { font: inherit; color: var(--text); backgr
   <div class="panel" id="soundsPanel" hidden>
     <div class="empty-panel" id="soundsEmpty">Pick a hero to see their sounds.</div>
     <table class="list" id="soundTable" hidden>
-      <thead><tr><th></th><th>Sound</th><th>Kind</th><th>Plays instead</th><th></th></tr></thead>
+      <thead><tr><th></th><th>Sound</th><th>Kind</th><th>Plays instead</th><th>AI voice</th><th></th></tr></thead>
       <tbody></tbody>
     </table>
     <audio id="player"></audio>
@@ -1183,7 +1224,10 @@ function renderSounds() {
   }
   const words = sounds.query.toLowerCase().split(/\s+/).filter(Boolean);
   const shown = sounds.list.filter(s => (sounds.group === "All" || s.group === sounds.group) &&
-    words.every(w => s.path.toLowerCase().includes(w) || (s.replaced || "").toLowerCase().includes(w)));
+    words.every(w => s.path.toLowerCase().includes(w) || (s.replaced || "").toLowerCase().includes(w) ||
+      (vs.lines.get(s.path)?.text || "").toLowerCase().includes(w)));
+  sounds.shown = shown;
+  vs.cells = new Map();
   const replaced = sounds.list.filter(s => s.replaced).length;
   $("soundInfo").innerHTML = `<b>${shown.length}</b> shown of ${sounds.list.length} · <b>${replaced}</b> replaced for this hero`;
   $("soundRestoreAll").disabled = !replaced;
@@ -1192,10 +1236,20 @@ function renderSounds() {
   for (const s of shown) {
     const row = document.createElement("tr");
     row.className = s.replaced ? "replaced" : "";
-    row.innerHTML = `<td><button class="play" title="Play the game's sound">▶</button></td><td class="name"></td><td class="tag"></td>
+    row.innerHTML = `<td><button class="play" title="Play the game's sound">▶</button></td><td class="name"><span></span><div class="vs-text" hidden></div></td><td class="tag"></td>
       <td>${s.replaced ? `<button class="play yoursPlay" title="Play yours">▶</button> <span class="yours"></span>` : ""}</td>
+      <td class="vs-cell"></td>
       <td><button class="replace">Replace…</button> ${s.replaced ? `<button class="restore">Restore</button>` : ""}</td>`;
-    row.querySelector(".name").textContent = s.name; row.querySelector(".name").title = s.path;
+    row.querySelector(".name span").textContent = s.name; row.querySelector(".name").title = s.path;
+    const line = vs.lines.get(s.path);
+    if (line) {
+      const said = row.querySelector(".vs-text");
+      said.hidden = false; said.textContent = line.text; said.classList.toggle("edited", !!line.gameText);
+      said.title = line.gameText ? `Your wording. The game's subtitle: ${line.gameText}` : "Click to change what is said";
+      said.onclick = () => editLine(s.path);
+      vs.cells.set(s.path, row.querySelector(".vs-cell"));
+      renderVoiceCell(s.path);
+    }
     row.querySelector(".tag").textContent = s.group;
     if (s.replaced) row.querySelector(".yours").textContent = s.replaced;
     row.querySelector(".play").onclick = () => playSound(s.path, "game");
@@ -1244,8 +1298,200 @@ for (const ev of ["dragover", "dragleave", "drop"]) $("soundDrop").addEventListe
   if (ev === "drop") replaceSounds([...e.dataTransfer.files]);
 });
 $("soundRestoreAll").onclick = () => restoreSounds(sounds.list.filter(s => s.replaced).map(s => s.path));
-tabHooks.sounds = [loadSounds];
-heroHooks.push(() => { if (tab === "sounds") loadSounds(); });
+
+// --- AI voice lines: VoiceStudio says the hero's lines in a chosen voice, one or several at once ---
+const vs = { ready: false, connected: false, lines: new Map(), cells: new Map(), states: new Map(), since: 0, status: null, active: false, timer: 0 };
+function vsLog(text, kind) { const line = document.createElement("div"); if (kind) line.className = kind; line.textContent = text; $("vsLog").append(line); $("vsLog").scrollTop = 1e9; }
+function vsChoice() {
+  return { hero: $("hero").value, voice: $("vsVoice").value, voiceName: $("vsVoice").selectedOptions[0]?.dataset.name || "", language: $("vsLanguage").value };
+}
+// sameRun: the run being reported is of the hero, voice and language on screen.
+function sameRun() { const st = vs.status, c = vsChoice(); return !!st && st.hero === c.hero && st.voice === c.voice && st.language === c.language; }
+function keyPlaceholder(hasKey) { $("vsKey").placeholder = hasKey ? "A key is saved; type to change it" : "Not needed on this computer"; }
+async function vsInit() {
+  if (vs.ready) return;
+  vs.ready = true;
+  try {
+    const r = await api("voices/settings"), s = r.settings;
+    $("vsURL").value = s.url; $("vsSpeed").value = s.speed || 1; $("vsWorkers").value = String(s.workers); $("vsAutoInstall").checked = s.installWhenDone;
+    $("vsLanguage").innerHTML = "";
+    for (const l of r.languages.length ? r.languages : ["english"]) $("vsLanguage").append(new Option(l[0].toUpperCase() + l.slice(1), l));
+    $("vsLanguage").value = s.language;
+    keyPlaceholder(r.hasKey);
+    vs.saved = s.voice;
+    if (s.voice) setVoices([{ id: s.voice, name: s.voiceName || s.voice }], s.voice);
+    loadVoiceLines();
+    connectVoices(true);
+  } catch (e) { vsLog(e.message, "bad"); }
+}
+function setVoices(list, chosen) {
+  const select = $("vsVoice");
+  select.innerHTML = "";
+  for (const v of list) { const o = new Option(v.category ? `${v.name} · ${v.category}` : v.name, v.id); o.dataset.name = v.name; select.append(o); }
+  if (!list.length) select.append(new Option("VoiceStudio has no voices yet", ""));
+  if (chosen && list.some(v => v.id === chosen)) select.value = chosen;
+  vsButtons();
+}
+async function connectVoices(quiet) {
+  try {
+    const r = await api("voices/connect", { url: $("vsURL").value.trim(), key: $("vsKey").value.trim(), forgetKey: $("vsForgetKey").checked });
+    $("vsURL").value = r.url; $("vsKey").value = ""; $("vsForgetKey").checked = false; keyPlaceholder(r.hasKey);
+    vs.connected = true;
+    const before = $("vsVoice").value || vs.saved;
+    setVoices(r.voices, before);
+    if (!quiet) vsLog(`Connected: VoiceStudio has ${r.voices.length} voice${r.voices.length === 1 ? "" : "s"}.`, "ok");
+    if ($("vsVoice").value !== before) loadVoiceLines();
+  } catch (e) { vs.connected = false; vsLog(e.message, quiet ? "" : "bad"); }
+  pollVoices();
+}
+async function loadVoiceLines() {
+  const c = vsChoice();
+  if (!c.hero) return;
+  try {
+    const r = await api("voices/lines", c);
+    if ($("hero").value !== c.hero) return; // the hero changed meanwhile
+    vs.lines = new Map(r.lines.map(l => [l.path, l]));
+    renderSounds();
+  } catch (e) { vs.lines = new Map(); vsLog(e.message, "bad"); }
+  vsButtons();
+}
+function renderVoiceCell(path) {
+  const cell = vs.cells.get(path), line = vs.lines.get(path);
+  if (!cell || !line) return;
+  const state = sameRun() ? vs.states.get(path) : null;
+  const status = state?.status || (line.made ? "made" : "");
+  cell.innerHTML = "";
+  if (line.made) {
+    const play = document.createElement("button");
+    play.className = "play"; play.textContent = "▶"; play.title = "Play what VoiceStudio said";
+    play.onclick = () => playVoice(path);
+    cell.append(play, " ");
+  }
+  const tag = document.createElement("span");
+  tag.className = "vs-state " + status;
+  tag.textContent = { made: "said", queued: "queued", working: "speaking…", failed: "failed" }[status] || "";
+  if (state?.error) tag.title = state.error;
+  const say = document.createElement("button");
+  say.textContent = line.made ? "Again" : "Say";
+  say.title = "Have VoiceStudio say this line";
+  say.disabled = status === "queued" || status === "working";
+  say.onclick = () => sayLines([path], true);
+  cell.append(tag, say);
+}
+function playVoice(path) {
+  const c = vsChoice(), player = $("player");
+  player.src = `/api/voices/audio?hero=${encodeURIComponent(c.hero)}&voice=${encodeURIComponent(c.voice)}&path=${encodeURIComponent(path)}&t=${TOKEN}&v=${Date.now()}`;
+  player.play().catch(e => vsLog("Cannot play: " + e.message, "bad"));
+}
+async function editLine(path) {
+  const line = vs.lines.get(path), c = vsChoice();
+  const text = prompt("What should be said? Leave it empty for the game's subtitle.", line.text);
+  if (text === null) return;
+  try {
+    const r = await api("voices/text", { hero: c.hero, language: c.language, path, text });
+    await loadVoiceLines();
+    if (c.voice && vs.connected && r.text) sayLines([path], true);
+  } catch (e) { vsLog(e.message, "bad"); }
+}
+async function sayLines(paths, redo) {
+  const c = vsChoice();
+  if (!c.voice) return vsLog("Pick a voice first; Connect lists VoiceStudio's voices.", "bad");
+  try {
+    const r = await api("voices/start", { ...c, paths, redo: redo ?? $("vsRedo").checked, workers: +$("vsWorkers").value,
+      speed: +$("vsSpeed").value === 1 ? 0 : +$("vsSpeed").value, installWhenDone: $("vsAutoInstall").checked });
+    if (!r.added) vsLog(paths.length === 1 ? "That line is being said already." :
+      "Every chosen line was said before. Tick “Say lines made before again” to have them said again.");
+    else if (paths.length !== 1) vsLog(`${r.added} line${r.added === 1 ? "" : "s"} to say.`);
+  } catch (e) { vsLog(e.message, "bad"); }
+  vs.since = 0; vs.states.clear();
+  for (const path of vs.cells.keys()) renderVoiceCell(path);
+  pollVoices();
+}
+function duration(seconds) {
+  if (seconds < 90) return `${Math.max(1, Math.round(seconds))} s`;
+  const minutes = Math.round(seconds / 60);
+  return minutes < 90 ? `${minutes} min` : `${Math.floor(minutes / 60)} h ${minutes % 60} min`;
+}
+async function pollVoices() {
+  clearTimeout(vs.timer);
+  let st;
+  try { st = await api("voices/status", { since: vs.since }); }
+  catch (e) { vs.timer = setTimeout(pollVoices, 3000); return; }
+  if (st.seq < vs.since) { vs.since = 0; vs.states.clear(); return pollVoices(); } // a new run began
+  vs.status = st.seq ? st : null; vs.since = st.seq;
+  for (const [path, state] of Object.entries(st.changes || {})) {
+    vs.states.set(path, state);
+    const line = vs.lines.get(path);
+    if (line && state.status === "made" && sameRun()) line.made = true;
+    renderVoiceCell(path);
+  }
+  renderVoiceProgress();
+  const active = !!(st.running || st.installing);
+  if (active) vs.timer = setTimeout(pollVoices, 1000);
+  else if (vs.active) { // it has just finished
+    if (st.message) vsLog(st.message, st.failed ? "" : "ok");
+    sounds.list = []; loadSounds();
+  }
+  vs.active = active;
+}
+function renderVoiceProgress() {
+  const st = vs.status;
+  $("vsProgress").hidden = !st;
+  if (st) {
+    const total = st.made + st.failed + st.queued + st.active, finished = st.made + st.failed;
+    $("vsBar").style.width = total ? `${100 * finished / total}%` : "0";
+    const info = $("vsInfo");
+    info.innerHTML = "";
+    const add = (text, tag) => { const e = document.createElement(tag || "span"); e.textContent = text; info.append(e); return e; };
+    add(st.heroName, "b"); add(" in "); add(st.voiceName, "b"); add(`: ${st.made} of ${total} said`);
+    if (st.failed) { add(" · "); add(`${st.failed} failed`).className = "bad"; }
+    if (st.running) {
+      add(` · ${st.workers === 1 ? "one at a time" : st.workers + " at once"}`);
+      if (finished && st.queued + st.active && !st.paused) add(` · about ${duration((st.queued + st.active) * st.elapsed / finished)} left`);
+    }
+    if (st.paused) add(" · paused");
+    if (st.installing) add(" · installing…");
+    if (st.message) add(st.message, "div");
+  }
+  vsButtons();
+}
+function vsButtons() {
+  const st = vs.status, running = !!st?.running, c = vsChoice();
+  const can = !!(c.hero && c.voice && vs.connected && vs.lines.size);
+  $("vsAll").disabled = $("vsShown").disabled = !can;
+  $("vsAll").textContent = vs.lines.size ? `Say all ${vs.lines.size} of the hero's lines` : "Say all of the hero's lines";
+  $("vsInstall").disabled = !c.voice || ![...vs.lines.values()].some(l => l.made) || !!st?.installing;
+  $("vsPause").disabled = $("vsStop").disabled = !running;
+  $("vsPause").textContent = st?.paused && running ? "Resume" : "Pause";
+}
+async function controlVoices(action, extra) {
+  try { await api("voices/control", { action, ...extra }); } catch (e) { vsLog(e.message, "bad"); }
+  pollVoices();
+}
+$("vsConnect").onclick = () => connectVoices(false);
+$("vsVoice").onchange = () => { vs.saved = $("vsVoice").value; loadVoiceLines(); renderVoiceProgress(); };
+$("vsLanguage").onchange = () => loadVoiceLines();
+$("vsWorkers").onchange = () => { if (vs.status?.running) controlVoices("workers", { workers: +$("vsWorkers").value }); };
+$("vsAll").onclick = () => sayLines([...vs.lines.keys()]);
+$("vsShown").onclick = () => {
+  const paths = (sounds.shown || []).map(s => s.path).filter(p => vs.lines.has(p));
+  if (!paths.length) return vsLog("None of the shown sounds is a voice line.", "bad");
+  sayLines(paths);
+};
+$("vsPause").onclick = () => controlVoices(vs.status?.paused ? "resume" : "pause");
+$("vsStop").onclick = () => { if (confirm("Stop saying lines? The lines said so far are kept.")) controlVoices("stop"); };
+$("vsInstall").onclick = async () => {
+  busy("Compiling the lines and installing…");
+  try {
+    const r = await api("voices/install", vsChoice());
+    for (const m of r.messages) vsLog(m, "ok");
+    for (const m of r.problems || []) vsLog(m, "bad");
+    sounds.list = []; await loadSounds();
+  } catch (e) { vsLog(e.message, "bad"); }
+  busy();
+};
+tabHooks.sounds = [loadSounds, vsInit];
+heroHooks.push(() => { if (tab === "sounds") { loadSounds(); if (vs.ready) loadVoiceLines(); } });
 
 // --- images: the hero's cards, portraits and ability icons ---
 const images = { hero: null, list: [], group: "All", stamp: Date.now() };

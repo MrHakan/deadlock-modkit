@@ -1,8 +1,8 @@
 # dlmod
 
-`dlmod` is an 8 MB program in [`tools/dlmod`](../tools/dlmod). It uses only Go's standard library and has no installer or background service. It finds Deadlock through Steam, copies mods into `game/citadel/addons` under free `pakNN_dir.vpk` names, and edits `gameinfo.gi` so the game loads that folder. It works with any VPK mod and installs `.zip`, `.rar` and `.7z` downloads. It goes online only when you browse or download mods or update the HUD, through the `curl` that comes with Windows 10 and later, which keeps dlmod half the size it would be with its own HTTPS code. `.rar` and `.7z` archives are opened with the `tar.exe` that also comes with Windows (or 7-Zip, if installed).
+`dlmod` is an 8 MB program in [`tools/dlmod`](../tools/dlmod). It uses only Go's standard library and has no installer or background service. It finds Deadlock through Steam, copies mods into `game/citadel/addons` under free `pakNN_dir.vpk` names, and edits `gameinfo.gi` so the game loads that folder. It works with any VPK mod and installs `.zip`, `.rar` and `.7z` downloads. It goes online only when you browse or download mods or update the HUD (and, when you use them, for the character creator and a VoiceStudio of your own), through the `curl` that comes with Windows 10 and later, which keeps dlmod half the size it would be with its own HTTPS code. `.rar` and `.7z` archives are opened with the `tar.exe` that also comes with Windows (or 7-Zip, if installed).
 
-It also builds mods of its own: [custom characters](custom-characters.md) (models, hero select screens, cards, icons, ability models, effects, text) and custom sounds.
+It also builds mods of its own: [custom characters](custom-characters.md) (models, hero select screens, cards, icons, ability models, effects, text) and custom sounds, including a hero's voice lines said in another voice.
 
 ## The mod list
 
@@ -55,6 +55,20 @@ dlmod starts with kitty in kitty and Ghostty and sixel in WezTerm and foot. Else
 ![The sounds screen filtered to Haze and "kill", with two voice lines replaced by a dropped .wav file](images/dlmod-sounds.png)
 
 dlmod compiles the file into the game's sound format itself, with no Valve tools, Blender or Source 2 Viewer. The format follows [ValveResourceFormat](https://github.com/ValveResourceFormat/ValveResourceFormat): an empty `DATA` block, a `CTRL` block describing the audio in binary KeyValues3, and the audio after it. Compiling the MP3 inside one of Valve's own sounds reproduces every field Valve's compiler wrote. All replacements go into one mod, *Custom sounds*, which dlmod rebuilds and reinstalls after every change. The list of replaced sounds is kept in `game/dlmod/sounds`.
+
+### Voice lines in another voice
+
+The studio's Sounds tab (`dlmod studio`) can have [VoiceStudio](https://github.com/debpalash/voicestudio) say a hero's voice lines in a voice you made there. VoiceStudio is a separate, open-source speech app that runs on your computer. dlmod talks to its ElevenLabs-style API, at `http://127.0.0.1:3900/elevenlabs` unless you change it.
+
+1. Start VoiceStudio and add a voice: a recording of your own voice, or of one you may use.
+2. In the studio, pick the hero, open Sounds, press **Connect** under *AI voice lines* and pick the voice.
+3. Press **Say all of the hero's lines**, or search the list and press **Say the shown lines**. *At once* sets how many lines VoiceStudio says at the same time: 1 says them one by one, and more is faster when the computer running VoiceStudio has room for it. It can be changed, paused or stopped while the lines are being said.
+
+Each line says the game's subtitle for it, without stage directions such as `<sigh>`. *Subtitles* picks the language (the game has 29). Haze has about 1,870 lines, pings included. Click a line's text to change what is said, and the line is said again. Lines said before are left out unless *Say lines made before again* is ticked, so a stopped run carries on where it stopped.
+
+The lines are kept in `game/dlmod/voices/<hero>/<voice>/`, one file per game sound. With *Install when done* ticked, a finished run compiles them into the *Custom sounds* mod. **Install made lines** does the same at any time, and *Restore all of this hero's sounds* puts the game's own back.
+
+If VoiceStudio stops answering, the run pauses and keeps the line, and **Resume** carries on. Five failed lines in a row pause it too. A VoiceStudio on another computer is reached over HTTPS only, with its API key, which dlmod keeps in `game/dlmod/voices/key`. VoiceStudio marks what it makes with its AI watermark.
 
 ## Commands
 

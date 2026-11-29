@@ -58,6 +58,14 @@ func (p *replacementProject) save() error {
 
 // add stores a compiled replacement for a game path, named by its content, and records it.
 func (p *replacementProject) add(gamePath, source string, compiled []byte) error {
+	if err := p.put(gamePath, source, compiled); err != nil {
+		return err
+	}
+	return p.save()
+}
+
+// put is add without saving replaced.json, for adding many at once and saving once after.
+func (p *replacementProject) put(gamePath, source string, compiled []byte) error {
 	sum := sha1.Sum(compiled)
 	name := hex.EncodeToString(sum[:10]) + filepath.Ext(gamePath)
 	folder := filepath.Join(p.dir, "files")
@@ -68,7 +76,7 @@ func (p *replacementProject) add(gamePath, source string, compiled []byte) error
 		return err
 	}
 	p.Replaced[gamePath] = replacement{Source: source, Compiled: name}
-	return p.save()
+	return nil
 }
 
 // read returns the compiled replacement of a game path.

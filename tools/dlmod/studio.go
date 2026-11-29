@@ -59,6 +59,9 @@ type studio struct {
 	// The Create tab: the files dlmod meshy reads, and each hero's creation.
 	workIndex *source2.VPKIndex
 	sessions  map[string]*creatorSession
+
+	// The Sounds tab's AI voice lines (studio_voices.go).
+	voice voiceWork
 }
 
 // studioOptions are the page's settings, as ImportOptions takes them.
@@ -192,6 +195,7 @@ func (s *studio) routes() http.Handler {
 	api("sound", s.soundAudio)
 	api("sounds/replace", s.soundReplace)
 	api("sounds/restore", s.soundRestore)
+	s.voiceRoutes(api)
 	api("images", s.imageList)
 	api("image", s.imageFile)
 	api("images/replace", s.imageReplace)
