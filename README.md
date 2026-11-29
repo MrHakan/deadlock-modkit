@@ -4,8 +4,8 @@ Make Deadlock your own. This repository has three tools:
 
 | Tool | What it does | Read more |
 | --- | --- | --- |
-| **Character kit** | Replace a hero with a character of your own: the 3D model, the hero select screen, the cards and portraits, the ability icons, the models its abilities throw, the colours of its effects and its name. Ready-made [Meshy](https://www.meshy.ai) prompts for all 44 heroes. | [Custom characters](docs/custom-characters.md), [`meshy/`](meshy/) |
-| **dlmod** | A small mod manager in the terminal. It installs mods, switches them on and off, browses GameBanana with picture previews, replaces game sounds, and repairs the game's mod loading after updates. The character kit is part of it. | [dlmod](docs/dlmod.md) |
+| **Character kit** | Replace a hero with a character of your own: the 3D model, the hero select screen, the cards and portraits, the ability icons, the models its abilities throw, the colours of its effects and its name. A creator in the browser makes each piece with [Meshy](https://www.meshy.ai), and ready-made prompts cover all 44 heroes. A character saves to one file to keep or share. | [Custom characters](docs/custom-characters.md), [`meshy/`](meshy/) |
+| **dlmod** | A small mod manager in the terminal. It installs mods, switches them on and off, browses GameBanana with picture previews, replaces game sounds, has a hero's voice lines said in another voice, and repairs the game's mod loading after updates. The character kit is part of it. | [dlmod](docs/dlmod.md) |
 | **Counter Intelligence HUD** | An in-game panel that suggests counter items against the enemy lineup, with match data, lane counters and patch warnings. | [Counter Intelligence](docs/counter-intelligence.md) |
 
 | dlmod | Model studio |
@@ -49,7 +49,9 @@ Then open [`meshy/haze/prompts.md`](meshy/haze/prompts.md), generate each step i
 dlmod apply meshy/haze
 ```
 
-Or do it all in one page: `dlmod studio` opens the **Create** tab, which asks a few questions about your character, runs each Meshy step with a progress bar and shows the pictures as they arrive, then rigs the 3D model on the hero and installs it. See [the character creator](docs/custom-characters.md#the-character-creator). The **Abilities** tab then shows each ability with the installed icons, effect colours and models next to the game's own, without starting the game ([checking abilities](docs/custom-characters.md#checking-abilities-without-the-game)).
+Or do it all in one page: `dlmod studio` opens the **Create** tab, which asks a few questions about your character, runs each Meshy step with a progress bar and shows the pictures as they arrive, then rigs the 3D model on the hero and installs it. You can add up to four pictures of your own for Meshy to draw from, make several pictures at once and edit one you almost like. See [the character creator](docs/custom-characters.md#the-character-creator). A finished character saves to one `.dlmodchar` file, so you can keep several per hero, switch between them and share them (`dlmod pack`, `dlmod unpack`).
+
+Before you play, the **Model** tab plays the hero's own animations on your model and checks the rig against them, and the **Abilities** tab shows each ability with the installed icons, effect colours and models next to the game's own ([checking abilities](docs/custom-characters.md#checking-abilities-without-the-game)). `dlmod play haze` then starts the game straight in the Hero Sandbox as Haze ([trying it in the game](docs/custom-characters.md#trying-it-in-the-game)).
 
 Each piece also has a command of its own (`dlmod model`, `select`, `image`, `icons`, `prop`, `paint`, `text`), and every piece can be switched off again in `dlmod list`. No Valve tools, Blender or Source 2 Viewer are needed: dlmod reads and writes the game's files itself.
 
@@ -62,19 +64,25 @@ Putting a character that looks nothing like the hero into the game showed how De
 - **The hero select screen is a small 3D map** per hero, with its own model, props, lights and camera. The name above it is an SVG, and the tag colours come from one stylesheet for all heroes.
 - **Some bones are special.** One never moves, one has its rest pose turned on its side, and the muzzle bones are not animated at all, so moving them moves where the shots start.
 
+## A hero in another voice
+
+[VoiceStudio](https://github.com/debpalash/voicestudio) is a free speech app that runs on your computer. With it open, the studio's **Sounds** tab says every voice line of a hero, pings included, in a voice you made there, using the words of the game's subtitles. Haze has about 1,870 lines. They are said one at a time or up to eight at once, a run can be paused and carried on later, and any line can be reworded and said again. The lines install as the *Custom sounds* mod, and *Restore* puts the game's own back. Use a voice that is yours or that you may use. See [voice lines in another voice](docs/dlmod.md#voice-lines-in-another-voice).
+
 ## dlmod in 30 seconds
 
-1. From [GitLab Releases](https://gitlab.com/mrhakan/deadlock-modkit/-/releases), download `dlmod-windows-amd64.exe` (on Linux, `dlmod-linux-amd64`).
+1. From [GitHub Releases](https://github.com/MrHakan/deadlock-modkit/releases), download `dlmod-windows-amd64.exe` (on Linux, `dlmod-linux-amd64`).
 2. Close Deadlock and drag any mod (`.zip`, `.rar`, `.7z` or `.vpk`) onto it.
 3. Start Deadlock.
 
-Double-click dlmod to see every mod, switch them on and off, browse mods online (`b`) and replace sounds (`s`). After a game update, press `r` (or start the game with `dlmod play`) to make the game load mods again. Everything else is in [the dlmod guide](docs/dlmod.md).
+Double-click dlmod to see every mod, switch them on and off, browse mods online (`b`) and replace sounds (`s`). After a game update, press `r` (or start the game with `dlmod play`) to make the game load mods again. `dlmod deps`, or the studio's **Setup** tab, checks what dlmod uses besides itself (curl, tar or 7-Zip for archives, a Meshy key, VoiceStudio) and says where to get what is missing. Everything else is in [the dlmod guide](docs/dlmod.md).
 
 ## Install the Counter Intelligence HUD
 
 Close Deadlock first, and use one install method only: two tools editing the same game fight over `gameinfo.gi`.
 
-**With dlmod.** Download the HUD ZIP and dlmod from [GitLab Releases](https://gitlab.com/mrhakan/deadlock-modkit/-/releases), drag the ZIP onto dlmod, and start Deadlock. `u` in dlmod (or `dlmod update`) installs the HUD built for your game build later.
+The newest HUD is in [v0.5.0](https://github.com/MrHakan/deadlock-modkit/releases/tag/v0.5.0) and was built for client build 6864. Deadlock has moved to build 6883 since, and a HUD built for an older build can stop the game from starting, so keep it switched off until a HUD for 6883 is released.
+
+**With dlmod.** Download the HUD ZIP and dlmod from [GitHub Releases](https://github.com/MrHakan/deadlock-modkit/releases), drag the ZIP onto dlmod, and start Deadlock. `u` in dlmod (or `dlmod update`) installs the HUD built for your game build once one is released.
 
 **With Deadlock Mod Manager.** In Deadlock Mod Manager v2.3.0, open **Mods Library → Add Local Mod**, import the ZIP, enable it and launch Deadlock through Mod Manager.
 
