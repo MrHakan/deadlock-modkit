@@ -20,66 +20,62 @@ import (
 	"unicode/utf16"
 )
 
-// dlmod only goes online for "dlmod update", browsing mods and the character creator. "dlmod
-// update" downloads the Counter Intelligence HUD built for the installed game build from the
-// project's GitLab releases. Everything else works offline.
+// dlmod only goes online for "dlmod update", browsing mods, the character creator and VoiceStudio.
+// "dlmod update" downloads the Counter Intelligence HUD built for the installed game build from the
+// project's GitHub releases. Everything else works offline.
 //
 // Downloads go through the system's curl, which Windows 10 and later include and Linux systems
 // have, rather than Go's HTTP and TLS stack, which would double the size of dlmod. curl also
 // brings proxy settings, redirects and the system's certificate store.
 
 // projectURL is the project's home page, for messages.
-const projectURL = "https://gitlab.com/mrhakan/deadlock-modkit"
+const projectURL = "https://github.com/MrHakan/deadlock-modkit"
 
-// releasesURL lists the project's releases, newest first. It names the project by its number,
-// which survives a rename and avoids an escaped slash in the path. Tests point it at a local
-// server.
-var releasesURL = "https://gitlab.com/api/v4/projects/89335829/releases?per_page=100"
+// releasesURL lists the project's releases, newest first. Tests point it at a local server.
+var releasesURL = "https://api.github.com/repos/MrHakan/deadlock-modkit/releases?per_page=100"
 
 // releasesPerPage matches per_page in releasesURL; maxReleasePages bounds how far back to look.
 const releasesPerPage, maxReleasePages = 100, 20
 
 var hudAssetName = regexp.MustCompile(`^deadlock-counter-intelligence-(\d+)-hud-en\.zip$`)
 
-// releaseLink is one file attached to a GitLab release. direct_asset_url is the release's
-// permanent address for it, which redirects to the file.
-type releaseLink struct {
-	Name      string `json:"name"`
-	URL       string `json:"url"`
-	DirectURL string `json:"direct_asset_url"`
+// releaseAsset is one file attached to a GitHub release. GitHub publishes each file's SHA-256 as
+// its digest.
+type releaseAsset struct {
+	Name   string `json:"name"`
+	URL    string `json:"browser_download_url"`
+	Size   int64  `json:"size"`
+	Digest string `json:"digest"` // "sha256:<hex>"
 }
 
-// address prefers the release's own address for the file, and accepts only HTTPS.
-func (l releaseLink) address() (string, error) {
-	for _, candidate := range []string{l.DirectURL, l.URL} {
-		if candidate != "" && allowedURL(candidate) == nil {
-			return candidate, nil
-		}
+// address is the file's download address, which must be HTTPS.
+func (a releaseAsset) address() (string, error) {
+	if a.URL != "" && allowedURL(a.URL) == nil {
+		return a.URL, nil
 	}
-	return "", fmt.Errorf("the release lists %s without an HTTPS address", l.Name)
+	return "", fmt.Errorf("the release lists %s without an HTTPS address", a.Name)
 }
 
 type release struct {
-	Tag        string `json:"tag_name"`
-	Upcoming   bool   `json:"upcoming_release"`
-	ReleasedAt string `json:"released_at"`
-	Assets     struct {
-		Links []releaseLink `json:"links"`
-	} `json:"assets"`
+	Tag         string         `json:"tag_name"`
+	Draft       bool           `json:"draft"`
+	Prerelease  bool           `json:"prerelease"`
+	PublishedAt string         `json:"published_at"`
+	Assets      []releaseAsset `json:"assets"`
 }
 
-// published leaves out releases dated in the future and pre-releases (a tag such as v0.4.1-beta).
+// published leaves out drafts and pre-releases (marked as such, or a tag such as v0.4.1-beta).
 func (r release) published() bool {
-	return !r.Upcoming && !strings.Contains(r.Tag, "-")
+	return !r.Draft && !r.Prerelease && !strings.Contains(r.Tag, "-")
 }
 
-func (r release) link(name string) (releaseLink, bool) {
-	for _, link := range r.Assets.Links {
-		if link.Name == name {
-			return link, true
+func (r release) asset(name string) (releaseAsset, bool) {
+	for _, a := range r.Assets {
+		if a.Name == name {
+			return a, true
 		}
 	}
-	return releaseLink{}, false
+	return releaseAsset{}, false
 }
 
 // allowLocalHTTP lets plain HTTP to this computer through: for the tests' stand-in servers, and
@@ -131,7 +127,7 @@ func fetch(address string, w io.Writer) error {
 	if err := command.Run(); err != nil {
 		if errors.Is(err, exec.ErrNotFound) {
 			return errors.New("curl was not found; it comes with Windows 10 and later. Download the HUD from " +
-				projectURL + "/-/releases instead and drag it onto dlmod")
+				projectURL + "/releases instead and drag it onto dlmod")
 		}
 		detail := strings.TrimSpace(problems.String())
 		if match := curlStatus.FindStringSubmatch(detail); match != nil {
@@ -207,10 +203,11 @@ func decodeText(data []byte) string {
 	return strings.TrimPrefix(string(data), string(rune(0xFEFF)))
 }
 
-// newestFirst orders releases by their release date, newest first, as GitLab lists them.
+// newestFirst orders releases by when they were published, newest first. GitHub lists them by
+// when their tags were made, which can differ.
 func newestFirst(releases []release) {
 	stamp := func(r release) time.Time {
-		parsed, _ := time.Parse(time.RFC3339, r.ReleasedAt)
+		parsed, _ := time.Parse(time.RFC3339, r.PublishedAt)
 		return parsed
 	}
 	sort.SliceStable(releases, func(i, j int) bool { return stamp(releases[i]).After(stamp(releases[j])) })
@@ -218,28 +215,28 @@ func newestFirst(releases []release) {
 
 // hudRelease finds the newest published release with a HUD for the game build, and otherwise
 // reports the newest build any release covers.
-func hudRelease(releases []release, build int) (release, releaseLink, int, string) {
+func hudRelease(releases []release, build int) (release, releaseAsset, int, string) {
 	newestFirst(releases)
 	newest, newestTag := 0, ""
 	for _, candidate := range releases {
 		if !candidate.published() {
 			continue
 		}
-		for _, link := range candidate.Assets.Links {
-			match := hudAssetName.FindStringSubmatch(link.Name)
+		for _, file := range candidate.Assets {
+			match := hudAssetName.FindStringSubmatch(file.Name)
 			if match == nil {
 				continue
 			}
 			assetBuild, _ := strconv.Atoi(match[1])
 			if assetBuild == build {
-				return candidate, link, assetBuild, candidate.Tag
+				return candidate, file, assetBuild, candidate.Tag
 			}
 			if assetBuild > newest {
 				newest, newestTag = assetBuild, candidate.Tag
 			}
 		}
 	}
-	return release{}, releaseLink{}, newest, newestTag
+	return release{}, releaseAsset{}, newest, newestTag
 }
 
 // downloadFile writes a file to disk and returns its SHA-256.
@@ -260,14 +257,19 @@ func downloadFile(address, target string, total int64, label string, p prompter)
 	return hex.EncodeToString(hash.Sum(nil)), err
 }
 
-// releaseChecksum downloads the "<file>.sha256" published next to a release file. A release
-// without one is refused: the checksum is what tells a complete download from a broken one.
-func releaseChecksum(found release, name string) (string, error) {
-	link, ok := found.link(name + ".sha256")
-	if !ok {
-		return "", fmt.Errorf("release %s has no %s.sha256 to check the download against; nothing was downloaded", found.Tag, name)
+// releaseChecksum is the SHA-256 a release file must have: the digest GitHub published for it, or
+// else a "<file>.sha256" published next to it. A file with neither is refused: the checksum is
+// what tells a complete download from a broken one.
+func releaseChecksum(found release, file releaseAsset) (string, error) {
+	name := file.Name
+	if digest, ok := strings.CutPrefix(file.Digest, "sha256:"); ok && len(digest) == 64 && sha256Hex.MatchString(digest) {
+		return strings.ToLower(digest), nil
 	}
-	address, err := link.address()
+	sidecar, ok := found.asset(name + ".sha256")
+	if !ok {
+		return "", fmt.Errorf("release %s has no checksum for %s to check the download against; nothing was downloaded", found.Tag, name)
+	}
+	address, err := sidecar.address()
 	if err != nil {
 		return "", err
 	}
@@ -289,11 +291,11 @@ func (s *Store) updateHUD(p prompter) error {
 	if build == 0 {
 		return errors.New("the game build is unknown because game/citadel/steam.inf is missing")
 	}
-	// GitLab lists 100 releases a page, newest first; older pages are read only until one has a
-	// HUD for this build (a game update brings a release a day, so an old build's may be far back).
+	// GitHub lists up to 100 releases a page, newest first; older pages are read only until one has
+	// a HUD for this build (a game update brings a release a day, so an old build's may be far back).
 	var releases []release
 	var found release
-	var asset releaseLink
+	var asset releaseAsset
 	var newest int
 	var newestTag string
 	for page := 1; page <= maxReleasePages; page++ {
@@ -301,16 +303,16 @@ func (s *Store) updateHUD(p prompter) error {
 		if err := fetch(releasesURL+"&page="+strconv.Itoa(page), &listing); err != nil {
 			var status *statusError
 			if errors.As(err, &status) && status.Status == 404 {
-				return fmt.Errorf("GitLab did not find the project's releases (%s). The project or its releases may not be public", projectURL)
+				return fmt.Errorf("GitHub did not find the project's releases (%s). The project or its releases may not be public", projectURL)
 			}
-			if errors.As(err, &status) && status.Status == 429 {
-				return errors.New("GitLab is limiting requests right now; try again in a few minutes")
+			if errors.As(err, &status) && (status.Status == 403 || status.Status == 429) {
+				return errors.New("GitHub is limiting requests from this address right now (60 an hour without an account); try again later")
 			}
 			return err
 		}
 		var batch []release
 		if err := json.Unmarshal(listing.Bytes(), &batch); err != nil {
-			return fmt.Errorf("unexpected answer from GitLab: %v", err)
+			return fmt.Errorf("unexpected answer from GitHub: %v", err)
 		}
 		releases = append(releases, batch...)
 		if found, asset, newest, newestTag = hudRelease(releases, build); asset.Name != "" || len(batch) < releasesPerPage {
@@ -324,7 +326,7 @@ func (s *Store) updateHUD(p prompter) error {
 		}
 		return fmt.Errorf("no release has a HUD for game build %d", build)
 	}
-	want, err := releaseChecksum(found, asset.Name)
+	want, err := releaseChecksum(found, asset)
 	if err != nil {
 		return err
 	}
@@ -338,7 +340,7 @@ func (s *Store) updateHUD(p prompter) error {
 	}
 	target := filepath.Join(folder, asset.Name)
 	defer os.Remove(target)
-	sum, err := downloadFile(address, target, 0, asset.Name, p)
+	sum, err := downloadFile(address, target, asset.Size, asset.Name, p)
 	if err != nil {
 		return err
 	}

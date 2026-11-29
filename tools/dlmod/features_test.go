@@ -98,21 +98,25 @@ func TestProfilesSwitchBetweenSetsOfMods(t *testing.T) {
 	}
 }
 
-// newRelease builds a GitLab release with its files.
-func newRelease(tag, date string, links ...releaseLink) release {
-	r := release{Tag: tag, ReleasedAt: date}
-	r.Assets.Links = links
-	return r
+// newRelease builds a GitHub release with its files.
+func newRelease(tag, date string, files ...releaseAsset) release {
+	return release{Tag: tag, PublishedAt: date, Assets: files}
 }
 
-// releaseFile links a file the fake server serves, through the release's own address, which
-// redirects to the file as GitLab's does.
-func releaseFile(base, tag, name string) releaseLink {
-	return releaseLink{Name: name, URL: base + "/download/" + name, DirectURL: base + "/-/releases/" + tag + "/downloads/" + name}
+// releaseFile is a file the fake server serves. Its download address redirects to the file, as
+// GitHub's does.
+func releaseFile(base, tag, name string) releaseAsset {
+	return releaseAsset{Name: name, URL: base + "/MrHakan/deadlock-modkit/releases/download/" + tag + "/" + name}
 }
 
-// fakeGitLab serves a release list and the files it names.
-func fakeGitLab(t *testing.T, files map[string][]byte, releases func(base string) []release) *httptest.Server {
+// withDigest is a release file with the SHA-256 GitHub publishes for it.
+func withDigest(file releaseAsset, data []byte) releaseAsset {
+	file.Digest = "sha256:" + sha256Of(data)
+	return file
+}
+
+// fakeGitHub serves a release list and the files it names.
+func fakeGitHub(t *testing.T, files map[string][]byte, releases func(base string) []release) *httptest.Server {
 	t.Helper()
 	var server *httptest.Server
 	server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -124,7 +128,7 @@ func fakeGitLab(t *testing.T, files map[string][]byte, releases func(base string
 			json.NewEncoder(w).Encode(releases(server.URL))
 			return
 		}
-		if strings.HasPrefix(r.URL.Path, "/-/releases/") {
+		if strings.HasPrefix(r.URL.Path, "/MrHakan/deadlock-modkit/releases/download/") {
 			name := r.URL.Path[strings.LastIndex(r.URL.Path, "/")+1:]
 			http.Redirect(w, r, "/download/"+name, http.StatusFound)
 			return
@@ -154,18 +158,16 @@ func TestUpdateInstallsTheHUDForTheGameBuild(t *testing.T) {
 	zipData, _ := os.ReadFile(hud)
 	const name6864 = "deadlock-counter-intelligence-6864-hud-en.zip"
 	const name6870 = "deadlock-counter-intelligence-6870-hud-en.zip"
-	// The checksum as sha256sum writes it.
-	sidecar := []byte(sha256Of(zipData) + "  " + name6864 + "\n")
-	fakeGitLab(t, map[string][]byte{name6864: zipData, name6864 + ".sha256": sidecar, name6870: []byte("newer")}, func(base string) []release {
-		upcoming := newRelease("v0.5.0", "2099-01-01T00:00:00.000Z", releaseFile(base, "v0.5.0", name6864))
-		upcoming.Upcoming = true
+	fakeGitHub(t, map[string][]byte{name6864: zipData, name6870: []byte("newer")}, func(base string) []release {
+		draft := newRelease("v0.5.0", "2099-01-01T00:00:00Z", releaseFile(base, "v0.5.0", name6864))
+		draft.Draft = true
 		// Listed out of order: the newest release by date wins.
 		return []release{
-			newRelease("v0.3.0", "2026-03-01T10:00:00.000Z", releaseFile(base, "v0.3.0", name6864), releaseFile(base, "v0.3.0", name6864+".sha256")),
-			upcoming,
-			newRelease("v0.4.1-beta", "2026-05-01T10:00:00.000Z", releaseFile(base, "v0.4.1-beta", name6864)),
-			newRelease("v0.4.0", "2026-04-01T10:00:00.000Z", releaseFile(base, "v0.4.0", name6870), releaseFile(base, "v0.4.0", "dlmod-windows-amd64.exe")),
-			newRelease("v0.2.0", "2026-02-01T10:00:00.000Z", releaseFile(base, "v0.2.0", name6864)),
+			newRelease("v0.3.0", "2026-03-01T10:00:00Z", withDigest(releaseFile(base, "v0.3.0", name6864), zipData)),
+			draft,
+			newRelease("v0.4.1-beta", "2026-05-01T10:00:00Z", releaseFile(base, "v0.4.1-beta", name6864)),
+			newRelease("v0.4.0", "2026-04-01T10:00:00Z", releaseFile(base, "v0.4.0", name6870), releaseFile(base, "v0.4.0", "dlmod-windows-amd64.exe")),
+			newRelease("v0.2.0", "2026-02-01T10:00:00Z", releaseFile(base, "v0.2.0", name6864)),
 		}
 	})
 	store, _ := openStore(game.Game)
@@ -189,26 +191,52 @@ func TestUpdateInstallsTheHUDForTheGameBuild(t *testing.T) {
 	}
 }
 
+// A release file without GitHub's digest is checked against a "<file>.sha256" next to it.
+func TestUpdateChecksAgainstASidecar(t *testing.T) {
+	game := newFakeGame(t)
+	hud := writeZip(t, filepath.Join(t.TempDir(), "hud.zip"), map[string][]byte{
+		"pak01_dir.vpk": buildVPK(2, "panorama/layout/hud.vxml_c", "panorama/scripts/dci_hud.vts_c"),
+	})
+	zipData, _ := os.ReadFile(hud)
+	const name = "deadlock-counter-intelligence-6864-hud-en.zip"
+	// The checksum as sha256sum writes it.
+	sidecar := []byte(sha256Of(zipData) + "  " + name + "\n")
+	fakeGitHub(t, map[string][]byte{name: zipData, name + ".sha256": sidecar}, func(base string) []release {
+		return []release{newRelease("v0.3.0", "2026-03-01T10:00:00Z", releaseFile(base, "v0.3.0", name), releaseFile(base, "v0.3.0", name+".sha256"))}
+	})
+	store, _ := openStore(game.Game)
+	if err := store.updateHUD(quietUI("")); err != nil {
+		t.Fatal(err)
+	}
+	if got := enabledNames(t, store); !reflect.DeepEqual(got, []string{"Deadlock Counter Intelligence v0.3.0"}) {
+		t.Fatalf("installed %v", got)
+	}
+}
+
 func TestUpdateRejectsADownloadThatFailsItsChecksum(t *testing.T) {
 	const name = "deadlock-counter-intelligence-6864-hud-en.zip"
-	for _, sidecar := range map[string][]byte{"mismatch": []byte(strings.Repeat("0", 64)), "missing": nil} {
+	for label, sidecar := range map[string][]byte{"sidecar": []byte(strings.Repeat("0", 64)), "digest": nil, "missing": nil} {
 		game := newFakeGame(t)
 		files := map[string][]byte{name: []byte("tampered")}
-		fakeGitLab(t, files, func(base string) []release {
-			links := []releaseLink{releaseFile(base, "v0.3.0", name)}
+		fakeGitHub(t, files, func(base string) []release {
+			hud := releaseFile(base, "v0.3.0", name)
+			if label == "digest" {
+				hud = withDigest(hud, []byte("the file as it was published"))
+			}
+			assets := []releaseAsset{hud}
 			if sidecar != nil {
 				files[name+".sha256"] = sidecar
-				links = append(links, releaseFile(base, "v0.3.0", name+".sha256"))
+				assets = append(assets, releaseFile(base, "v0.3.0", name+".sha256"))
 			}
-			return []release{newRelease("v0.3.0", "2026-03-01T10:00:00Z", links...)}
+			return []release{newRelease("v0.3.0", "2026-03-01T10:00:00Z", assets...)}
 		})
 		store, _ := openStore(game.Game)
 		err := store.updateHUD(quietUI(""))
-		if sidecar == nil && (err == nil || !strings.Contains(err.Error(), "has no "+name+".sha256")) {
+		if label == "missing" && (err == nil || !strings.Contains(err.Error(), "has no checksum for "+name)) {
 			t.Fatalf("without a checksum: %v", err)
 		}
-		if sidecar != nil && (err == nil || !strings.Contains(err.Error(), "checksum")) {
-			t.Fatalf("with a wrong checksum: %v", err)
+		if label != "missing" && (err == nil || !strings.Contains(err.Error(), "checksum")) {
+			t.Fatalf("with a wrong %s checksum: %v", label, err)
 		}
 		if len(game.addons()) != 0 {
 			t.Fatalf("nothing may be installed: %v", game.addons())
@@ -330,7 +358,7 @@ func TestUpdateReadsOlderPagesOfReleases(t *testing.T) {
 		case "/download/" + name + ".sha256":
 			fmt.Fprintf(w, "%s  %s\n", sha256Of(zipData), name)
 		default:
-			if strings.HasPrefix(r.URL.Path, "/-/releases/") {
+			if strings.HasPrefix(r.URL.Path, "/MrHakan/deadlock-modkit/releases/download/") {
 				http.Redirect(w, r, "/download/"+r.URL.Path[strings.LastIndex(r.URL.Path, "/")+1:], http.StatusFound)
 				return
 			}

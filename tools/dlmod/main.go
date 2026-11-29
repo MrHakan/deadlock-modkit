@@ -33,7 +33,7 @@ Usage:
   dlmod unpatch                undo dlmod's gameinfo.gi change
   dlmod play                   patch if needed, then start Deadlock through Steam
   dlmod play <hero>            the same, straight into the Hero Sandbox as that hero, to check a character
-  dlmod update                 download the Counter Intelligence HUD for your game build (GitLab)
+  dlmod update                 download the Counter Intelligence HUD for your game build (GitHub)
   dlmod deps                   check what dlmod uses (curl, tar, 7-Zip, VoiceStudio...) and where to get what is missing
   dlmod search <words> [-hero H] [-category C]
                                search the online mod catalog (deadlockmods.app, from GameBanana)
