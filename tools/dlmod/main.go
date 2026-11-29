@@ -33,7 +33,8 @@ Usage:
   dlmod unpatch                undo dlmod's gameinfo.gi change
   dlmod play                   patch if needed, then start Deadlock through Steam
   dlmod play <hero>            the same, straight into the Hero Sandbox as that hero, to check a character
-  dlmod update                 download the Counter Intelligence HUD for your game build (GitHub)
+  dlmod update                 download the Counter Intelligence HUD for your game build (GitLab)
+  dlmod deps                   check what dlmod uses (curl, tar, 7-Zip, VoiceStudio...) and where to get what is missing
   dlmod search <words> [-hero H] [-category C]
                                search the online mod catalog (deadlockmods.app, from GameBanana)
   dlmod get <id|GameBanana URL>  download and install a mod from GameBanana
@@ -61,9 +62,9 @@ Usage:
   dlmod profile use <name>     switch on exactly the mods in a profile
   dlmod profile delete <name>  forget a profile
 
-Only "update", "search" and "get" (and b in the full-screen view) use the network, through
-the curl that comes with Windows 10 and later. .rar and .7z archives are opened with Windows'
-tar.exe or 7-Zip.
+Only "update", "search" and "get" (and b in the full-screen view), the studio's character
+creator and VoiceStudio use the network, through the curl that comes with Windows 10 and later.
+.rar and .7z archives are opened with Windows' tar.exe or 7-Zip. "dlmod deps" checks for them.
 
 <mod> is the number shown by "dlmod list", a slot such as pak03, or part of the name.
 
@@ -199,7 +200,7 @@ var commands = map[string]bool{
 	"install": true, "list": true, "status": true, "on": true, "enable": true, "off": true,
 	"disable": true, "remove": true, "uninstall": true, "patch": true, "repair": true,
 	"unpatch": true, "play": true, "help": true, "update": true, "profile": true, "profiles": true,
-	"search": true, "get": true, "extract": true, "model": true, "image": true, "prop": true, "effects": true, "paint": true, "text": true, "select": true, "icons": true, "meshy": true, "apply": true, "studio": true, "pack": true, "unpack": true,
+	"search": true, "get": true, "extract": true, "model": true, "image": true, "prop": true, "effects": true, "paint": true, "text": true, "select": true, "icons": true, "meshy": true, "apply": true, "studio": true, "pack": true, "unpack": true, "deps": true,
 }
 
 // palette holds escape sequences; every field is empty when colours are off (NO_COLOR, old consoles).
@@ -400,7 +401,7 @@ func execute(ui *UI, game Game, command string, args []string, opts options) err
 	if err != nil {
 		return err
 	}
-	if command != "list" && command != "status" && command != "studio" && !(command == "paint" && opts.preview != "") && gameRunning() {
+	if command != "list" && command != "status" && command != "studio" && command != "deps" && !(command == "paint" && opts.preview != "") && gameRunning() {
 		return errRunning
 	}
 	switch command {
@@ -506,6 +507,8 @@ func execute(ui *UI, game Game, command string, args []string, opts options) err
 		return paintCommand(ui, store, game, args, opts)
 	case "studio":
 		return runStudio(ui, game, args...)
+	case "deps":
+		return depsCommand(ui, game)
 	case "extract":
 		if len(args) < 1 || len(args) > 2 {
 			return errors.New("name what to extract, for example: dlmod extract models/heroes_staging/haze")

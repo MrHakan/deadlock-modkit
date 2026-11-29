@@ -78,6 +78,22 @@ input[type=search], input[type=text], input[type=password] { font: inherit; colo
 .list button { font-size: 12px; padding: 2px 8px; }
 .list .yours { color: var(--ok); font-size: 12px; }
 .play { width: 28px; padding: 2px 0 !important; }
+/* Setup tab: what dlmod uses */
+.deps { display: grid; gap: 10px; max-width: 920px; margin: 0 auto; }
+.dep { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
+.dep.missing.required { border-color: #6b3a32; }
+.dep.missing.recommended { border-color: var(--accent-dim); }
+.dep header { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+.dep h3 { margin: 0; font-size: 14px; }
+.dep .badge { font-size: 11px; padding: 1px 8px; border-radius: 99px; background: #24382a; color: var(--ok); }
+.dep.missing .badge { background: #3a2622; color: var(--bad); }
+.dep.missing.optional .badge { background: #23262e; color: var(--dim); }
+.dep .need { font-size: 11px; color: var(--dim); margin-left: auto; }
+.dep p { margin: 4px 0 0; font-size: 12px; color: var(--dim); }
+.dep .detail { font-family: ui-monospace, Consolas, monospace; font-size: 11px; color: var(--text); word-break: break-all; }
+.dep .get { color: var(--text); }
+.dep a { color: var(--accent); }
+#setupTabButton.warn { color: var(--bad); }
 /* Sounds tab: AI voice lines from VoiceStudio */
 .vs-connect { display: grid; grid-template-columns: 1fr auto; gap: 6px; margin-top: 8px; }
 .vs-key summary { font-size: 12px; color: var(--dim); cursor: pointer; margin-top: 6px; }
@@ -213,7 +229,7 @@ input[type=search], input[type=text], input[type=password] { font: inherit; colo
     <div class="info" id="heroInfo"></div>
     <nav class="tabs" id="tabs">
       <button data-tab="create" id="createTabButton">Create</button><button data-tab="model" class="on">Model</button><button data-tab="abilities">Abilities</button><button data-tab="sounds">Sounds</button>
-      <button data-tab="images">Images</button><button data-tab="text">Text</button><button data-tab="effects">Effects</button>
+      <button data-tab="images">Images</button><button data-tab="text">Text</button><button data-tab="effects">Effects</button><button data-tab="setup" id="setupTabButton" title="What dlmod uses, and where to get what is missing">Setup</button>
     </nav>
   </section>
 
@@ -325,6 +341,16 @@ input[type=search], input[type=text], input[type=password] { font: inherit; colo
     <div class="buttons"><button id="textRevert" disabled>Undo unsaved changes</button></div>
     <div class="info" id="textInfo" style="margin-top:8px"></div>
     <div class="log" id="textLog"></div>
+  </section>
+  </div>
+
+  <div id="tab-setup" hidden>
+  <section>
+    <h2>Setup</h2>
+    <div class="info">What dlmod uses besides itself, whether this computer has it, and where to get what is missing.
+      Required ones are needed for dlmod to work; recommended ones for downloads and archives; optional ones each add one feature.</div>
+    <div class="buttons"><button id="depsCheck">Check again</button></div>
+    <div class="info" id="depsInfo" style="margin-top:8px"></div>
   </section>
   </div>
 
@@ -473,6 +499,10 @@ input[type=search], input[type=text], input[type=password] { font: inherit; colo
 </aside>
 <main id="view">
   <div class="empty" id="empty">Pick a hero and drop a model</div>
+  <div class="panel" id="setupPanel" hidden>
+    <div class="empty-panel" id="depsEmpty">Checking…</div>
+    <div class="deps" id="depsList"></div>
+  </div>
   <div class="panel" id="soundsPanel" hidden>
     <div class="empty-panel" id="soundsEmpty">Pick a hero to see their sounds.</div>
     <table class="list" id="soundTable" hidden>
@@ -732,7 +762,7 @@ $("hero").onchange = async () => {
 const heroHooks = []; // tabs that show something of the hero reload when it changes
 
 // --- tabs: the model tab shows the 3D view, the others their own panel over it ---
-const panels = { create: "createPanel", abilities: "abilitiesPanel", sounds: "soundsPanel", images: "imagesPanel", text: "textPanel", effects: "effectsPanel" };
+const panels = { create: "createPanel", abilities: "abilitiesPanel", sounds: "soundsPanel", images: "imagesPanel", text: "textPanel", effects: "effectsPanel", setup: "setupPanel" };
 let tab = "model";
 function showTab(name) {
   tab = name;
@@ -1491,6 +1521,42 @@ $("vsInstall").onclick = async () => {
   busy();
 };
 tabHooks.sounds = [loadSounds, vsInit];
+
+// --- setup: what dlmod uses, and where to get what is missing ---
+async function loadDeps() {
+  $("depsEmpty").hidden = false; $("depsEmpty").textContent = "Checking…"; $("depsCheck").disabled = true;
+  try {
+    const deps = await api("deps");
+    const list = $("depsList");
+    list.innerHTML = "";
+    for (const d of deps) {
+      const card = document.createElement("div");
+      card.className = `dep ${d.found ? "found" : "missing"} ${d.need}`;
+      card.innerHTML = `<header><h3></h3><span class="badge"></span><span class="need"></span></header><p class="for"></p><p class="detail"></p>`;
+      card.querySelector("h3").textContent = d.name;
+      card.querySelector(".badge").textContent = d.found ? "found" : (d.need === "optional" ? "not set up" : "missing");
+      card.querySelector(".need").textContent = d.need;
+      card.querySelector(".for").textContent = d.for;
+      card.querySelector(".detail").textContent = d.detail;
+      if (!d.found || d.link) {
+        const get = document.createElement("p");
+        get.className = "get";
+        if (!d.found) get.append(d.get + " ");
+        if (d.link) { const a = document.createElement("a"); a.href = d.link; a.target = "_blank"; a.rel = "noopener noreferrer"; a.textContent = d.found ? "Website" : "Download"; get.append(a); }
+        card.append(get);
+      }
+      list.append(card);
+    }
+    const missing = deps.filter(d => !d.found && d.need !== "optional");
+    $("setupTabButton").classList.toggle("warn", missing.length > 0);
+    $("depsInfo").textContent = missing.length ? `Missing: ${missing.map(d => d.name).join(", ")}.` : "Everything dlmod needs is here. Optional ones add features.";
+    $("depsEmpty").hidden = true;
+  } catch (e) { $("depsEmpty").textContent = e.message; }
+  $("depsCheck").disabled = false;
+}
+$("depsCheck").onclick = loadDeps;
+tabHooks.setup = [loadDeps];
+loadDeps(); // marks the Setup tab when something needed is missing
 heroHooks.push(() => { if (tab === "sounds") { loadSounds(); if (vs.ready) loadVoiceLines(); } });
 
 // --- images: the hero's cards, portraits and ability icons ---

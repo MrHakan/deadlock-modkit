@@ -207,6 +207,7 @@ func (s *studio) routes() http.Handler {
 	api("effects/restore", s.effectRestore)
 	s.abilityRoutes(api)
 	api("play", s.playTest)
+	api("deps", func(*http.Request) (any, error) { return checkDependencies(s.game), nil })
 	s.clipRoutes(api)
 	s.creatorRoutes(api) // the Create tab, when dlmod is built with Meshy (creator.go)
 	return mux

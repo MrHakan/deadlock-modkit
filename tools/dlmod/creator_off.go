@@ -9,3 +9,6 @@ import "net/http"
 type creatorSession struct{}
 
 func (s *studio) creatorRoutes(api func(string, func(*http.Request) (any, error))) {}
+
+// meshyDependency is nil: this dlmod has no character creator.
+func meshyDependency(Game) *dependency { return nil }

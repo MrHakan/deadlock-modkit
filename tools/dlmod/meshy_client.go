@@ -208,3 +208,19 @@ func meshyPrice(kind, model string) int {
 	}
 	return 0
 }
+
+// meshyDependency is the Meshy account the character creator uses, for "dlmod deps".
+func meshyDependency(game Game) *dependency {
+	d := &dependency{Name: "Meshy API key", Need: "optional",
+		For: "The character creator (the studio's Create tab) makes pictures and 3D models with Meshy, which costs Meshy credits.",
+		Get: "Make a key on meshy.ai (Settings → API) and paste it in the Create tab.", Link: "https://www.meshy.ai/"}
+	if loadMeshyKey(game) != "" {
+		d.Found, d.Detail = true, "saved"
+		if strings.TrimSpace(os.Getenv("MESHY_API_KEY")) != "" {
+			d.Detail = "from MESHY_API_KEY"
+		}
+	} else {
+		d.Detail = "no key saved"
+	}
+	return d
+}
