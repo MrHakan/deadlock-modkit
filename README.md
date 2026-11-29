@@ -80,9 +80,9 @@ Double-click dlmod to see every mod, switch them on and off, browse mods online 
 
 Close Deadlock first, and use one install method only: two tools editing the same game fight over `gameinfo.gi`.
 
-The newest HUD is in [v0.5.0](https://github.com/MrHakan/deadlock-modkit/releases/tag/v0.5.0) and was built for client build 6864. Deadlock has moved to build 6883 since, and a HUD built for an older build can stop the game from starting, so keep it switched off until a HUD for 6883 is released.
+Each HUD is built for one client build; its file name says which (`deadlock-counter-intelligence-6883-hud-en.zip`). Use the one for your game's build.
 
-**With dlmod.** Download the HUD ZIP and dlmod from [GitHub Releases](https://github.com/MrHakan/deadlock-modkit/releases), drag the ZIP onto dlmod, and start Deadlock. `u` in dlmod (or `dlmod update`) installs the HUD built for your game build once one is released.
+**With dlmod.** Download the HUD ZIP and dlmod from [GitHub Releases](https://github.com/MrHakan/deadlock-modkit/releases), drag the ZIP onto dlmod, and start Deadlock. `u` in dlmod (or `dlmod update`) installs the HUD built for your game build later.
 
 **With Deadlock Mod Manager.** In Deadlock Mod Manager v2.3.0, open **Mods Library → Add Local Mod**, import the ZIP, enable it and launch Deadlock through Mod Manager.
 
@@ -135,10 +135,10 @@ go test ./...
 go build
 ```
 
-The HUD's bundled catalog targets Deadlock client build **6864** and contains 173 shop items, with price and shop category, and 44 hero records. To refresh the data and run its tests:
+The HUD's bundled catalog targets Deadlock client build **6883** and contains 173 shop items, with price and shop category, and 44 hero records. To refresh the data and run its tests:
 
 ```sh
-python tools/update_catalog.py 6864
+python tools/update_catalog.py 6883
 python tools/update_counter_stats.py
 python tools/patch_notes.py
 node --test test/intelligence.test.js
