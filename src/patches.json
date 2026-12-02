@@ -1,7 +1,7 @@
 {
   "reviewed": "2026-10-30",
   "reviewedBuild": 6829,
-  "build": 6883,
+  "build": 6894,
   "patches": [
     {
       "title": "Minor Update - 11-04-2026",
@@ -87,20 +87,32 @@
       "items": {}
     },
     {
-      "title": "an update without patch notes",
-      "build": 6883,
+      "title": "Minor Update - 11-29-2026",
+      "date": "2026-11-30",
       "heroes": {
-        "hero_bookworm": {"lines": ["Max health 680 → 625", "Base bullet damage from level 0.61 → 0.641", "Base health from level 31 → 33"], "more": 0},
-        "hero_drifter": {"lines": ["Max health 755 → 690", "Base bullet damage from level 0.49 → 0.515", "Base health from level 41 → 43"], "more": 0},
-        "hero_dynamo": {"lines": ["Max health 880 → 805", "Base bullet damage from level 0.5 → 0.525", "Base health from level 61 → 64"], "more": 0},
-        "hero_familiar": {"lines": ["Max health 680 → 625", "Base bullet damage from level 0.34 → 0.357", "Base health from level 28 → 30"], "more": 0},
-        "hero_frank": {"lines": ["Max health 800 → 735", "Base bullet damage from level 0.26 → 0.273", "Base health from level 34 → 36"], "more": 0},
-        "hero_gigawatt": {"lines": ["Max health 730 → 670", "Base bullet damage from level 0.24 → 0.252", "Base health from level 41 → 43"], "more": 0},
-        "hero_haze": {"lines": ["Max health 730 → 670", "Base health from level 33 → 35"], "more": 0},
-        "hero_hornet": {"lines": ["Max health 755 → 690", "Base health from level 28 → 30"], "more": 0},
-        "hero_orion": {"lines": ["Max health 780 → 715", "Base bullet damage from level 0.85 → 0.893", "Base health from level 38 → 40"], "more": 0},
-        "hero_synth": {"lines": ["Max health 780 → 715", "Base bullet damage from level 0.14 → 0.147", "Base health from level 36 → 38"], "more": 0},
-        "hero_viper": {"lines": ["Max health 780 → 715", "Base bullet damage from level 0.178 → 0.187", "Base health from level 35 → 37"], "more": 0}
+        "hero_baba": {"lines": ["Granny Long Legs - Light melee now also does spirit damage (26+0.32 spirit scaling, which is 35% of the value…", "Feed The Birds - Can now melee while casting this"], "more": 0},
+        "hero_fencer": {"lines": ["Riposte - Reduced horizontal distance of the knockback (airtime unchanged)"], "more": 0},
+        "hero_kelvin": {"lines": ["Move speed reduced from 6.7m to 6.5m", "Arctic Beam - DPS now also scales up to max after 2.5s (ramps up from 25% to 100% DPS at 2.5s)", "Arctic Beam - Move Speed slow and Fire Rate slow now start at 25% of their full value on first hit and ramp u…"], "more": 0},
+        "hero_warden": {"lines": ["Stamina cooldown increased from 4.5s to 5.25s", "Last Stand - Range reduced from 12m to 11m", "Last Stand - DPS reduced from 70 to 65"], "more": 3},
+        "hero_wraith": {"lines": ["Card Trick - T3 now also increases card generation rate by 8%"], "more": 0}
+      },
+      "items": {}
+    },
+    {
+      "title": "an update without patch notes",
+      "build": 6894,
+      "heroes": {
+        "hero_bookworm": {"lines": ["Max health 680 → 650", "Base bullet damage from level 0.61 → 0.641", "Base health from level 31 → 33"], "more": 3},
+        "hero_drifter": {"lines": ["Max health 755 → 715", "Base bullet damage from level 0.49 → 0.515", "Base health from level 41 → 43"], "more": 2},
+        "hero_dynamo": {"lines": ["Max health 880 → 830", "Base bullet damage from level 0.5 → 0.525", "Base health from level 61 → 64"], "more": 2},
+        "hero_familiar": {"lines": ["Max health 680 → 650", "Base bullet damage from level 0.34 → 0.357", "Base health from level 28 → 30"], "more": 2},
+        "hero_frank": {"lines": ["Max health 800 → 760", "Base bullet damage from level 0.26 → 0.273", "Base health from level 34 → 36"], "more": 2},
+        "hero_gigawatt": {"lines": ["Max health 730 → 695", "Base bullet damage from level 0.24 → 0.252", "Base health from level 41 → 43"], "more": 2},
+        "hero_haze": {"lines": ["Max health 730 → 695", "Base health from level 33 → 35", "Melee - Charge Delay 0s → -1.0s"], "more": 2},
+        "hero_hornet": {"lines": ["Max health 755 → 715", "Base health from level 28 → 30", "Melee - Charge Delay 0s → -1.0s"], "more": 0},
+        "hero_orion": {"lines": ["Max health 780 → 740", "Base bullet damage from level 0.85 → 0.893", "Base health from level 38 → 40"], "more": 2},
+        "hero_synth": {"lines": ["Max health 780 → 740", "Base bullet damage from level 0.14 → 0.147", "Base health from level 36 → 38"], "more": 2},
+        "hero_viper": {"lines": ["Max health 780 → 740", "Base bullet damage from level 0.178 → 0.187", "Base health from level 35 → 37"], "more": 1}
       },
       "items": {}
     }
