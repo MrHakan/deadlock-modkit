@@ -1,5 +1,8 @@
 # Deadlock Modkit
 
+[![Downloads](https://img.shields.io/github/downloads/MrHakan/deadlock-modkit/total?style=for-the-badge&logo=github&label=downloads&color=8b5cf6)](https://github.com/MrHakan/deadlock-modkit/releases)
+[![Latest release](https://img.shields.io/github/v/release/MrHakan/deadlock-modkit?style=for-the-badge&include_prereleases&label=release&color=1f2937)](https://github.com/MrHakan/deadlock-modkit/releases/latest)
+
 Make Deadlock your own. This repository has three tools:
 
 | Tool | What it does | Read more |
