@@ -8,6 +8,7 @@ from zipfile import ZipFile
 from zlib import crc32
 
 from tools.build import ROOT, SCRIPT, STYLE, build, patch_hud
+from tools import build_olde_chat
 from tools.update_catalog import merge, write_catalog
 from tools.patch_notes import collect, format_notes
 from tools.update_counter_stats import compute, format_stats, latest_gameplay_patch, report
@@ -17,6 +18,17 @@ STOCK = """
   <CitadelHudTopBar id="TopBar"/>
   <CitadelHudHeroShop id="CitadelHudHeroShop"/>
 </CitadelHud></root>
+"""
+
+# The stock chat layout, cut down to what the Olde chat mod relies on.
+STOCK_CHAT = """
+<root><styles><include src="chat.vcss"/></styles>
+<snippets><snippet name="ChatMessage"><Panel class="ChatMessage"/></snippet></snippets>
+<CitadelChat defaultfocus="ChatInput" hittest="false">
+  <Panel id="ChatControls">
+    <TextEntry id="ChatInput" oninputsubmit="CitadelChatInputSubmitted();" onblur="CitadelChatInputBlur();" maxchars="1024"/>
+  </Panel>
+</CitadelChat></root>
 """
 
 
@@ -126,6 +138,41 @@ class PackagingTests(unittest.TestCase):
             style = read_resource(resources["panorama/styles/dci_hud.vcss_c"])
             self.assertIn(".gShopOpen .DCIBox", style)
             self.assertIn(".DCIHidden { visibility: collapse; }", style)
+
+    def test_olde_chat_runs_its_script_on_enter_and_falls_back_to_the_stock_event(self):
+        root = ET.fromstring(build_olde_chat.patch_chat(STOCK_CHAT))
+        self.assertEqual(root.find("styles/include").get("src"), "chat.vcss")
+        self.assertEqual(root.find("scripts/include").get("src"), build_olde_chat.SCRIPT)
+        self.assertEqual([child.tag for child in root], ["styles", "scripts", "snippets", "CitadelChat"])
+        entry = root.find(".//TextEntry[@id='ChatInput']")
+        self.assertEqual(entry.get("oninputsubmit"), build_olde_chat.SUBMIT)
+        self.assertIn("DLModOldeChat.submit()", entry.get("oninputsubmit"))
+        self.assertIn("$.DispatchEvent('CitadelChatInputSubmitted', $('#ChatInput'))", entry.get("oninputsubmit"),
+                      "without the script, Enter must still send the message")
+        self.assertEqual((entry.get("onblur"), entry.get("maxchars")), ("CitadelChatInputBlur();", "1024"))
+        with self.assertRaises(ValueError):
+            build_olde_chat.patch_chat(build_olde_chat.patch_chat(STOCK_CHAT))
+        with self.assertRaises(ValueError):
+            build_olde_chat.patch_chat(STOCK_CHAT.replace("CitadelChatInputSubmitted", "CitadelChatSend"))
+        with self.assertRaises(ValueError):
+            build_olde_chat.patch_chat(STOCK_CHAT.replace('id="ChatInput"', 'id="ChatEntry"'))
+
+    def test_olde_chat_zip_holds_the_chat_layout_and_its_script(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            output = Path(tmp) / "olde.zip"
+            build_olde_chat.build(STOCK_CHAT, output)
+            with ZipFile(output) as archive:
+                self.assertEqual(archive.namelist(), ["pak01_dir.vpk"])
+                resources = unpack_vpk(archive.read("pak01_dir.vpk"))
+            self.assertEqual(sorted(resources), [
+                "panorama/layout/chat.vxml_c", "panorama/scripts/dlmod_olde_chat.vts_c",
+            ])
+            layout = ET.fromstring(read_resource(resources["panorama/layout/chat.vxml_c"]))
+            script_path = layout.find("scripts/include").get("src").removeprefix("s2r://") + "_c"
+            script = read_resource(resources[script_path])
+            self.assertIn("var OldeSpeech", script)
+            self.assertIn("var DLModOldeChat", script)
+            self.assertIn('"Send the knave unto the grave"', script)
 
     def test_catalog_requires_matching_locales_and_rejects_disabled_items(self):
         english = [{"id": 1, "class_name": "item", "name": "Item", "shopable": True, "cost": 800,

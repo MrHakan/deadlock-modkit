@@ -27,8 +27,8 @@ jobs:
           go-version: "1.24"
           cache: false # dlmod has no dependencies to cache
 
-      - name: HUD engine, observer and HUD tests
-        run: node --test test/intelligence.test.js
+      - name: HUD engine, observer and HUD tests, Olde chat tests
+        run: node --test test/intelligence.test.js test/olde.test.js
 
       - name: Build, catalog and match-data tests
         run: python -m unittest discover -s test -v
@@ -48,6 +48,12 @@ jobs:
           curl -fsSL https://raw.githubusercontent.com/SteamTracking/GameTracking-Deadlock/master/game/citadel/pak01_dir/panorama/layout/hud.xml \
             -o stock-hud.xml
           python tools/build.py --hud-xml stock-hud.xml --output dist/check.zip
+
+      - name: Build the Olde chat mod against the live stock chat
+        run: |
+          curl -fsSL https://raw.githubusercontent.com/SteamTracking/GameTracking-Deadlock/master/game/citadel/pak01_dir/panorama/layout/chat.xml \
+            -o stock-chat.xml
+          python tools/build_olde_chat.py --chat-xml stock-chat.xml --output dist/check-olde-chat.zip
 
       - name: Build dlmod for Windows and Linux
         working-directory: tools/dlmod

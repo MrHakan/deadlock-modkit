@@ -45,7 +45,7 @@ jobs:
 
       - name: Run tests
         run: |
-          node --test test/intelligence.test.js
+          node --test test/intelligence.test.js test/olde.test.js
           python -m unittest discover -s test -v
           (cd tools/dlmod && go vet ./... && go test ./...)
 
@@ -54,6 +54,7 @@ jobs:
           base=https://raw.githubusercontent.com/SteamTracking/GameTracking-Deadlock/master/game/citadel
           curl -fsSL "$base/steam.inf" -o steam.inf
           curl -fsSL "$base/pak01_dir/panorama/layout/hud.xml" -o stock-hud.xml
+          curl -fsSL "$base/pak01_dir/panorama/layout/chat.xml" -o stock-chat.xml
           live=$(sed -n 's/^ClientVersion=\([0-9]*\).*/\1/p' steam.inf)
           catalog=$(python -c "import json; print(json.load(open('src/catalog.json'))['clientVersion'])")
           echo "Live build $live, catalog build $catalog"
@@ -64,6 +65,8 @@ jobs:
         run: |
           python tools/build.py --hud-xml stock-hud.xml \
             --output "dist/deadlock-counter-intelligence-${BUILD}-hud-en.zip"
+          python tools/build_olde_chat.py --chat-xml stock-chat.xml \
+            --output "dist/deadlock-olde-chat-${BUILD}.zip"
 
       - name: Build dlmod
         working-directory: tools/dlmod
