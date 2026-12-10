@@ -1,7 +1,7 @@
 {
   "reviewed": "2026-10-30",
   "reviewedBuild": 6829,
-  "build": 6899,
+  "build": 6905,
   "patches": [
     {
       "title": "Minor Update - 11-04-2026",
@@ -22,7 +22,7 @@
       "title": "Minor Update - 11-26-2026",
       "date": "2026-11-26",
       "heroes": {
-        "hero_artist": {"lines": ["Living Ink - Fixed Draw strokes causing the Mid-Boss to spawn underground", "Living Ink - Fixed it's bullet damage having falloff", "Living Ink - Melee troopers (allied and enemy) now swing at a drawing that blocks their path, takes 5 hits fr…"], "more": 2},
+        "hero_artist": {"lines": ["Living Ink - Fixed Draw strokes causing the Mid-Boss to spawn underground", "Living Ink - Fixed its bullet damage having falloff", "Living Ink - Melee troopers (allied and enemy) now swing at a drawing that blocks their path, takes 5 hits fr…"], "more": 2},
         "hero_astro": {"lines": ["Ammo reduced from 10 to 8", "Bullet damage per boon reduced from 1.144 to 1.05", "Crackshot spirit scaling reduced from 1.116 to 0.9"], "more": 0},
         "hero_atlas": {"lines": ["Shoulder Charge - Fixed enemies stunned by the charge not being slowed", "Shoulder Charge - Fixed targets being pulled out of the charge by Hex-Lined Snap Trap", "Seismic Impact - Fixed Paradox's Kinetic Carbine causing the slam to go off in mid-air"], "more": 1},
         "hero_baba": {"lines": ["Adjustments to the bullet spread", "Spirit resist scaling reduced from 0.05 to 0.02", "Move speed reduced from 6.5m to 6.4m"], "more": 17},
@@ -54,7 +54,7 @@
         "hero_warden": {"lines": ["Health per boon increased by 8%", "Willpower - T1 now also increases the barrier by +50", "Last Stand - Hero Lifesteal increased from 75% to 90%"], "more": 1},
         "hero_werewolf": {"lines": ["Boot Kick - Fixed Paradox's Kinetic Carbine stopping the leap in place (it now resumes once the Time-Stop end…", "Entangling Bola - The tooltip now shows which movement abilities it disables and flying abilities it interrup…", "Lycan Claws - Fixed being unable to hit invisible enemies"], "more": 2},
         "hero_wraith": {"lines": ["Health regen reduced from 2 to 1", "Move speed reduced from 7.2m to 6.8m", "Sprint speed reduced from 1.6m to 1.2m (still scales with spirit power)"], "more": 5},
-        "hero_yamato": {"lines": ["Shadow Tranformation - Fixed issues casting your other abilities as the transformation ends", "Shadow Transformation - Fixed being able to waste stamina and an air dash while transforming"], "more": 0}
+        "hero_yamato": {"lines": ["Shadow Transformation - Fixed issues casting your other abilities as the transformation ends", "Shadow Transformation - Fixed being able to waste stamina and an air dash while transforming"], "more": 0}
       },
       "items": {
         "upgrade_absorbing_armor": {"lines": ["Fixed the cooldown reduction being wasted on Ivy's Air Drop and Calico's Ava while they are locked out from t…"], "more": 0},
@@ -100,10 +100,10 @@
     },
     {
       "title": "an update without patch notes",
-      "build": 6899,
+      "build": 6905,
       "heroes": {
         "hero_bookworm": {"lines": ["Max health 680 → 650", "Base bullet damage from level 0.61 → 0.641", "Base health from level 31 → 33"], "more": 3},
-        "hero_drifter": {"lines": ["Max health 755 → 715", "Base bullet damage from level 0.49 → 0.515", "Base health from level 41 → 43"], "more": 2},
+        "hero_drifter": {"lines": ["Max health 755 → 715", "Base bullet damage from level 0.49 → 0.515", "Base health from level 41 → 43"], "more": 4},
         "hero_dynamo": {"lines": ["Max health 880 → 830", "Base bullet damage from level 0.5 → 0.525", "Base health from level 61 → 64"], "more": 2},
         "hero_familiar": {"lines": ["Max health 680 → 650", "Base bullet damage from level 0.34 → 0.357", "Base health from level 28 → 30"], "more": 2},
         "hero_frank": {"lines": ["Max health 800 → 760", "Base bullet damage from level 0.26 → 0.273", "Base health from level 34 → 36"], "more": 2},
