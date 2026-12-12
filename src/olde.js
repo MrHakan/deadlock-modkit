@@ -20,7 +20,9 @@ var OldeSpeech = (function () {
   ];
 
   // Whole messages and set phrases, longest first within each group. The left side is a regular
-  // expression matched as whole words, case ignored; "$1" and so on refer to its groups.
+  // expression matched as whole words, case ignored; "$1" and so on refer to its groups. A third
+  // element true marks an interjection, set off from the words around it by commas:
+  // "hi guys" gives "Good morrow, good fellows", "sorry mb" gives "I beg thy pardon, the fault is mine".
   var PHRASES = [
     // The original table.
     ["revive me", "Restore me to life"],
@@ -46,68 +48,69 @@ var OldeSpeech = (function () {
     ["kill (?:him|her|them)", "Send the knave unto the grave"],
 
     // Greetings, manners and the end of a match.
-    ["good game,? well played", "'Twas a fine contest, and nobly fought"],
-    ["gg ?wp", "'Twas a fine contest, and nobly fought"],
-    ["gg ?ez", "'Twas child's play, I say"],
-    ["gg", "'Twas a fine contest"],
-    ["good game", "'Twas a fine contest"],
-    ["wp", "Nobly fought"],
-    ["well played", "Nobly fought"],
-    ["gl ?hf", "Good fortune and merriment to all"],
-    ["good luck,? have fun", "Good fortune and merriment to all"],
-    ["glhf", "Good fortune and merriment to all"],
-    ["ez", "'Twas child's play"],
-    ["hello there", "Good morrow to thee"],
-    ["hello", "Good morrow"],
-    ["hi", "Good morrow"],
-    ["hey", "Good morrow"],
-    ["yo", "Hark"],
+    ["good game,? well played", "'Twas a fine contest, and nobly fought", true],
+    ["gg ?wp", "'Twas a fine contest, and nobly fought", true],
+    ["gg ?ez", "'Twas child's play, I say", true],
+    ["gg", "'Twas a fine contest", true],
+    ["good game", "'Twas a fine contest", true],
+    ["wp", "Nobly fought", true],
+    ["well played", "Nobly fought", true],
+    ["gl ?hf", "Good fortune and merriment to all", true],
+    ["good luck,? have fun", "Good fortune and merriment to all", true],
+    ["glhf", "Good fortune and merriment to all", true],
+    ["ez", "'Twas child's play", true],
+    ["hello there", "Good morrow to thee", true],
+    ["hello", "Good morrow", true],
+    ["hi", "Good morrow", true],
+    ["hey", "Good morrow", true],
+    ["yo", "Hark", true],
     ["good night", "I bid thee good night"],
-    ["bye", "Farewell"],
+    ["bye", "Farewell", true],
     ["see you", "Until we meet again"],
-    ["thank you", "I thank thee"],
-    ["thanks", "I thank thee"],
-    ["thx", "I thank thee"],
-    ["ty", "I thank thee"],
-    ["you're welcome", "Thou art most welcome"],
-    ["yw", "Thou art most welcome"],
-    ["np", "'Twas no trouble"],
-    ["no problem", "'Twas no trouble"],
-    ["sorry", "I beg thy pardon"],
-    ["sry", "I beg thy pardon"],
-    ["mb", "The fault is mine"],
-    ["my bad", "The fault is mine"],
-    ["please", "I prithee"],
-    ["okay", "Very well"],
-    ["ok", "Very well"],
-    ["k", "Very well"],
-    ["kk", "Very well"],
-    ["sure", "Certainly"],
-    ["yeah", "Aye"],
-    ["yea", "Aye"],
-    ["yep", "Aye"],
-    ["yes", "Aye"],
-    ["nope", "Nay"],
-    ["nah", "Nay"],
-    ["lol", "ha, most amusing"],
-    ["lmao", "ha, most amusing"],
-    ["haha+", "ha, most amusing"],
-    ["xd", "ha, most amusing"],
-    ["omg", "Good heavens"],
-    ["oh my god", "Good heavens"],
-    ["wtf", "What devilry is this"],
-    ["what the (?:fuck|hell|heck)", "What devilry is this"],
+    ["thank you", "I thank thee", true],
+    ["thanks", "I thank thee", true],
+    ["thx", "I thank thee", true],
+    ["ty", "I thank thee", true],
+    ["you're welcome", "Thou art most welcome", true],
+    ["yw", "Thou art most welcome", true],
+    ["np", "'Twas no trouble", true],
+    ["no problem", "'Twas no trouble", true],
+    ["sorry", "I beg thy pardon", true],
+    ["sry", "I beg thy pardon", true],
+    ["mb", "The fault is mine", true],
+    ["my bad", "The fault is mine", true],
+    ["please", "I prithee", true],
+    ["okay", "Very well", true],
+    ["ok", "Very well", true],
+    ["k", "Very well", true],
+    ["kk", "Very well", true],
+    ["sure", "Certainly", true],
+    ["yeah", "Aye", true],
+    ["yea", "Aye", true],
+    ["yep", "Aye", true],
+    ["yes", "Aye", true],
+    ["nope", "Nay", true],
+    ["nah", "Nay", true],
+    ["lol", "ha, most amusing", true],
+    ["lmao", "ha, most amusing", true],
+    ["haha+", "ha, most amusing", true],
+    ["xd", "ha, most amusing", true],
+    ["omg", "Good heavens", true],
+    ["oh my god", "Good heavens", true],
+    ["(?:wtf|what the (?:fuck|hell|heck)) (?:is|was) (?:this|that|it)", "What devilry is this", true],
+    ["wtf", "What devilry is this", true],
+    ["what the (?:fuck|hell|heck)", "What devilry is this", true],
     ["idk", "I know not"],
     ["i don't know", "I know not"],
     ["i dunno", "I know not"],
-    ["nvm", "Pay it no mind"],
-    ["never mind", "Pay it no mind"],
+    ["nvm", "Pay it no mind", true],
+    ["never mind", "Pay it no mind", true],
     ["brb", "I shall return anon"],
     ["afk", "away from mine post"],
     ["omw", "I make haste"],
     ["on my way", "I make haste"],
     ["coming", "I come"],
-    ["rip", "May they rest in peace"],
+    ["rip", "May they rest in peace", true],
     ["i'm lagging", "The aether doth falter beneath me"],
     ["lag", "the faltering aether"],
     ["ns", "A most splendid strike"],
@@ -133,8 +136,8 @@ var OldeSpeech = (function () {
     ["push", "advance"],
     ["let's fight", "Let us do battle"],
     ["group up", "Let us gather our company"],
-    ["(?:he's|she's|they're) missing", "They have vanished"],
-    ["missing", "vanished"],
+    ["(?:they're|they are) (?:missing|mia)", "They have vanished"],
+    ["(?!(?:i|you|we)\\b)([a-z]+)(?:'s| is) (?:missing|mia)", "$1 hath vanished"],
     ["mia", "vanished"],
     ["gank", "ambush"],
     ["ganking", "lying in ambush"],
@@ -293,6 +296,10 @@ var OldeSpeech = (function () {
   ];
 
   var APOSTROPHES = /[‘’ʼ`]/g;
+  // Marks around an interjection while the phrases are replaced; commas take their place.
+  var OPEN = "\u0001";
+  var CLOSE = "\u0002";
+  var MARKS = /[\u0001\u0002]/g;
 
   function compile(rules) {
     return rules.map(function (rule) {
@@ -300,6 +307,7 @@ var OldeSpeech = (function () {
       return {
         pattern: new RegExp("(^|[^A-Za-z0-9'])(" + rule[0] + ")(?=$|[^A-Za-z0-9'])", "gi"),
         replacement: rule[1],
+        interjection: rule[2] === true,
       };
     });
   }
@@ -345,10 +353,15 @@ var OldeSpeech = (function () {
           // Phrases are written as whole messages, "Come to mine aid"; inside a sentence they
           // start small, and the capital comes back from the word they replace or from the
           // sentence start. "I" stays a capital.
-          if (/^[A-Z][a-z']/.test(replacement) && !/^I\b/.test(replacement)) {
-            replacement = replacement.charAt(0).toLowerCase() + replacement.slice(1);
+          // "'Twas" starts small too: "ty gg" gives "I thank thee, 'twas a fine contest".
+          var initial = /^'?[A-Z][a-z']/.exec(replacement);
+          if (initial && !/^I\b/.test(replacement)) {
+            var at = initial[0].charAt(0) === "'" ? 1 : 0;
+            replacement = replacement.slice(0, at) + replacement.charAt(at).toLowerCase() + replacement.slice(at + 1);
           }
-          next.push({ text: matchCase(found, replacement), done: true });
+          replacement = matchCase(found, replacement);
+          if (rule.interjection) replacement = OPEN + replacement + CLOSE;
+          next.push({ text: replacement, done: true });
           last = offset + match.length;
           return match;
         });
@@ -371,6 +384,11 @@ var OldeSpeech = (function () {
 
     text = applyRules(text, shorthand);
     text = applyRules(text, phrases);
+    // An interjection between words gets a comma on each side that has a word: "thx bro" gives
+    // "I thank thee, good sir". Punctuation the player typed stays as it is.
+    text = text.replace(/\u0002(\s+)(?=\u0001?[A-Za-z0-9'])/g, ",$1");
+    text = text.replace(/([A-Za-z0-9'])(\s+)\u0001/g, "$1,$2");
+    text = text.replace(MARKS, "");
     text = applyRules(text, grammar);
     text = applyRules(text, thou);
     // A sentence that starts with "you" and goes on takes "thou": "you go first", "thou go first".
