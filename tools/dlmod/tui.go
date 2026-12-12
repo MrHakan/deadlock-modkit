@@ -565,6 +565,10 @@ func (t *tui) press(k key) bool {
 			t.openSounds()
 		case 'm':
 			t.openStudio()
+		case '[':
+			t.moveInOrder(-1)
+		case ']':
+			t.moveInOrder(1)
 		case '?', 'h':
 			t.mode, t.under = modeHelp, modeList
 		}
@@ -616,6 +620,34 @@ func (t *tui) remove() {
 		return
 	}
 	t.act(func() error { return change(t, t.store, entry, "remove") })
+}
+
+// moveInOrder swaps the selected mod with the switched-on mod before or after it in the load
+// order; the cursor follows the mod.
+func (t *tui) moveInOrder(delta int) {
+	entry := t.current()
+	if entry == nil {
+		return
+	}
+	if !entry.Enabled() {
+		t.notes = nil
+		t.note(toneInfo, "Switch the mod on before moving it in the load order.")
+		return
+	}
+	where := "later"
+	if delta < 0 {
+		where = "earlier"
+	}
+	t.act(func() error {
+		slot, err := targetSlot(t.entries, entry, where)
+		if err != nil {
+			return err
+		}
+		return moveAndReport(t, t.store, entry, slot)
+	})
+	if entry.Mod == nil { // the mod is known by its slot, which just changed
+		t.reselect(identity(entry))
+	}
 }
 
 func (t *tui) repair() {
@@ -1148,10 +1180,21 @@ func (t *tui) details(width int) [][]seg {
 		if other == entry {
 			other = clashes[0].B
 		}
-		text := fmt.Sprintf("! Changes the same files as pak%02d '%s' (%s); only one takes effect.",
-			other.Slot, other.Name(), describePaths(clashes[0].Paths))
+		verdict := "this mod's copy wins"
+		if clashes[0].winner() != entry {
+			verdict = "that mod's copy wins"
+		}
+		text := fmt.Sprintf("! Changes the same files as pak%02d '%s' (%s); %s (lower pak numbers win, [ ] move it).",
+			other.Slot, other.Name(), describePaths(clashes[0].Paths), verdict)
 		if len(clashes) > 1 {
-			text = fmt.Sprintf("! Changes the same files as %d other mods; only one version of each file takes effect.", len(clashes))
+			wins := 0
+			for _, clash := range clashes {
+				if clash.winner() == entry {
+					wins++
+				}
+			}
+			text = fmt.Sprintf("! Changes the same files as %d other mods and wins against %d of them "+
+				"(lower pak numbers win, [ ] move it).", len(clashes), wins)
 		}
 		lines = append(lines, wrapped(text, width, p.yellow)...)
 	} else if outdated(entry, t.build) {
@@ -1252,7 +1295,7 @@ func (t *tui) drawBottom(c *canvas, compact bool) {
 		hints = t.soundHints()
 	default:
 		hints = [][2]string{{"↑↓", "select"}, {"Space", "on/off"}, {"b", "browse online"}, {"s", "sounds"}, {"m", "model studio"},
-			{"i", "install"}, {"d", "delete"}, {"f", "profiles"}, {"u", "update HUD"}, {"r", "repair"}, {"p", "play"},
+			{"i", "install"}, {"d", "delete"}, {"[ ]", "order"}, {"f", "profiles"}, {"u", "update HUD"}, {"r", "repair"}, {"p", "play"},
 			{"?", "help"}, {"q", "quit"}}
 	}
 	t.drawHints(c, hints)
@@ -1331,6 +1374,7 @@ func (t *tui) drawHelp(c *canvas) {
 		{"m", "model studio: put your own 3D model on a hero, in your browser"},
 		{"i", "install a mod; dragging a .zip, .rar, .7z or .vpk file into the window works too"},
 		{"d  Delete", "delete the selected mod"},
+		{"[  ]", "load the selected mod earlier or later; when mods change the same file, the earlier one wins"},
 		{"f", "profiles: switch between saved sets of mods, or save the current one"},
 		{"u", "download the Counter Intelligence HUD for your game build"},
 		{"r", "repair gameinfo.gi after a game update"},
@@ -1348,7 +1392,7 @@ func (t *tui) drawHelp(c *canvas) {
 	for _, text := range []string{
 		"Mods live in game/citadel/addons as pak01_dir.vpk to pak99_dir.vpk. Switched-off mods wait in game/dlmod, where the game does not look.",
 		"Game updates and Verify integrity reset gameinfo.gi. This screen then shows MODS OFF; press r.",
-		"When two mods change the same file only one of them takes effect, so a ! marks both.",
+		"When two mods change the same file, the game uses the copy in the lower pak number; a ! marks both, and [ and ] change the order.",
 		"Interface mods built for an older game build can stop Deadlock from starting after an update.",
 		"To put your own 3D model on a hero, press m, drop a .glb, .gltf or .obj file on dlmod, or run dlmod studio: it opens the model studio in your browser.",
 	} {

@@ -698,8 +698,12 @@ func (s *Store) installOne(p prompter, src *source, name, origin string, buffer 
 	}
 	p.say("Installed '%s' as pak%02d_dir.vpk%s.", name, slot, plural(len(parts), " with %d archive file", " with %d archive files"))
 	for _, clash := range clashes {
-		p.say("Conflict: '%s' (pak%02d) also changes %s. Only one of the two can take effect; "+
-			"switch one off if something looks wrong.", clash.A.Name(), clash.A.Slot, describePaths(clash.Paths))
+		winner := clash.A.Name()
+		if slot < clash.A.Slot {
+			winner = name
+		}
+		p.say("Conflict: '%s' (pak%02d) also changes %s. The game uses the copy in the lower pak number, "+
+			"so '%s' wins; dlmod move changes the order.", clash.A.Name(), clash.A.Slot, describePaths(clash.Paths), winner)
 	}
 	return nil
 }

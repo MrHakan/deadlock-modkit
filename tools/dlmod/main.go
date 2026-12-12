@@ -29,6 +29,9 @@ Usage:
   dlmod off <mod>              keep a mod but stop loading it
   dlmod on <mod>               load a switched-off mod again
   dlmod remove <mod>           delete a mod
+  dlmod move <mod> <slot|earlier|later|first|last>
+                               change the load order: when mods change the same file, the
+                               lower pak number wins; a mod in the way swaps places
   dlmod patch                  make the game load mods again after a game update
   dlmod unpatch                undo dlmod's gameinfo.gi change
   dlmod play                   patch if needed, then start Deadlock through Steam
@@ -198,7 +201,7 @@ func parseArgs(argv []string) ([]string, options, error) {
 
 var commands = map[string]bool{
 	"install": true, "list": true, "status": true, "on": true, "enable": true, "off": true,
-	"disable": true, "remove": true, "uninstall": true, "patch": true, "repair": true,
+	"disable": true, "remove": true, "move": true, "uninstall": true, "patch": true, "repair": true,
 	"unpatch": true, "play": true, "help": true, "update": true, "profile": true, "profiles": true,
 	"search": true, "get": true, "extract": true, "model": true, "image": true, "prop": true, "effects": true, "paint": true, "text": true, "select": true, "icons": true, "meshy": true, "apply": true, "studio": true, "pack": true, "unpack": true, "deps": true,
 }
@@ -430,6 +433,8 @@ func execute(ui *UI, game Game, command string, args []string, opts options) err
 			return err
 		}
 		return change(ui, store, entry, command)
+	case "move":
+		return moveCommand(ui, store, args)
 	case "patch", "repair":
 		changed, err := game.patch()
 		if err == nil && changed {
@@ -698,8 +703,10 @@ func showStatus(ui *UI, game Game, store *Store) error {
 		}
 	}
 	for _, clash := range conflicts(entries) {
-		ui.say("\nConflict: pak%02d '%s' and pak%02d '%s' both change %s. Only one of them can take effect.",
-			clash.A.Slot, clash.A.Name(), clash.B.Slot, clash.B.Name(), describePaths(clash.Paths))
+		winner, loser := clash.winner(), clash.loser()
+		ui.say("\nConflict: pak%02d '%s' and pak%02d '%s' both change %s. The game uses pak%02d's copy "+
+			"(lower numbers win); dlmod move changes the order.",
+			winner.Slot, winner.Name(), loser.Slot, loser.Name(), describePaths(clash.Paths), winner.Slot)
 	}
 	for _, warning := range warnings {
 		ui.say("\n%s", warning)
