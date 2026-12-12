@@ -53,6 +53,8 @@ type Mod struct {
 	RemoteDate string `json:"remoteDate,omitempty"`
 	// NewFile names a file uploaded after RemoteFile, found by the last check for updates.
 	NewFile string `json:"newFile,omitempty"`
+	// MergedFrom lists the mods a merged mod was made from (dlmod merge), for dlmod split.
+	MergedFrom []int `json:"mergedFrom,omitempty"`
 }
 
 type Manifest struct {
@@ -842,6 +844,15 @@ func resolve(entries []*Entry, text string) (*Entry, error) {
 		return nil, fmt.Errorf("no mod is installed as pak%02d", slot)
 	}
 	var found []*Entry
+	for _, entry := range entries { // a whole name beats the names it is part of
+		if query != "" && strings.ToLower(entry.Name()) == query {
+			found = append(found, entry)
+		}
+	}
+	if len(found) == 1 {
+		return found[0], nil
+	}
+	found = found[:0]
 	for _, entry := range entries {
 		if query != "" && strings.Contains(strings.ToLower(entry.Name()), query) {
 			found = append(found, entry)
