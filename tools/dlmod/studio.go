@@ -63,6 +63,11 @@ type studio struct {
 
 	// The Sounds tab's AI voice lines (studio_voices.go).
 	voice voiceWork
+
+	// The Accessories and Animation tabs (studio_tune.go): the hero's model they show, and the
+	// model dropped to wear.
+	stage *stageModel
+	draft *accessoryDraft
 }
 
 // studioOptions are the page's settings, as ImportOptions takes them.
@@ -211,6 +216,7 @@ func (s *studio) routes() http.Handler {
 	api("deps", func(*http.Request) (any, error) { return checkDependencies(s.game), nil })
 	s.clipRoutes(api)
 	s.skinRoutes(api)
+	s.tuneRoutes(api)
 	s.creatorRoutes(api) // the Create tab, when dlmod is built with Meshy (creator.go)
 	return mux
 }

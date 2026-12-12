@@ -10,6 +10,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/MrHakan/deadlock-modkit/tools/dlmod/source2"
@@ -103,6 +104,7 @@ type gameFiles struct {
 }
 
 var gameFilesCache struct {
+	mu    sync.Mutex // the studio opens the files from several requests at once
 	key   string
 	files *gameFiles
 }
@@ -114,6 +116,8 @@ func openGameFiles(game Game) (*gameFiles, error) {
 		return nil, fmt.Errorf("the game's archive (%s) was not found", dir)
 	}
 	key := fmt.Sprintf("%s|%d|%d", dir, info.Size(), info.ModTime().UnixNano())
+	gameFilesCache.mu.Lock()
+	defer gameFilesCache.mu.Unlock()
 	if gameFilesCache.key == key {
 		return gameFilesCache.files, nil
 	}

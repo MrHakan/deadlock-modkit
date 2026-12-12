@@ -273,11 +273,21 @@ func animationCommand(p prompter, store *Store, args []string) error {
 			changes[clip] = change
 		}
 	}
-	if err := store.buildAnimations(p, files, set, id, changes); err != nil {
+	return store.setAnimations(p, files, set, id, changes)
+}
+
+// setAnimations makes changes the hero's changed clips: it builds them into the Animations mod,
+// then keeps them.
+func (s *Store) setAnimations(p prompter, files *gameFiles, set *heroClipSet, id string, changes map[string]clipChange) error {
+	if err := s.buildAnimations(p, files, set, id, changes); err != nil {
+		return err
+	}
+	all, err := s.loadAnimations()
+	if err != nil {
 		return err
 	}
 	all[id] = changes
-	return store.saveAnimations(all)
+	return s.saveAnimations(all)
 }
 
 // matchListed finds a name in a list, by itself or without regard to case.

@@ -160,21 +160,38 @@ func (s *studio) heroAnimation(hero string) (*heroAnimation, error) {
 
 // clip loads one of the hero's clips; for an additive clip, its non-additive copy.
 func (h *heroAnimation) clip(name string) (*source2.Clip, error) {
+	return h.editedClip(name, h.index.Read, nil)
+}
+
+// editedClip loads a clip with read, changed by edit when it is not nil, as dlmod animation
+// changes it.
+func (h *heroAnimation) editedClip(name string, read func(string) ([]byte, error), edit *source2.ClipEdit) (*source2.Clip, error) {
 	if strings.ContainsAny(name, `/\`) || name == "" {
 		return nil, errors.New("bad clip name")
 	}
-	raw, err := h.index.Read(h.folder + name + ".vnmclip_c")
+	raw, err := read(h.folder + name + ".vnmclip_c")
 	if err != nil {
 		return nil, fmt.Errorf("there is no clip %s", name)
+	}
+	if edit != nil {
+		// The skeleton is the clip's own, to turn bones the way dlmod animation does.
+		if raw, err = source2.EditClip(raw, h.skeleton, *edit); err != nil {
+			return nil, err
+		}
 	}
 	clip, err := source2.LoadClip(raw)
 	if err != nil {
 		return nil, err
 	}
 	if clip.Additive {
-		whole, err := h.index.Read(h.folder + name + ".vnmclip+non_additive.vnmclip_c")
+		whole, err := read(h.folder + name + ".vnmclip+non_additive.vnmclip_c")
 		if err != nil {
 			return nil, fmt.Errorf("%s is only added over other clips, and has no copy of its own to play", name)
+		}
+		if edit != nil {
+			if whole, err = source2.EditClip(whole, h.skeleton, source2.ClipEdit{Speed: edit.Speed}); err != nil {
+				return nil, err
+			}
 		}
 		if clip, err = source2.LoadClip(whole); err != nil {
 			return nil, err
@@ -229,6 +246,10 @@ func (s *studio) clipFrames(r *http.Request) (any, error) {
 		Over string `json:"over"` // a clip to lay this one over, or ""
 		Mask string `json:"mask"` // the bone mask to lay it through, or "" for the whole body
 		IK   bool   `json:"ik"`
+		// The Animation tab plays the clip the game uses, as dlmod animation changes it: another
+		// mod's, if one replaces it, but never the hero's own Animations mod, with Edit.
+		InUse bool        `json:"inUse"`
+		Edit  *clipChange `json:"edit"`
 	}
 	if err := readJSON(r, &request); err != nil {
 		return nil, err
@@ -237,7 +258,23 @@ func (s *studio) clipFrames(r *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	clip, err := h.clip(request.Clip)
+	read := h.index.Read
+	if request.InUse {
+		store, files, err := s.store()
+		if err != nil {
+			return nil, err
+		}
+		read = func(name string) ([]byte, error) {
+			data, _, err := store.fileInUse(files, name, func(mod string) bool { return mod == animationModName(request.Hero) })
+			return data, err
+		}
+	}
+	var edit *source2.ClipEdit
+	if request.Edit != nil && !request.Edit.empty() {
+		e := request.Edit.edit()
+		edit = &e
+	}
+	clip, err := h.editedClip(request.Clip, read, edit)
 	if err != nil {
 		return nil, err
 	}

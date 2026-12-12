@@ -135,8 +135,27 @@ func (s *Store) addAccessoryFile(id, file string, list []wornAccessory) (string,
 	if err := os.WriteFile(filepath.Join(folder, stored), data, 0o644); err != nil {
 		return "", "", err
 	}
-	// A .gltf names its buffers and pictures beside it: copy those too.
-	if strings.EqualFold(filepath.Ext(file), ".gltf") {
+	// A .gltf names its buffers and pictures beside it, and an .obj its .mtl, which names
+	// pictures: copy those too.
+	copySide := func(uri string, needed bool) error {
+		if uri == "" || strings.HasPrefix(uri, "data:") || strings.Contains(uri, "..") || filepath.IsAbs(uri) {
+			return nil
+		}
+		side, err := os.ReadFile(filepath.Join(filepath.Dir(file), filepath.FromSlash(uri)))
+		if err != nil {
+			if needed {
+				return err
+			}
+			return nil
+		}
+		target := filepath.Join(folder, filepath.FromSlash(uri))
+		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+			return err
+		}
+		return os.WriteFile(target, side, 0o644)
+	}
+	switch strings.ToLower(filepath.Ext(file)) {
+	case ".gltf":
 		var doc struct {
 			Buffers []struct{ URI string } `json:"buffers"`
 			Images  []struct{ URI string } `json:"images"`
@@ -150,19 +169,31 @@ func (s *Store) addAccessoryFile(id, file string, list []wornAccessory) (string,
 				uris = append(uris, i.URI)
 			}
 			for _, uri := range uris {
-				if uri == "" || strings.HasPrefix(uri, "data:") || strings.Contains(uri, "..") {
-					continue
-				}
-				side, err := os.ReadFile(filepath.Join(filepath.Dir(file), filepath.FromSlash(uri)))
-				if err != nil {
+				if err := copySide(uri, true); err != nil {
 					return "", "", err
 				}
-				target := filepath.Join(folder, filepath.FromSlash(uri))
-				if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
-					return "", "", err
-				}
-				if err := os.WriteFile(target, side, 0o644); err != nil {
-					return "", "", err
+			}
+		}
+	case ".obj":
+		for _, line := range strings.Split(string(data), "\n") {
+			line = strings.TrimSpace(line)
+			if !strings.HasPrefix(line, "mtllib ") {
+				continue
+			}
+			mtl := strings.TrimSpace(strings.TrimPrefix(line, "mtllib"))
+			if err := copySide(mtl, false); err != nil {
+				return "", "", err
+			}
+			text, err := os.ReadFile(filepath.Join(filepath.Dir(file), filepath.FromSlash(mtl)))
+			if err != nil {
+				continue
+			}
+			for _, l := range strings.Split(string(text), "\n") {
+				fields := strings.Fields(l)
+				if len(fields) >= 2 && strings.EqualFold(fields[0], "map_Kd") {
+					if err := copySide(fields[len(fields)-1], false); err != nil {
+						return "", "", err
+					}
 				}
 			}
 		}
@@ -197,23 +228,16 @@ func accessoryCommand(p prompter, store *Store, args []string, opts options) err
 		if len(args) != 3 {
 			return errors.New("say which: dlmod accessory " + args[0] + " remove 2, or remove all")
 		}
-		var gone []wornAccessory
 		if args[2] == "all" {
-			gone, list = list, nil
+			list = nil
 		} else {
 			n, err := strconv.Atoi(args[2])
 			if err != nil || n < 1 || n > len(list) {
 				return fmt.Errorf("%s has %s; remove 1 to %d", heroDisplayName(id),
 					plural(len(list), "%d accessory", "%d accessories"), len(list))
 			}
-			gone = []wornAccessory{list[n-1]}
 			list = append(list[:n-1:n-1], list[n:]...)
 		}
-		defer func() {
-			for _, a := range gone {
-				os.Remove(filepath.Join(store.accessoryFolder(id), a.File))
-			}
-		}()
 	default:
 		if !isModelFile(args[1]) {
 			return fmt.Errorf("%s is not a model file (.glb, .gltf or .obj); usage: %s", args[1], accessoryUsage)
@@ -245,23 +269,56 @@ func accessoryCommand(p prompter, store *Store, args []string, opts options) err
 		added = &a
 		list = append(list, a)
 	}
-	worn[id] = list
-	if err := store.saveAccessories(worn); err != nil {
+	newFile := ""
+	if added != nil {
+		newFile = added.File
+	}
+	return store.setAccessories(p, files, id, list, newFile)
+}
+
+// setAccessories makes list the hero's accessories and builds them into the Attached mod. When
+// that fails the hero keeps the accessories they had, and newFile, copied for the new list,
+// goes; when it works, the files no accessory uses any more go.
+func (s *Store) setAccessories(p prompter, files *gameFiles, id string, list []wornAccessory, newFile string) error {
+	worn, err := s.loadAccessories()
+	if err != nil {
 		return err
 	}
-	attached, err := store.loadAttached()
-	if err == nil {
-		err = store.buildAttached(p, files, id, attached[id])
+	before := worn[id]
+	worn[id] = list
+	if err := s.saveAccessories(worn); err != nil {
+		return err
 	}
-	if err != nil && added != nil {
-		// Leave the hero as they were: the new accessory goes again.
-		worn[id] = list[:len(list)-1]
-		os.Remove(filepath.Join(store.accessoryFolder(id), added.File))
-		if saveErr := store.saveAccessories(worn); saveErr != nil {
-			return fmt.Errorf("%v (and the list could not be put back: %v)", err, saveErr)
+	attached, err := s.loadAttached()
+	if err == nil {
+		err = s.buildAttached(p, files, id, attached[id])
+	}
+	folder := s.accessoryFolder(id)
+	if err == nil {
+		for _, a := range before {
+			if !wornFile(list, a.File) {
+				os.Remove(filepath.Join(folder, a.File))
+			}
 		}
+		return nil
+	}
+	if newFile != "" && !wornFile(before, newFile) {
+		os.Remove(filepath.Join(folder, newFile))
+	}
+	worn[id] = before
+	if saveErr := s.saveAccessories(worn); saveErr != nil {
+		return fmt.Errorf("%v (and the list could not be put back: %v)", err, saveErr)
 	}
 	return err
+}
+
+func wornFile(list []wornAccessory, file string) bool {
+	for _, a := range list {
+		if a.File == file {
+			return true
+		}
+	}
+	return false
 }
 
 func showAccessories(p prompter, store *Store, files *gameFiles, id string, list []wornAccessory) error {

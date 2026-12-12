@@ -96,6 +96,13 @@ func (m *Model) placeAccessory(a Accessory, skeleton *Skeleton, samples func() (
 	return out, skin, nil
 }
 
+// PlaceAccessory puts an accessory on the hero as AddAccessories does, without building
+// anything: the mesh in the hero's space and each point's bones, to show it before it is added.
+func (m *Model) PlaceAccessory(a Accessory) (*ImportedMesh, [][]BoneWeight, error) {
+	skeleton, _ := m.Skeleton()
+	return m.placeAccessory(a, skeleton, func() ([]heroSample, error) { return m.heroSamples(ImportOptions{}, skeleton) })
+}
+
 // followSkin gives each point the bone weights of the hero's body nearest to it, mixed over a
 // few neighbours by distance so the weights change smoothly across the accessory.
 func followSkin(hero []heroSample, points [][3]float32, maxBones int) [][]BoneWeight {
