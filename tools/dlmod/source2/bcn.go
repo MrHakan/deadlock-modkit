@@ -461,10 +461,11 @@ func decodeBC7Block(block []byte, out *[16]color.NRGBA) {
 }
 
 // RepaintTexture writes a repainted image back into a compiled .vtex_c while preserving its
-// dimensions, mip count, flags, sprite-sheet metadata, and non-DATA blocks. Uncompressed
-// textures stay in their original format; block-compressed textures (DXT1, DXT5, BC7, BC4, BC5)
-// are written as DXT1 (if opaque and originally DXT1) or DXT5, with updated linear reflectivity
-// and 32x32 DXT5 fallback thumbnail when present.
+// dimensions, mip count, flags, sprite-sheet metadata, and non-DATA blocks. Every texture keeps
+// its format (DXT1 becomes DXT5 when the new image has transparency): BC4 stores the average of
+// red, green and blue, BC5 red and green (a normal map's X and Y), BC7 colour and alpha. The
+// linear reflectivity and any 32x32 DXT5 fallback thumbnail are updated. Mip levels the original
+// stored compressed are written as they are, and its header says so.
 func RepaintTexture(original []byte, img image.Image) ([]byte, error) {
 	r, err := DecodeResource(original)
 	if err != nil {
@@ -513,8 +514,12 @@ func RepaintTexture(original []byte, img image.Image) ([]byte, error) {
 		if !opaque {
 			outFormat = textureDXT5
 		}
-	case textureDXT5, textureBC7, textureATI1N, textureATI2N:
-		outFormat = textureDXT5
+	case textureDXT5, textureBC7, textureATI2N:
+		// Keep the block format.
+	case textureATI1N:
+		for i := 0; i < len(level); i += 4 {
+			level[i] = uint8((int(level[i]) + int(level[i+1]) + int(level[i+2]) + 1) / 3)
+		}
 	default:
 		return nil, fmt.Errorf("texture format %d is not supported for repainting", info.Format)
 	}
@@ -540,6 +545,12 @@ func RepaintTexture(original []byte, img image.Image) ([]byte, error) {
 			mips = append(mips, encodeBlocks(cur, w, h, textureDXT1, 8))
 		case textureDXT5:
 			mips = append(mips, encodeBlocks(cur, w, h, textureDXT5, 16))
+		case textureBC7:
+			mips = append(mips, encodeBlocksWith(cur, w, h, encodeBC7))
+		case textureATI2N:
+			mips = append(mips, encodeBlocksWith(cur, w, h, encodeBC5))
+		case textureATI1N:
+			mips = append(mips, encodeBlocksWith(cur, w, h, func(b *[16][4]uint8) []byte { return encodeBC4(b, 0) }))
 		}
 		if i+1 < info.Mips {
 			cur, w, h = halve(cur, w, h)
@@ -563,6 +574,9 @@ func RepaintTexture(original []byte, img image.Image) ([]byte, error) {
 		}
 		hdr[26] = byte(outFormat)
 		hdr[27] = byte(info.Mips)
+		if err := storeMipsRaw(hdr, outFormat, info.Width, info.Height, info.Mips); err != nil {
+			return nil, err
+		}
 		updateFallbackBits(hdr, img)
 		blocks[i].Data = hdr
 	}

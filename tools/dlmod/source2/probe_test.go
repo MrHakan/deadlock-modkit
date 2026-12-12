@@ -10,6 +10,7 @@
 //	PROBE_MODEL=<vmdl_c> PROBE_INPUT=<obj/glb> PROBE_OUT=<dir>  TestProbeFullImport writes pak99_dir.vpk
 //	PROBE_INPUT=<glb> PROBE_OBJ=<obj> PROBE_TEXTURE=<png>    TestProbeWriteOBJ converts a model to OBJ
 //	PROBE_IMAGE=<png> PROBE_PNG=<png>                        TestProbeTexture compresses and decodes an image
+//	PROBE_VPK=<vpk>                                           TestProbeTextures repaints every texture with itself
 package source2
 
 import (
@@ -19,6 +20,7 @@ import (
 	"image/color"
 	"image/draw"
 	"image/png"
+	"math"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -372,4 +374,56 @@ func TestProbeWriteOBJ(t *testing.T) {
 	}
 	os.WriteFile(out, []byte(b.String()), 0o644)
 	os.WriteFile(strings.TrimSuffix(out, filepath.Base(out))+"test.mtl", []byte(mtl.String()), 0o644)
+}
+
+// TestProbeTextures decodes every texture in a VPK, repaints it with its own picture and decodes
+// that again: the format, size and mip levels must stay, and the picture come back close. It is
+// how the BC4, BC5 and BC7 writers were checked against textures Valve's compiler made.
+func TestProbeTextures(t *testing.T) {
+	dir := os.Getenv("PROBE_VPK")
+	if dir == "" {
+		t.Skip()
+	}
+	index, err := OpenVPK(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for name := range index.Files {
+		if strings.HasSuffix(name, ".vtex_c") {
+			names = append(names, name)
+		}
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		data, _ := index.Read(name)
+		img, info, err := DecodeTexture(data)
+		if err != nil {
+			t.Errorf("%s: %v", name, err)
+			continue
+		}
+		repainted, err := RepaintTexture(data, img)
+		if err != nil {
+			t.Errorf("%s: repaint: %v", name, err)
+			continue
+		}
+		again, info2, err := DecodeTexture(repainted)
+		if err != nil {
+			t.Errorf("%s: repainted: %v", name, err)
+			continue
+		}
+		if info2.Format != info.Format || info2.Width != info.Width || info2.Height != info.Height || info2.Mips != info.Mips {
+			t.Errorf("%s: %+v became %+v", name, info, info2)
+		}
+		a, b := img.(*image.NRGBA), again.(*image.NRGBA)
+		sum := 0.0
+		for i := range a.Pix {
+			sum += sq64(float64(a.Pix[i]) - float64(b.Pix[i]))
+		}
+		psnr := 10 * math.Log10(255*255/(sum/float64(len(a.Pix))+1e-9))
+		fmt.Printf("%-80s %4dx%-4d %-8s %2d mips  %5.1f dB\n", name, info.Width, info.Height, TextureFormatName(info.Format), info.Mips, psnr)
+		if psnr < 30 {
+			t.Errorf("%s: repainted with itself it differs by %.1f dB", name, psnr)
+		}
+	}
 }

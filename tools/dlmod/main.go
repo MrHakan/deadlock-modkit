@@ -80,6 +80,9 @@ Usage:
                                put a picture on a painting in the game's maps (the Patron's portrait
                                in the Hideout); dlmod painting lists them
   dlmod paint <hero> [palette|#a,#b,#c|restore] [-skip NAME]  repaint a hero's ability particles, materials and textures
+  dlmod skin <hero> [folder]   write a hero's skin textures (colour, normal map, roughness...) as PNG
+                               pictures to paint in any image editor (game/dlmod/skins/<hero> when no folder)
+  dlmod skin <hero> apply [folder]  put the edited pictures in the game; restore puts back the game's skin
   dlmod profile                list profiles (named sets of mods)
   dlmod profile save <name>    remember which mods are on now
   dlmod profile use <name>     switch on exactly the mods in a profile
@@ -223,7 +226,7 @@ var commands = map[string]bool{
 	"install": true, "list": true, "status": true, "on": true, "enable": true, "off": true,
 	"disable": true, "remove": true, "move": true, "updates": true, "merge": true, "split": true, "check": true, "fix": true, "upgrade": true, "attach": true, "painting": true, "uninstall": true, "patch": true, "repair": true,
 	"unpatch": true, "play": true, "help": true, "update": true, "profile": true, "profiles": true,
-	"search": true, "get": true, "extract": true, "model": true, "image": true, "prop": true, "effects": true, "paint": true, "text": true, "select": true, "icons": true, "meshy": true, "apply": true, "studio": true, "pack": true, "unpack": true, "deps": true,
+	"search": true, "get": true, "extract": true, "model": true, "image": true, "prop": true, "effects": true, "paint": true, "skin": true, "text": true, "select": true, "icons": true, "meshy": true, "apply": true, "studio": true, "pack": true, "unpack": true, "deps": true,
 }
 
 // palette holds escape sequences; every field is empty when colours are off (NO_COLOR, old consoles).
@@ -424,7 +427,7 @@ func execute(ui *UI, game Game, command string, args []string, opts options) err
 	if err != nil {
 		return err
 	}
-	if command != "list" && command != "status" && command != "studio" && command != "check" && !(command == "updates" && len(args) == 0) && !(command == "attach" && (len(args) == 1 || len(args) > 0 && args[0] == "find")) && !(command == "painting" && len(args) == 0) && command != "deps" && !(command == "paint" && opts.preview != "") && gameRunning() {
+	if command != "list" && command != "status" && command != "studio" && command != "check" && !(command == "updates" && len(args) == 0) && !(command == "attach" && (len(args) == 1 || len(args) > 0 && args[0] == "find")) && !(command == "painting" && len(args) == 0) && command != "deps" && !(command == "paint" && opts.preview != "") && command != "skin" && gameRunning() {
 		return errRunning
 	}
 	switch command {
@@ -550,6 +553,8 @@ func execute(ui *UI, game Game, command string, args []string, opts options) err
 		return effectsCommand(ui, store, game, args)
 	case "paint":
 		return paintCommand(ui, store, game, args, opts)
+	case "skin":
+		return skinCommand(ui, store, game, args)
 	case "studio":
 		return runStudio(ui, game, args...)
 	case "deps":
