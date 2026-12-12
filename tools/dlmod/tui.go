@@ -332,6 +332,9 @@ func runTUI(game Game) error {
 	}()
 	t.previewDone = make(chan previewResult, 4)
 	t.reload()
+	if t.store != nil && t.store.gameUpdated() && len(t.entries) > 0 {
+		t.note(toneWarn, fmt.Sprintf("Deadlock was updated (build %d). Press c to check your mods against it.", t.build))
+	}
 	t.render()
 	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()
@@ -541,6 +544,8 @@ func (t *tui) press(k key) bool {
 			return false
 		}
 		switch unicode.ToLower(k.r) {
+		case 'c':
+			t.checkMods()
 		case 'g':
 			t.checkUpdates()
 		case 'q':
@@ -654,6 +659,44 @@ func (t *tui) moveInOrder(delta int) {
 	if entry.Mod == nil { // the mod is known by its slot, which just changed
 		t.reselect(identity(entry))
 	}
+}
+
+// checkMods compares the switched-on mods with the game and offers to repair the ones that can be.
+func (t *tui) checkMods() {
+	t.notes = nil
+	t.busy = "Checking your mods against the game's files…"
+	t.render()
+	t.store.gameUpdated()
+	results, err := t.store.checkMods(t.entries)
+	t.busy = ""
+	if err != nil {
+		t.note(toneBad, err.Error())
+		return
+	}
+	reportHealth(t, results, t.build)
+	var repairable []*modHealth
+	for _, health := range results {
+		if len(health.drop) > 0 {
+			repairable = append(repairable, health)
+		}
+	}
+	if len(repairable) == 0 {
+		return
+	}
+	notes := t.notes
+	if !t.confirm(fmt.Sprintf("Repair %s now? Each keeps its original as a switched-off version.",
+		plural(len(repairable), "%d mod", "%d mods")), true) {
+		t.notes = notes
+		return
+	}
+	t.act(func() error {
+		for _, health := range repairable {
+			if err := t.store.repair(t, health); err != nil {
+				return fmt.Errorf("'%s': %v", health.entry.Name(), err)
+			}
+		}
+		return nil
+	})
 }
 
 // checkUpdates asks GameBanana for new files of the downloaded mods; it asks first because it
@@ -854,8 +897,11 @@ func (t *tui) note(tone int, text string) { t.notes = append(t.notes, note{text,
 func (t *tui) say(format string, args ...any) {
 	text := fmt.Sprintf(format, args...)
 	tone := toneGood
-	if strings.HasPrefix(text, "Conflict") || strings.HasPrefix(text, "Skipped") || strings.HasPrefix(text, "Warning") {
+	if strings.HasPrefix(text, "Conflict") || strings.HasPrefix(text, "Skipped") || strings.HasPrefix(text, "Warning") ||
+		strings.HasPrefix(text, "  - ") {
 		tone = toneWarn
+	} else if strings.HasPrefix(text, "Look") || strings.HasPrefix(text, "Checked") {
+		tone = toneInfo
 	} else if strings.HasPrefix(text, "Removed") || strings.Contains(text, "already") {
 		tone = toneInfo
 	}
@@ -1340,7 +1386,7 @@ func (t *tui) drawBottom(c *canvas, compact bool) {
 		hints = t.soundHints()
 	default:
 		hints = [][2]string{{"↑↓", "select"}, {"Space", "on/off"}, {"b", "browse online"}, {"s", "sounds"}, {"m", "model studio"},
-			{"i", "install"}, {"d", "delete"}, {"[ ]", "order"}, {"g", "new files"}, {"f", "profiles"}, {"u", "update HUD"}, {"r", "repair"}, {"p", "play"},
+			{"i", "install"}, {"d", "delete"}, {"f", "profiles"}, {"u", "update HUD"}, {"r", "repair"}, {"c", "check"}, {"p", "play"},
 			{"?", "help"}, {"q", "quit"}}
 	}
 	t.drawHints(c, hints)
@@ -1424,6 +1470,7 @@ func (t *tui) drawHelp(c *canvas) {
 		{"g  G", "ask GameBanana for new files of your downloaded mods (↑ marks them); G installs the selected mod's"},
 		{"u", "download the Counter Intelligence HUD for your game build"},
 		{"r", "repair gameinfo.gi after a game update"},
+		{"c", "check your mods against the game after an update, and repair those that can be"},
 		{"x", "undo dlmod's gameinfo.gi change; mods stay installed but stop loading"},
 		{"p", "start Deadlock through Steam"},
 		{"Tab", "hide or show the keys at the bottom (remembered)"},

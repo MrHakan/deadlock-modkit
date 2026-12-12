@@ -707,10 +707,11 @@ func (s *Store) installOne(p prompter, src *source, name, origin string, buffer 
 		ID: s.manifest.NextID, Name: name, Slot: slot, Enabled: true, Source: origin, SHA256: sum,
 		Installed: time.Now().UTC().Format(time.RFC3339), GameVersion: s.game.Version(),
 	})
+	added := s.manifest.Mods[len(s.manifest.Mods)-1]
 	if s.origin != nil {
-		added := s.manifest.Mods[len(s.manifest.Mods)-1]
 		added.RemoteID, added.RemoteFile, added.RemoteDate = s.origin.id, s.origin.file, s.origin.added
 	}
+	s.recordBaseline(added, paths)
 	s.manifest.NextID++
 	if err := s.save(); err != nil {
 		return err

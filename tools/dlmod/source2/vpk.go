@@ -21,6 +21,7 @@ const (
 
 // VPKEntry is where one file's bytes are.
 type VPKEntry struct {
+	CRC     uint32 // CRC-32 of the whole file
 	Archive uint16 // pakNN_ARCHIVE.vpk, or inline
 	Offset  uint32
 	Length  uint32
@@ -98,6 +99,7 @@ func OpenVPKFiltered(dirFile string, keep func(name string) bool) (*VPKIndex, er
 				}
 				preload := int(binary.LittleEndian.Uint16(tree[4:]))
 				entry := VPKEntry{
+					CRC:     binary.LittleEndian.Uint32(tree),
 					Archive: binary.LittleEndian.Uint16(tree[6:]),
 					Offset:  binary.LittleEndian.Uint32(tree[8:]),
 					Length:  binary.LittleEndian.Uint32(tree[12:]),

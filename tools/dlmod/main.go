@@ -37,6 +37,10 @@ Usage:
                                change the load order: when mods change the same file, the
                                lower pak number wins; a mod in the way swaps places
   dlmod patch                  make the game load mods again after a game update
+  dlmod check                  after a game update: which mods work, are worth a look, can be repaired
+                               or need their author (old interface files, missing bones or files)
+  dlmod fix <mod|all>          repair: a copy without the old interface, data and sound event files;
+                               the original stays as a switched-off version
   dlmod unpatch                undo dlmod's gameinfo.gi change
   dlmod play                   patch if needed, then start Deadlock through Steam
   dlmod play <hero>            the same, straight into the Hero Sandbox as that hero, to check a character
@@ -207,7 +211,7 @@ func parseArgs(argv []string) ([]string, options, error) {
 
 var commands = map[string]bool{
 	"install": true, "list": true, "status": true, "on": true, "enable": true, "off": true,
-	"disable": true, "remove": true, "move": true, "updates": true, "merge": true, "split": true, "uninstall": true, "patch": true, "repair": true,
+	"disable": true, "remove": true, "move": true, "updates": true, "merge": true, "split": true, "check": true, "fix": true, "uninstall": true, "patch": true, "repair": true,
 	"unpatch": true, "play": true, "help": true, "update": true, "profile": true, "profiles": true,
 	"search": true, "get": true, "extract": true, "model": true, "image": true, "prop": true, "effects": true, "paint": true, "text": true, "select": true, "icons": true, "meshy": true, "apply": true, "studio": true, "pack": true, "unpack": true, "deps": true,
 }
@@ -410,7 +414,7 @@ func execute(ui *UI, game Game, command string, args []string, opts options) err
 	if err != nil {
 		return err
 	}
-	if command != "list" && command != "status" && command != "studio" && !(command == "updates" && len(args) == 0) && command != "deps" && !(command == "paint" && opts.preview != "") && gameRunning() {
+	if command != "list" && command != "status" && command != "studio" && command != "check" && !(command == "updates" && len(args) == 0) && command != "deps" && !(command == "paint" && opts.preview != "") && gameRunning() {
 		return errRunning
 	}
 	switch command {
@@ -441,6 +445,11 @@ func execute(ui *UI, game Game, command string, args []string, opts options) err
 		return change(ui, store, entry, command)
 	case "move":
 		return moveCommand(ui, store, args)
+	case "check":
+		store.gameUpdated()
+		return checkCommand(ui, store)
+	case "fix":
+		return fixCommand(ui, store, args)
 	case "merge":
 		return mergeCommand(ui, store, args, opts.name)
 	case "split":
