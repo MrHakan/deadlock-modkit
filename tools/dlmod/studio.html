@@ -213,45 +213,87 @@ input[type=search], input[type=text], input[type=password] { font: inherit; colo
 .ability .mod { color: #8fd19e; }
 @media (max-width: 760px) { .pictures-grid { grid-template-columns: 1fr; } .tagins { grid-template-columns: 1fr; } }
 /* Skin tab: the texture painter */
-.skin-card .thumb { padding: 0; border: 0; background: repeating-conic-gradient(#25272e 0% 25%, #1c1e24 0% 50%) 50% / 16px 16px; border-radius: 6px; overflow: hidden; aspect-ratio: 1; }
+.skin-card { position: relative; transition: border-color .12s ease, background .12s ease; }
+.skin-card:hover { border-color: var(--accent-dim); background: #20232b; }
+.skin-card:focus-within { border-color: var(--accent); }
+.skin-card .thumb { position: relative; background: repeating-conic-gradient(#25272e 0% 25%, #1c1e24 0% 50%) 50% / 16px 16px; border-radius: 6px; overflow: hidden; aspect-ratio: 1; }
 .skin-card .thumb img { width: 100%; height: 100%; object-fit: contain; display: block; }
-.skin-card .badges { display: flex; gap: 4px; flex-wrap: wrap; min-height: 18px; }
-.pill { font-size: 10.5px; padding: 1px 7px; border-radius: 99px; background: #23262e; color: var(--dim); }
+.skin-card .paint-cue { position: absolute; right: 6px; bottom: 6px; font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 6px;
+  background: rgba(18,19,23,.82); border: 1px solid var(--line); color: var(--text); opacity: 0; transition: opacity .12s ease; pointer-events: none; }
+.skin-card:hover .paint-cue, .skin-card:focus-within .paint-cue { opacity: 1; border-color: var(--accent); color: var(--accent); }
+.skin-card-head { display: flex; gap: 6px; align-items: baseline; justify-content: space-between; min-width: 0; }
+.skin-open { all: unset; cursor: pointer; font-size: 13px; font-weight: 600; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.skin-open::after { content: ""; position: absolute; inset: 0; border-radius: 10px; }
+.skin-open:focus-visible { text-decoration: underline; }
+.skin-card-meta { color: var(--dim); font-size: 11px; margin-top: -4px; }
+.skin-card-foot { display: flex; gap: 6px; align-items: center; justify-content: space-between; margin-top: auto; min-height: 22px; }
+.skin-card .badges { display: flex; gap: 4px; flex-wrap: wrap; }
+.skin-card .restore { position: relative; z-index: 1; font-size: 11px; padding: 2px 8px; color: var(--dim); }
+.skin-card .restore:hover { color: var(--text); border-color: var(--bad); }
+.pill { font-size: 10.5px; padding: 1px 7px; border-radius: 99px; background: #23262e; color: var(--dim); white-space: nowrap; }
+.pill.chan { border: 1px solid var(--line); flex: none; }
 .pill.edited { background: #3a3020; color: var(--accent); } .pill.installed { background: #24382a; color: var(--ok); }
-.skin-card .buttons button.primary { padding: 5px 6px; }
 .skin-painter { position: absolute; inset: 0; display: grid; grid-template-rows: auto 1fr; background: var(--bg); }
-.skin-bar { display: flex; gap: 8px; align-items: center; padding: 8px 12px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
-.skin-bar h3 { margin: 0; font-size: 14px; }
-.skin-bar small { color: var(--dim); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 1; }
-.skin-bar button { font-size: 12px; padding: 4px 10px; }
-.skin-bar .dirty { color: var(--accent); font-size: 12px; }
+.skin-bar { display: flex; gap: 10px; align-items: center; padding: 7px 12px; border-bottom: 1px solid var(--line); background: var(--panel); min-height: 44px; }
+.skin-bar button { font-size: 12px; padding: 4px 10px; white-space: nowrap; }
+.skin-sep { width: 1px; height: 20px; background: var(--line); flex: none; }
+.skin-title-group { display: flex; gap: 8px; align-items: center; min-width: 0; flex: 1; }
+.skin-title-group h3 { margin: 0; font-size: 14px; white-space: nowrap; }
+.skin-title-group small { color: var(--dim); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.skin-actions { display: flex; gap: 8px; align-items: center; flex: none; }
+.skin-group { display: flex; gap: 4px; }
 .skin-bar button.primary { width: auto; padding: 5px 14px; }
+.skin-bar button.primary:disabled { background: #23262e; color: var(--dim); border-color: var(--line); opacity: .7; }
 .skin-split { display: grid; grid-template-columns: 1fr minmax(260px, 38%); min-height: 0; }
 .skin-view { position: relative; overflow: hidden; background: repeating-conic-gradient(#1d1f25 0% 25%, #18191e 0% 50%) 50% / 20px 20px; touch-action: none; cursor: crosshair; }
 .skin-view[data-tool=picker], .skin-view[data-tool=target] { cursor: copy; }
 .skin-view[data-tool=adjust] { cursor: default; }
 .skin-view.pan-ready, .skin-view.panning { cursor: grab; }
+.skin-view[data-tool=eraser] .skin-cursor { border-style: dashed; }
+.skin-view.pan-ready .skin-cursor, .skin-view.panning .skin-cursor { display: none; }
 .skin-stage { position: absolute; left: 0; top: 0; transform-origin: 0 0; box-shadow: 0 0 0 1px var(--line); }
-.skin-stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; image-rendering: pixelated; }
-.skin-stage canvas.uv { pointer-events: none; mix-blend-mode: screen; }
+.skin-stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.skin-stage.pixelated canvas:not(.uv) { image-rendering: pixelated; }
+.skin-stage canvas.uv { pointer-events: none; opacity: .45; }
 .skin-cursor { position: absolute; border: 1px solid rgba(255,255,255,.85); border-radius: 50%; box-shadow: 0 0 0 1px rgba(0,0,0,.6); pointer-events: none; }
-.skin-zoom { position: absolute; left: 10px; bottom: 8px; font-size: 11px; color: var(--dim); pointer-events: none; font-variant-numeric: tabular-nums; }
+.skin-zoom { position: absolute; left: 10px; bottom: 8px; font-size: 11px; color: var(--dim); pointer-events: none; font-variant-numeric: tabular-nums;
+  background: rgba(18,19,23,.8); border: 1px solid var(--line); border-radius: 6px; padding: 2px 7px; }
 .skin-3d { position: relative; border-left: 1px solid var(--line); min-height: 0; }
-.skin-3d canvas { display: block; }
-.skin-3d .hint { position: absolute; left: 10px; bottom: 8px; right: 10px; font-size: 11px; color: var(--dim); pointer-events: none; }
-.skin-3d button { position: absolute; right: 8px; top: 8px; font-size: 11px; padding: 2px 8px; }
+.skin-3d canvas { display: block; cursor: grab; }
+.skin-3d canvas.can-paint { cursor: crosshair; }
+.skin-3d canvas.orbiting { cursor: grabbing; }
+.skin-3d-bar { position: absolute; right: 10px; top: 10px; display: flex; gap: 10px; align-items: center; background: rgba(27,29,35,.88);
+  border: 1px solid var(--line); border-radius: 8px; padding: 4px 8px; font-size: 11px; color: var(--dim); }
+.skin-3d-bar label { display: flex; gap: 5px; align-items: center; cursor: pointer; color: var(--text); }
+.skin-3d-bar button { font-size: 11px; padding: 2px 8px; }
+.skin-3d .hint { position: absolute; left: 10px; bottom: 8px; max-width: calc(100% - 20px); font-size: 11px; color: var(--dim); pointer-events: none;
+  background: rgba(18,19,23,.8); border: 1px solid var(--line); border-radius: 6px; padding: 3px 8px; }
 .tools { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
 .tools button { font-size: 12px; padding: 6px 4px; }
-.tools button.on { background: var(--accent-dim); border-color: var(--accent); color: var(--text); }
-.colorrow { display: grid; grid-template-columns: 64px 1fr; align-items: center; gap: 8px; margin: 6px 0; }
+.tools button.on { background: var(--accent-dim); border-color: var(--accent); color: var(--text); font-weight: 600; }
+.tool-opts { margin-top: 10px; }
+.colorrow { display: grid; grid-template-columns: 64px 1fr 56px; align-items: center; gap: 8px; margin: 6px 0; }
 .colorrow label { color: var(--dim); font-size: 12px; }
 .colorrow input[type=color] { width: 100%; height: 28px; padding: 2px; border: 1px solid var(--line); border-radius: 6px; background: #23262e; cursor: pointer; }
-.near { display: grid; grid-template-columns: auto 44px auto; gap: 6px; align-items: center; font-size: 12px; color: var(--dim); margin: 6px 0; }
-.near input[type=color] { width: 44px; height: 24px; padding: 1px; border: 1px solid var(--line); border-radius: 5px; background: #23262e; }
+.colorrow output { font-family: ui-monospace, Consolas, monospace; font-size: 11px; color: var(--dim); text-align: right; }
+.near { display: grid; grid-template-columns: 1fr 40px auto; gap: 6px; align-items: center; font-size: 12px; color: var(--dim); margin: 8px 0 4px; }
+.near input[type=color] { width: 40px; height: 24px; padding: 1px; border: 1px solid var(--line); border-radius: 5px; background: #23262e; }
 .near button { font-size: 11px; padding: 2px 8px; }
-.keys { font-size: 11px; color: var(--dim); line-height: 1.6; }
-.keys kbd { font: inherit; font-size: 10.5px; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; padding: 0 4px; color: var(--text); }
+.near button.on { background: var(--accent-dim); border-color: var(--accent); color: var(--text); }
+#skinTolRow.off { opacity: .45; pointer-events: none; }
+#skinAdjustRows.pending { padding: 8px; margin: 10px -8px 0; border: 1px solid var(--accent-dim); border-radius: 8px; background: #221f17; }
+.adjust-banner { font-size: 11px; color: var(--accent); margin-bottom: 6px; }
+#skinAdjustRows.pending #skinAdjustApply:not(:disabled) { background: var(--accent); color: #1a1407; border-color: var(--accent); font-weight: 600; }
+.skin-keys { margin-top: 10px; }
+.skin-keys summary { font-size: 12px; color: var(--dim); cursor: pointer; }
+.skin-keys .keys { margin-top: 6px; }
+.keys { font-size: 11px; color: var(--dim); line-height: 1.65; }
+.keys kbd, .inline-kbd { font: inherit; font-size: 10.5px; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; padding: 0 4px; color: var(--text); }
+.inline-kbd { margin-left: auto; color: var(--dim); }
+.skin-folder-label { font-size: 11px; color: var(--dim); margin-top: 8px; }
 .path { font-family: ui-monospace, Consolas, monospace; font-size: 11px; color: var(--text); word-break: break-all; }
+.skin-log-section:has(.log:empty) { display: none; }
+#skinLog { padding: 4px 0; line-height: 1.5; }
 @media (max-width: 1100px) { .skin-split { grid-template-columns: 1fr; grid-template-rows: 1fr 40%; } .skin-3d { border-left: 0; border-top: 1px solid var(--line); } }
 [hidden] { display: none !important; }
 @media (max-width: 760px) { html, body { height: auto; } .app { height: auto; grid-template-columns: 1fr; grid-template-rows: auto 80vh; }
@@ -362,44 +404,51 @@ input[type=search], input[type=text], input[type=password] { font: inherit; colo
   </div>
 
 <div id="tab-skin" hidden>
-  <section>
+  <section id="skinGridControls">
     <h2>Skin</h2>
     <div class="info">Paint the hero's textures, on the flat picture or on the hero. Saving compiles the texture and installs it as the
       <b>Custom skins</b> mod. The pictures are also in a folder for your own image editor (then <b>dlmod skin &lt;hero&gt; apply</b>).</div>
-    <div class="info path" id="skinFolder" style="margin-top:6px"></div>
+    <div class="skin-folder-label">Skin folder</div>
+    <div class="info path" id="skinFolder"></div>
     <div class="chips" id="skinChannels"></div>
   </section>
   <div id="skinTools" hidden>
   <section>
     <h2>Tool</h2>
-    <div class="tools" id="skinToolButtons"><button data-tool="brush" title="B">Brush</button><button data-tool="eraser" title="E: paints the game's picture back">Eraser</button>
-      <button data-tool="picker" title="I">Picker</button><button data-tool="adjust" title="Hue, saturation and brightness">Adjust</button></div>
-    <div id="skinBrushRows">
-      <div class="colorrow"><label for="skinColor">Colour</label><input type="color" id="skinColor" value="#e8b04b"></div>
-      <div class="row"><label for="skinSize">Size</label><input type="range" id="skinSize" min="1" max="400" value="40"><output id="skinSizeOut">40</output></div>
-      <div class="row"><label for="skinOpacity">Opacity</label><input type="range" id="skinOpacity" min="1" max="100" value="100"><output id="skinOpacityOut">100</output></div>
-      <div class="row"><label for="skinHardness">Hardness</label><input type="range" id="skinHardness" min="0" max="100" value="60"><output id="skinHardnessOut">60</output></div>
+    <div class="tools" id="skinToolButtons"><button data-tool="brush" title="Brush (B)">Brush</button><button data-tool="eraser" title="Eraser (E): paints the game's picture back">Eraser</button>
+      <button data-tool="picker" title="Colour picker (I)">Picker</button><button data-tool="adjust" title="Hue, saturation and brightness (A)">Adjust</button></div>
+    <div id="skinBrushRows" class="tool-opts">
+      <div class="info" id="skinEraserNote" hidden>Paints the game's own picture back.</div>
+      <div class="colorrow" id="skinColorRow"><label for="skinColor">Colour</label><input type="color" id="skinColor" value="#e8b04b"><output id="skinColorHex">#e8b04b</output></div>
+      <div class="row"><label for="skinSize">Size</label><input type="range" id="skinSize" min="1" max="400" value="40"><output id="skinSizeOut">40 px</output></div>
+      <div class="row"><label for="skinOpacity">Opacity</label><input type="range" id="skinOpacity" min="1" max="100" value="100"><output id="skinOpacityOut">100%</output></div>
+      <div class="row"><label for="skinHardness">Hardness</label><input type="range" id="skinHardness" min="0" max="100" value="60"><output id="skinHardnessOut">60%</output></div>
+    </div>
+    <div id="skinPickerRows" class="tool-opts" hidden><div class="info">Click the texture to take its colour; the brush comes back with it.</div></div>
+    <div id="skinAdjustRows" class="tool-opts" hidden>
+      <div class="adjust-banner" id="skinAdjustState" hidden>Preview: Apply to keep it, Esc to cancel.</div>
+      <div class="row"><label for="skinHue">Hue</label><input type="range" id="skinHue" min="-180" max="180" value="0"><output id="skinHueOut">0°</output></div>
+      <div class="row"><label for="skinSat">Saturation</label><input type="range" id="skinSat" min="-100" max="100" value="0"><output id="skinSatOut">0%</output></div>
+      <div class="row"><label for="skinLight">Brightness</label><input type="range" id="skinLight" min="-100" max="100" value="0"><output id="skinLightOut">0%</output></div>
+      <div class="near"><label class="vs-check" style="margin:0"><input type="checkbox" id="skinOnlyNear"> Only colours near</label><input type="color" id="skinTarget" value="#b03030">
+        <button id="skinPickTarget" title="Pick the colour on the texture">Pick</button></div>
+      <div class="row off" id="skinTolRow"><label for="skinTol">Range</label><input type="range" id="skinTol" min="2" max="100" value="25"><output id="skinTolOut">25%</output></div>
+      <div class="buttons"><button id="skinAdjustApply" disabled>Apply</button><button id="skinAdjustCancel" disabled>Cancel</button></div>
     </div>
   </section>
   <section>
-    <h2>Adjust</h2>
-    <div class="row"><label for="skinHue">Hue</label><input type="range" id="skinHue" min="-180" max="180" value="0"><output id="skinHueOut">0</output></div>
-    <div class="row"><label for="skinSat">Saturation</label><input type="range" id="skinSat" min="-100" max="100" value="0"><output id="skinSatOut">0</output></div>
-    <div class="row"><label for="skinLight">Brightness</label><input type="range" id="skinLight" min="-100" max="100" value="0"><output id="skinLightOut">0</output></div>
-    <div class="near"><label class="vs-check" style="margin:0"><input type="checkbox" id="skinOnlyNear"> Only colours near</label><input type="color" id="skinTarget" value="#b03030">
-      <button id="skinPickTarget" title="Pick the colour on the texture">Pick</button></div>
-    <div class="row"><label for="skinTol">Range</label><input type="range" id="skinTol" min="2" max="100" value="25"><output id="skinTolOut">25</output></div>
-    <div class="buttons"><button id="skinAdjustApply" disabled>Apply</button><button id="skinAdjustCancel" disabled>Cancel</button></div>
-  </section>
-  <section>
-    <h2>Picture</h2>
-    <div class="buttons"><button id="skinImport" title="Lay a PNG or JPEG over the whole texture, stretched to its size">Use a picture…</button><button id="skinRevert" title="Paint the game's picture over everything (undo brings yours back)">Game's picture</button></div>
-    <label class="vs-check" style="margin-top:8px"><input type="checkbox" id="skinShowUV" checked> Show the model's outline (UVs)</label>
-    <div class="keys" style="margin-top:8px"><kbd>B</kbd> brush · <kbd>E</kbd> eraser · <kbd>I</kbd> picker · <kbd>[</kbd> <kbd>]</kbd> size · <kbd>F</kbd> fit<br>
-      Wheel zooms · right drag or <kbd>Space</kbd> pans · <kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Y</kbd> · <kbd>Ctrl</kbd>+<kbd>S</kbd> saves</div>
+    <h2>Texture</h2>
+    <label class="vs-check"><input type="checkbox" id="skinShowUV" checked> Show the model's outline (UVs) <kbd class="inline-kbd">U</kbd></label>
+    <div class="buttons" style="margin-top:8px"><button id="skinImport" title="Lay a PNG or JPEG over the whole texture, stretched to its size">Use a picture…</button><button id="skinRevert" title="Paint the game's picture over everything (undo brings yours back)">Game's picture</button></div>
+    <details class="skin-keys"><summary>Keys and mouse</summary>
+      <div class="keys"><kbd>B</kbd> brush · <kbd>E</kbd> eraser · <kbd>I</kbd> picker · <kbd>A</kbd> adjust<br>
+        <kbd>[</kbd> <kbd>]</kbd> brush size · <kbd>U</kbd> outline · <kbd>F</kbd> fit<br>
+        Wheel zooms · right drag or <kbd>Space</kbd> pans<br>
+        <kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Y</kbd> undo, redo · <kbd>Ctrl</kbd>+<kbd>S</kbd> saves</div>
+    </details>
   </section>
   </div>
-  <section><div class="log" id="skinLog"></div></section>
+  <section class="skin-log-section"><div class="log" id="skinLog"></div></section>
   </div>
 
   <div id="tab-images" hidden>
@@ -599,12 +648,16 @@ input[type=search], input[type=text], input[type=password] { font: inherit; colo
       <div class="grid" id="skinGrid"></div>
     </div>
     <div class="skin-painter" id="skinPainter" hidden>
-      <div class="skin-bar"><button id="skinClose" title="Back to the textures">← Textures</button><h3 id="skinTitle"></h3><small id="skinMeta"></small>
-        <button id="skinUndo" title="Ctrl+Z">Undo</button><button id="skinRedo" title="Ctrl+Y">Redo</button><button id="skinFit" title="F">Fit</button>
-        <span class="dirty" id="skinDirty"></span><button class="primary" id="skinSave" disabled title="Ctrl+S">Save to the game</button></div>
+      <div class="skin-bar"><button id="skinClose" title="Back to the textures">← Textures</button><span class="skin-sep"></span>
+        <div class="skin-title-group"><h3 id="skinTitle"></h3><span class="pill edited" id="skinDirty" hidden>Unsaved</span><span class="pill installed" id="skinSaved" hidden>Saved to the game</span><small id="skinMeta"></small></div>
+        <div class="skin-actions"><div class="skin-group"><button id="skinUndo" title="Undo (Ctrl+Z)">Undo</button><button id="skinRedo" title="Redo (Ctrl+Y)">Redo</button></div>
+          <span class="skin-sep"></span><button id="skinFit" title="Fit the texture in view (F)">Fit</button><span class="skin-sep"></span>
+          <button class="primary" id="skinSave" disabled title="Compile and install (Ctrl+S)">Save to the game</button></div></div>
       <div class="skin-split">
         <div class="skin-view" id="skinView" data-tool="brush"><div class="skin-stage" id="skinStage"></div><div class="skin-cursor" id="skinCursor" hidden></div><div class="skin-zoom" id="skinZoom"></div></div>
-        <div class="skin-3d" id="skin3d"><button id="skin3dReset">Reset view</button><div class="hint">Paint on the highlighted part with the brush or eraser · drag elsewhere to turn · Alt+drag always turns</div></div>
+        <div class="skin-3d" id="skin3d"><div class="skin-3d-bar"><label title="Darken the parts that do not use this texture"><input type="checkbox" id="skin3dDim" checked> Highlight part</label>
+          <button id="skin3dReset" title="Frame the part being painted">Reset view</button></div>
+          <div class="hint">Paint on the lit part · drag elsewhere or Alt+drag to turn</div></div>
       </div>
     </div>
   </div>
@@ -2370,14 +2423,15 @@ function renderSkin() {
   for (const t of shown) {
     const card = document.createElement("div");
     card.className = "card skin-card" + (t.edited ? " replaced" : "");
-    card.innerHTML = `<button class="thumb" title="Paint this texture"><img loading="lazy" alt=""></button>
-      <div><h3></h3><small>${channelLabel(t.channel)} · ${t.width}×${t.height} · ${t.format}</small></div>
-      <div class="badges">${t.edited ? `<span class="pill edited">Painted</span>` : ""}${t.installed ? `<span class="pill installed">In the game</span>` : ""}${t.alpha ? `<span class="pill" title="${t.alpha}: kept as it is">+ ${t.alpha.split(".").slice(-2, -1)[0]}</span>` : ""}</div>
-      <div class="buttons"><button class="primary paint">Paint</button>${t.edited ? `<button class="restore">Restore</button>` : ""}</div>`;
-    card.querySelector("h3").textContent = skinPart(t, skin.hero); card.querySelector("h3").title = t.game;
+    card.innerHTML = `<div class="thumb"><img loading="lazy" alt=""><span class="paint-cue">Paint</span></div>
+      <div class="skin-card-head"><button class="skin-open" type="button"></button><span class="pill chan">${channelLabel(t.channel)}</span></div>
+      <small class="skin-card-meta">${t.width}×${t.height} · ${t.format}</small>
+      <div class="skin-card-foot"><div class="badges">${t.edited ? `<span class="pill edited">Painted</span>` : ""}${t.installed ? `<span class="pill installed">In the game</span>` : ""}${t.alpha ? `<span class="pill" title="${t.alpha}: kept as it is">+ ${t.alpha.split(".").slice(-2, -1)[0]}</span>` : ""}</div>
+        ${t.edited ? `<button class="restore" type="button" title="Put the game's picture back">Restore</button>` : ""}</div>`;
+    const open = card.querySelector(".skin-open");
+    open.textContent = skinPart(t, skin.hero); open.title = `Paint ${t.game}`; open.onclick = () => openPainter(t);
     card.querySelector("img").src = pictureURL(skin.hero, t.file, "yours", 320);
-    card.querySelector(".thumb").onclick = card.querySelector(".paint").onclick = () => openPainter(t);
-    card.querySelector(".restore")?.addEventListener("click", () => restoreSkin([t.file]));
+    card.querySelector(".restore")?.addEventListener("click", e => { e.stopPropagation(); restoreSkin([t.file]); });
     grid.append(card);
   }
   $("skinEmpty").hidden = shown.length > 0;
@@ -2400,7 +2454,7 @@ function canvasOf(w, h, read) { const c = document.createElement("canvas"); c.wi
 let P = null;
 const UNDO_BYTES = 320 << 20;
 async function openPainter(t) {
-  if (P && P.dirty && !confirm(`Drop your unsaved painting of ${skinPart(P.t, P.hero)}?`)) return;
+  if (skinPending() && !confirm(`Drop your unsaved painting of ${skinPart(P.t, P.hero)}?`)) return;
   closePainter();
   busy("Opening the texture…");
   try {
@@ -2418,8 +2472,10 @@ async function openPainter(t) {
     stroke.style.opacity = P.opacity; overlay.className = "uv";
     stage.append(work, stroke, overlay);
     $("skinTitle").textContent = `${skinPart(t, hero)} · ${channelLabel(t.channel)}`;
-    $("skinMeta").textContent = `${W}×${H} ${t.format} · ${t.file}${t.alpha ? " · " + t.alpha + " is kept" : ""}`;
-    $("skinGridView").hidden = true; $("skinPainter").hidden = false; $("skinTools").hidden = false;
+    $("skinMeta").textContent = `${W}×${H} · ${t.format}${t.alpha ? " · + alpha kept" : ""}`;
+    $("skinMeta").title = t.file + (t.alpha ? ` (${t.alpha} is kept as it is)` : "");
+    $("skinGridView").hidden = true; $("skinPainter").hidden = false; $("skinTools").hidden = false; $("skinGridControls").hidden = true;
+    $("skinSaved").hidden = true; $("skinTolRow").classList.toggle("off", !$("skinOnlyNear").checked);
     fitPainter(); setTool("brush"); updateUndoButtons(); updateDirty();
     await loadSkinMesh(hero);
     drawUVs(); setup3D(); build3D(); refreshComposite();
@@ -2429,18 +2485,29 @@ async function openPainter(t) {
 function closePainter() {
   if (skin3d) skin3d.renderer.setAnimationLoop(null);
   P = null;
-  $("skinPainter").hidden = true; $("skinGridView").hidden = false; $("skinTools").hidden = true;
+  $("skinPainter").hidden = true; $("skinGridView").hidden = false; $("skinTools").hidden = true; $("skinGridControls").hidden = false;
+  resetAdjustSliders();
 }
+const skinPending = () => !!(P && (P.dirty || P.adjustSrc));
 function updateDirty() {
-  $("skinSave").disabled = !P || !P.dirty;
-  $("skinDirty").textContent = P && P.dirty ? "Unsaved changes" : "";
+  const pending = skinPending();
+  $("skinSave").disabled = !pending;
+  $("skinDirty").hidden = !pending;
+  $("skinDirty").textContent = P && P.adjustSrc ? "Adjust preview" : "Unsaved";
+  if (pending) $("skinSaved").hidden = true;
+  $("skinAdjustRows").classList.toggle("pending", !!(P && P.adjustSrc));
+  $("skinAdjustState").hidden = !(P && P.adjustSrc);
 }
 function setDirty() { P.dirty = true; updateDirty(); refreshComposite(); }
 
 // --- view: zoom around the pointer, pan with the right or middle button, or Space ---
-function applyView() { $("skinStage").style.transform = `translate(${P.x}px, ${P.y}px) scale(${P.z})`; $("skinZoom").textContent = Math.round(P.z * 100) + "%"; moveCursor(); }
+function applyView() {
+  $("skinStage").style.transform = `translate(${P.x}px, ${P.y}px) scale(${P.z})`; $("skinStage").classList.toggle("pixelated", P.z >= 2);
+  $("skinZoom").textContent = Math.round(P.z * 100) + "%"; moveCursor();
+}
 function fitPainter() {
   const r = $("skinView").getBoundingClientRect();
+  P.userZoomed = false;
   P.z = Math.min(r.width / P.W, r.height / P.H) * 0.94; P.x = (r.width - P.W * P.z) / 2; P.y = (r.height - P.H * P.z) / 2; applyView();
 }
 function texPoint(e) { const r = $("skinView").getBoundingClientRect(); return [(e.clientX - r.left - P.x) / P.z, (e.clientY - r.top - P.y) / P.z]; }
@@ -2448,7 +2515,7 @@ let spaceDown = false, lastPointer = null;
 function moveCursor(e) {
   if (e) lastPointer = e;
   const c = $("skinCursor");
-  if (!P || !lastPointer || !["brush", "eraser"].includes(P.tool)) { c.hidden = true; return; }
+  if (!P || !lastPointer || !["brush", "eraser"].includes(P.tool) || spaceDown) { c.hidden = true; return; }
   const r = $("skinView").getBoundingClientRect(), d = P.size * P.z;
   c.hidden = false; c.style.width = c.style.height = d + "px";
   c.style.left = (lastPointer.clientX - r.left - d / 2) + "px"; c.style.top = (lastPointer.clientY - r.top - d / 2) + "px";
@@ -2461,7 +2528,7 @@ function moveCursor(e) {
     if (!P) return; e.preventDefault();
     const r = view.getBoundingClientRect(), mx = e.clientX - r.left, my = e.clientY - r.top;
     const z = Math.min(32, Math.max(0.05, P.z * Math.exp(-e.deltaY * 0.0015)));
-    P.x = mx - (mx - P.x) * z / P.z; P.y = my - (my - P.y) * z / P.z; P.z = z; applyView();
+    P.x = mx - (mx - P.x) * z / P.z; P.y = my - (my - P.y) * z / P.z; P.z = z; P.userZoomed = true; applyView();
   }, { passive: false });
   view.addEventListener("pointerdown", e => {
     if (!P) return;
@@ -2475,7 +2542,7 @@ function moveCursor(e) {
   view.addEventListener("pointermove", e => {
     if (!P) return;
     moveCursor(e);
-    if (pan) { P.x = e.clientX - pan[0]; P.y = e.clientY - pan[1]; applyView(); return; }
+    if (pan) { P.x = e.clientX - pan[0]; P.y = e.clientY - pan[1]; P.userZoomed = true; applyView(); return; }
     if (P.stroking) { const [px, py] = texPoint(e); strokeTo(px, py); }
   });
   const end = () => { if (pan) { pan = null; view.classList.remove("panning"); } if (P && P.stroking) commitStroke(); };
@@ -2487,11 +2554,15 @@ function moveCursor(e) {
 // --- tools ---
 function setTool(tool) {
   if (!P) return;
-  if (tool !== "adjust") applyAdjust();
+  if (tool !== "adjust" && tool !== "target") applyAdjust(); // picking the target keeps the preview going
   P.tool = tool;
-  document.querySelectorAll("#skinToolButtons button").forEach(b => b.classList.toggle("on", b.dataset.tool === tool));
+  const shown = tool === "target" ? "adjust" : tool;
+  document.querySelectorAll("#skinToolButtons button").forEach(b => b.classList.toggle("on", b.dataset.tool === shown));
   $("skinView").dataset.tool = tool;
   $("skinBrushRows").hidden = !["brush", "eraser"].includes(tool);
+  $("skinColorRow").hidden = tool === "eraser"; $("skinEraserNote").hidden = tool !== "eraser";
+  $("skinPickerRows").hidden = tool !== "picker"; $("skinAdjustRows").hidden = shown !== "adjust";
+  $("skinPickTarget").classList.toggle("on", tool === "target"); $("skinPickTarget").textContent = tool === "target" ? "Picking…" : "Pick";
   moveCursor();
 }
 document.querySelectorAll("#skinToolButtons button").forEach(b => b.onclick = () => setTool(b.dataset.tool));
@@ -2499,13 +2570,15 @@ function readBrush() {
   if (!P) return;
   P.color = $("skinColor").value; P.size = +$("skinSize").value; P.opacity = +$("skinOpacity").value / 100; P.hardness = +$("skinHardness").value / 100;
   P.stroke.style.opacity = P.opacity;
-  $("skinSizeOut").textContent = P.size; $("skinOpacityOut").textContent = Math.round(P.opacity * 100); $("skinHardnessOut").textContent = Math.round(P.hardness * 100);
+  $("skinSizeOut").textContent = P.size + " px"; $("skinOpacityOut").textContent = Math.round(P.opacity * 100) + "%"; $("skinHardnessOut").textContent = Math.round(P.hardness * 100) + "%";
+  $("skinColorHex").textContent = P.color;
   moveCursor();
 }
 for (const id of ["skinColor", "skinSize", "skinOpacity", "skinHardness"]) $(id).addEventListener("input", readBrush);
 function pickColour(px, py) {
   const x = Math.max(0, Math.min(P.W - 1, Math.floor(px))), y = Math.max(0, Math.min(P.H - 1, Math.floor(py)));
-  const [r, g, b] = P.wctx.getImageData(x, y, 1, 1).data;
+  // While Adjust previews, the target is taken from the picture as it was before.
+  const [r, g, b] = P.tool === "target" && P.adjustSrc ? P.adjustSrc.data.slice((y * P.W + x) * 4, (y * P.W + x) * 4 + 3) : P.wctx.getImageData(x, y, 1, 1).data;
   const hex = "#" + [r, g, b].map(v => v.toString(16).padStart(2, "0")).join("");
   if (P.tool === "target") { $("skinTarget").value = hex; $("skinOnlyNear").checked = true; setTool("adjust"); previewAdjust(); return; }
   $("skinColor").value = hex; readBrush(); setTool("brush");
@@ -2585,9 +2658,10 @@ function adjustValues() { return { hue: +$("skinHue").value, sat: +$("skinSat").
 function previewAdjust() {
   if (!P) return;
   const a = adjustValues();
-  $("skinHueOut").textContent = a.hue; $("skinSatOut").textContent = Math.round(a.sat * 100); $("skinLightOut").textContent = Math.round(a.light * 100); $("skinTolOut").textContent = Math.round(a.tol * 100);
+  $("skinHueOut").textContent = a.hue + "°"; $("skinSatOut").textContent = Math.round(a.sat * 100) + "%"; $("skinLightOut").textContent = Math.round(a.light * 100) + "%"; $("skinTolOut").textContent = Math.round(a.tol * 100) + "%";
+  $("skinTolRow").classList.toggle("off", !a.near);
   const idle = !a.hue && !a.sat && !a.light;
-  if (!P.adjustSrc) { if (idle) return; P.adjustSrc = P.wctx.getImageData(0, 0, P.W, P.H); }
+  if (!P.adjustSrc) { if (idle) return; P.adjustSrc = P.wctx.getImageData(0, 0, P.W, P.H); updateDirty(); }
   $("skinAdjustApply").disabled = $("skinAdjustCancel").disabled = false;
   if (adjustFrame) return;
   adjustFrame = requestAnimationFrame(() => {
@@ -2617,13 +2691,17 @@ function adjustPixels(px, a) {
     px[i] += (f(h + 1 / 3) * 255 - px[i]) * w; px[i + 1] += (f(h) * 255 - px[i + 1]) * w; px[i + 2] += (f(h - 1 / 3) * 255 - px[i + 2]) * w;
   }
 }
-function resetAdjustSliders() { for (const id of ["skinHue", "skinSat", "skinLight"]) $(id).value = 0; $("skinHueOut").textContent = $("skinSatOut").textContent = $("skinLightOut").textContent = "0"; $("skinAdjustApply").disabled = $("skinAdjustCancel").disabled = true; }
+function resetAdjustSliders() {
+  for (const id of ["skinHue", "skinSat", "skinLight"]) $(id).value = 0;
+  $("skinHueOut").textContent = "0°"; $("skinSatOut").textContent = $("skinLightOut").textContent = "0%";
+  $("skinAdjustApply").disabled = $("skinAdjustCancel").disabled = true;
+}
 function applyAdjust() {
   if (!P || !P.adjustSrc) return;
   if (adjustFrame) { cancelAnimationFrame(adjustFrame); adjustFrame = 0; const out = new ImageData(new Uint8ClampedArray(P.adjustSrc.data), P.W, P.H); adjustPixels(out.data, adjustValues()); P.wctx.putImageData(out, 0, 0); }
   pushUndo(0, 0, P.W, P.H, P.adjustSrc); P.adjustSrc = null; resetAdjustSliders(); setDirty();
 }
-function cancelAdjust() { if (!P || !P.adjustSrc) return; P.wctx.putImageData(P.adjustSrc, 0, 0); P.adjustSrc = null; resetAdjustSliders(); refreshComposite(); }
+function cancelAdjust() { if (!P || !P.adjustSrc) return; P.wctx.putImageData(P.adjustSrc, 0, 0); P.adjustSrc = null; resetAdjustSliders(); updateDirty(); refreshComposite(); }
 for (const id of ["skinHue", "skinSat", "skinLight", "skinTol", "skinOnlyNear", "skinTarget"]) $(id).addEventListener("input", () => { if (P && P.tool !== "adjust") setTool("adjust"); previewAdjust(); });
 $("skinAdjustApply").onclick = () => applyAdjust();
 $("skinAdjustCancel").onclick = () => cancelAdjust();
@@ -2655,12 +2733,12 @@ $("skinSave").onclick = async () => {
     const r = await api("skin/save", form, true);
     for (const m of r.messages || []) skinLog(m);
     skinLog("Installed as the Custom skins mod.", "ok");
-    P.dirty = false; updateDirty(); skin.stamp = Date.now();
+    P.dirty = false; updateDirty(); skin.stamp = Date.now(); $("skinSaved").hidden = false;
     const open = P; await loadSkin(true); P = open;
   } catch (e) { skinLog(e.message, "bad"); }
   busy();
 };
-$("skinClose").onclick = () => { if (P && P.dirty && !confirm("Close without saving your painting?")) return; closePainter(); renderSkin(); };
+$("skinClose").onclick = () => { if (skinPending() && !confirm("Close without saving your painting?")) return; cancelAdjust(); closePainter(); renderSkin(); };
 $("skinFit").onclick = () => P && fitPainter();
 $("skinShowUV").onchange = () => { if (P) P.overlay.hidden = !$("skinShowUV").checked; };
 document.addEventListener("keydown", e => {
@@ -2668,10 +2746,11 @@ document.addEventListener("keydown", e => {
   const k = e.key.toLowerCase();
   if ((e.ctrlKey || e.metaKey) && k === "z") { e.preventDefault(); undoRedo(e.shiftKey ? P.redo : P.undo, e.shiftKey ? P.undo : P.redo); return; }
   if ((e.ctrlKey || e.metaKey) && k === "y") { e.preventDefault(); undoRedo(P.redo, P.undo); return; }
-  if ((e.ctrlKey || e.metaKey) && k === "s") { e.preventDefault(); if (P.dirty) $("skinSave").click(); return; }
+  if ((e.ctrlKey || e.metaKey) && k === "s") { e.preventDefault(); if (skinPending()) $("skinSave").click(); return; }
   if (e.ctrlKey || e.metaKey || e.altKey) return;
   if (k === " ") { spaceDown = true; $("skinView").classList.add("pan-ready"); e.preventDefault(); }
-  else if (k === "b") setTool("brush"); else if (k === "e") setTool("eraser"); else if (k === "i") setTool("picker");
+  else if (k === "b") setTool("brush"); else if (k === "e") setTool("eraser"); else if (k === "i") setTool("picker"); else if (k === "a") setTool("adjust");
+  else if (k === "u") { $("skinShowUV").checked = !$("skinShowUV").checked; $("skinShowUV").onchange(); }
   else if (k === "f") fitPainter();
   else if (k === "[" || k === "]") { const s = $("skinSize"); s.value = Math.round(+s.value * (k === "]" ? 1.25 : 0.8)) + (k === "]" ? 1 : 0); readBrush(); }
   else if (k === "escape" && P.adjustSrc) cancelAdjust();
@@ -2714,7 +2793,12 @@ function setup3D() {
   const sun = new THREE.DirectionalLight(0xffffff, 1.1); camera.add(sun); sun.position.set(40, 60, 20); scene.add(camera);
   const group = new THREE.Group(); scene.add(group);
   skin3d = { renderer, scene, camera, group, controls: null, textures: {}, meshes: [], raycaster: new THREE.Raycaster() };
-  import("three/addons/controls/OrbitControls.js").then(({ OrbitControls }) => { skin3d.controls = new OrbitControls(camera, renderer.domElement); frame3D(); });
+  import("three/addons/controls/OrbitControls.js").then(({ OrbitControls }) => {
+    skin3d.controls = new OrbitControls(camera, renderer.domElement);
+    skin3d.controls.addEventListener("start", () => renderer.domElement.classList.add("orbiting"));
+    skin3d.controls.addEventListener("end", () => renderer.domElement.classList.remove("orbiting"));
+    frame3D();
+  });
   const resize = () => { const r = $("skin3d").getBoundingClientRect(); if (!r.width) return; renderer.setSize(r.width, r.height); camera.aspect = r.width / r.height; camera.updateProjectionMatrix(); };
   new ResizeObserver(resize).observe($("skin3d")); resize();
   // Painting on the model: a press on the texture being painted paints; anywhere else turns the view.
@@ -2733,6 +2817,7 @@ function setup3D() {
     beginStroke(p[0], p[1]);
   }, true);
   dom.addEventListener("pointermove", e => {
+    if (P && !P.stroking) dom.classList.toggle("can-paint", !e.altKey && ["brush", "eraser"].includes(P.tool) && !!hit(e));
     if (!P || !P.stroking) return;
     const p = hit(e); if (!p) return;
     const [lx, ly] = P.last;
@@ -2740,6 +2825,7 @@ function setup3D() {
   });
   const end = () => { if (P && P.stroking) commitStroke(); if (skin3d.controls) skin3d.controls.enabled = true; };
   dom.addEventListener("pointerup", end); dom.addEventListener("pointercancel", end);
+  dom.addEventListener("pointerleave", () => dom.classList.remove("can-paint"));
 }
 function colourTextureFor(material) {
   const t = skin.list.find(t => t.channel === "color" && t.materials.includes(material));
@@ -2762,21 +2848,29 @@ function build3D() {
     const painted = P.t.materials.includes(part.material);
     const map = painted ? P.texture : colourTextureFor(part.material);
     const material = new THREE.MeshStandardMaterial({ map, color: map ? 0xffffff : 0x8a8780, roughness: 0.8, metalness: 0 });
+    material.userData.baseColor = map ? 0xffffff : 0x8a8780;
     const mesh = new THREE.Mesh(geometryOf(part.positions, part.indices, part.uvs), material);
     mesh.userData.painted = painted;
     group.add(mesh); skin3d.meshes.push(mesh);
   }
-  frame3D();
+  apply3dHighlight(); frame3D();
   skin3d.renderer.setAnimationLoop(() => { skin3d.controls?.update(); skin3d.renderer.render(skin3d.scene, skin3d.camera); });
+}
+// The parts that do not use the texture are darkened, so it is clear where a press paints.
+function apply3dHighlight() {
+  if (!skin3d) return;
+  const dim = $("skin3dDim").checked;
+  for (const m of skin3d.meshes) m.material.color.setHex(m.userData.painted || !dim ? m.material.userData.baseColor : 0x565963);
 }
 function frame3D() {
   if (!skin3d || !skin3d.group.children.length) return;
   const box = new THREE.Box3().setFromObject(skin3d.group), c = box.getCenter(new THREE.Vector3()), s = box.getSize(new THREE.Vector3());
-  // Turn towards the part being painted: the centre of its triangles.
+  // From the front (heroes face +X) and a little to the side, close to the part being painted.
   const paintedBox = new THREE.Box3(); for (const m of skin3d.meshes) if (m.userData.painted) paintedBox.expandByObject(m);
   const focus = paintedBox.isEmpty() ? c : paintedBox.getCenter(new THREE.Vector3());
-  const dist = Math.max(s.z, s.x, s.y) * 1.9;
-  skin3d.camera.position.set(focus.x + dist * 0.15, focus.y - dist, focus.z + dist * 0.08);
+  const part = paintedBox.isEmpty() ? s : paintedBox.getSize(new THREE.Vector3());
+  const span = Math.max(part.length() * 2.4, Math.max(s.x, s.y, s.z) * 0.8);
+  skin3d.camera.position.set(focus.x + span, focus.y + span * 0.28, focus.z + span * 0.14);
   if (skin3d.controls) { skin3d.controls.target.copy(focus); skin3d.controls.update(); } else skin3d.camera.lookAt(focus);
 }
 function refreshComposite() {
@@ -2792,8 +2886,14 @@ function refreshComposite() {
   });
 }
 $("skin3dReset").onclick = () => frame3D();
+$("skin3dDim").onchange = () => apply3dHighlight();
+window.addEventListener("beforeunload", e => { if (skinPending()) e.preventDefault(); });
 tabHooks.skin = [() => loadSkin()];
-heroHooks.push(() => { if (tab === "skin") loadSkin(); });
+heroHooks.push(() => {
+  // The painter belongs to the hero it was opened for.
+  if (P && P.hero !== $("hero").value) { if (skinPending()) skinLog(`Your unsaved painting of ${skinPart(P.t, P.hero)} was dropped when the hero changed.`, "bad"); closePainter(); }
+  if (tab === "skin") loadSkin();
+});
 </script>
 </body>
 </html>
