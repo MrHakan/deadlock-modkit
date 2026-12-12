@@ -33,7 +33,7 @@ test("chat shorthand, thou and thee, and sentences inside a message", () => {
   assert.equal(translate("gg wp"), "'Twas a fine contest, and nobly fought");
   assert.equal(translate("u r a noob"), "Thou art a green squire");
   assert.equal(translate("are you stupid?"), "Art thou witless?");
-  assert.equal(translate("can you help me pls"), "Canst thou come to mine aid I prithee");
+  assert.equal(translate("can you help me pls"), "Canst thou come to mine aid, I prithee");
   assert.equal(translate("dont push mid, its not safe"), "Do not advance mid, 'tis not safe");
   assert.equal(translate("haze is low, kill her"), "Haze's strength doth wane, send the knave unto the grave");
   assert.equal(translate("i think the enemy has the urn"), "Methinks the foe hath the sacred urn");
@@ -41,6 +41,31 @@ test("chat shorthand, thou and thee, and sentences inside a message", () => {
   assert.equal(translate("ok. you go. i follow"), "Very well. Thou go. I follow");
   assert.equal(translate("thank you"), "I thank thee");
   assert.equal(translate("i need help at mid"), "I require aid at mid");
+});
+
+test("interjections are set off by commas", () => {
+  assert.equal(translate("hi guys glhf"), "Good morrow, good fellows, good fortune and merriment to all");
+  assert.equal(translate("sorry mb"), "I beg thy pardon, the fault is mine");
+  assert.equal(translate("thx bro"), "I thank thee, good sir");
+  assert.equal(translate("u r a noob lol"), "Thou art a green squire, ha, most amusing");
+  assert.equal(translate("can you please help"), "Canst thou, I prithee, aid me");
+  assert.equal(translate("ty gg"), "I thank thee, 'twas a fine contest", "'Twas starts small inside a sentence");
+  assert.equal(translate("yes i will"), "Aye, I shall");
+  // Punctuation the player typed is kept, and no second comma is added.
+  assert.equal(translate("my bad, i think we can win"), "The fault is mine, methinks we can win");
+  assert.equal(translate("ok. you go"), "Very well. Thou go");
+  assert.equal(translate("gg"), "'Twas a fine contest");
+});
+
+test("someone missing has vanished, and wtf asks once", () => {
+  assert.equal(translate("watch out, haze is missing"), "Beware, haze hath vanished");
+  assert.equal(translate("hes missing"), "He hath vanished");
+  assert.equal(translate("Haze is MIA"), "Haze hath vanished");
+  assert.equal(translate("they are mia"), "They have vanished");
+  assert.equal(translate("im missing my ult"), "I am missing mine ultimate sorcery", "missing as in lacking stays");
+  assert.equal(translate("WTF IS THAT"), "WHAT DEVILRY IS THIS");
+  assert.equal(translate("wtf was that lol"), "What devilry is this, ha, most amusing");
+  assert.equal(translate("what the hell is this"), "What devilry is this");
 });
 
 test("a rule never rewrites what another rule wrote, and words inside words stay", () => {

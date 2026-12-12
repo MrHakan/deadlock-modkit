@@ -48,10 +48,18 @@ type RemoteMod struct {
 
 // RemoteFile is one downloadable file of a mod.
 type RemoteFile struct {
-	Name string `json:"name"`
-	URL  string `json:"url"`
-	Size int64  `json:"size"`
-	MD5  string `json:"md5Checksum"`
+	Name        string `json:"name"`
+	URL         string `json:"url"`
+	Size        int64  `json:"size"`
+	MD5         string `json:"md5Checksum"`
+	Description string `json:"description"`
+	Added       string `json:"createdAt"` // RFC 3339; when the file was uploaded
+}
+
+// added is when the file was uploaded, or the zero time when the listing does not say.
+func (f RemoteFile) added() time.Time {
+	when, _ := time.Parse(time.RFC3339, f.Added)
+	return when
 }
 
 func (g Game) catalogFile() string { return filepath.Join(g.StateDir(), "catalog", "mods.json") }
@@ -190,10 +198,12 @@ func modFiles(id string) ([]RemoteFile, error) {
 	}
 	var page struct {
 		Files []struct {
-			Name string `json:"_sFile"`
-			URL  string `json:"_sDownloadUrl"`
-			Size int64  `json:"_nFilesize"`
-			MD5  string `json:"_sMd5Checksum"`
+			Name        string `json:"_sFile"`
+			URL         string `json:"_sDownloadUrl"`
+			Size        int64  `json:"_nFilesize"`
+			MD5         string `json:"_sMd5Checksum"`
+			Description string `json:"_sDescription"`
+			Added       int64  `json:"_tsDateAdded"`
 		} `json:"_aFiles"`
 	}
 	if bananaErr := fetchJSON(fmt.Sprintf(bananaFilesURL, id), &page); bananaErr != nil {
@@ -203,7 +213,11 @@ func modFiles(id string) ([]RemoteFile, error) {
 		return nil, fmt.Errorf("the files of mod %s could not be listed: %v", id, err)
 	}
 	for _, file := range page.Files {
-		files = append(files, RemoteFile{file.Name, file.URL, file.Size, file.MD5})
+		added := ""
+		if file.Added > 0 {
+			added = time.Unix(file.Added, 0).UTC().Format(time.RFC3339)
+		}
+		files = append(files, RemoteFile{file.Name, file.URL, file.Size, file.MD5, file.Description, added})
 	}
 	if len(files) == 0 {
 		return nil, fmt.Errorf("mod %s has no files to download", id)
@@ -278,11 +292,24 @@ func (s *Store) installRemote(p prompter, mod RemoteMod) error {
 		return err
 	}
 	defer os.Remove(saved)
+	s.origin = &remoteOrigin{mod.ID, file.Name, file.Added}
+	defer func() { s.origin = nil }()
+	return s.install(p, saved, remoteModName(mod))
+}
+
+// remoteModName is the name a downloaded mod is installed under: its name, with its hero.
+func remoteModName(mod RemoteMod) string {
 	name := mod.Name
 	if mod.Hero != "" && !strings.Contains(strings.ToLower(name), strings.ToLower(mod.Hero)) {
 		name += " (" + mod.Hero + ")"
 	}
-	return s.install(p, saved, name)
+	return name
+}
+
+// remoteOrigin is where a mod being installed was downloaded from, so dlmod can later ask
+// GameBanana whether a newer file was uploaded.
+type remoteOrigin struct {
+	id, file, added string
 }
 
 func formatCount(n int) string {

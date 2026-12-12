@@ -4,3 +4,7 @@ dist/
 # Files generated with Meshy go into each hero's assets folder and stay local.
 meshy/*/assets/*
 !meshy/*/assets/README.md
+
+# dlmod built with `go build` in its own folder.
+tools/dlmod/dlmod
+tools/dlmod/dlmod.exe

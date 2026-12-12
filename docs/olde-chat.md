@@ -20,6 +20,8 @@ A chat mod that rewrites what you type in the manner of a Victorian gentleman. T
 | dont push mid, its not safe | Do not advance mid, 'tis not safe |
 | haze is low, kill her | Haze's strength doth wane, send the knave unto the grave |
 | my ult is ready, lets fight | Mine ultimate sorcery is ready, let us do battle |
+| watch out, haze is missing | Beware, haze hath vanished |
+| sorry mb | I beg thy pardon, the fault is mine |
 
 - **Start a message with `!`** to send it exactly as typed: `!gg` sends `gg`.
 - Messages in capitals stay in capitals, and the chat's 1,024-character limit holds.
@@ -43,7 +45,7 @@ Deadlock's chat box is a Panorama layout, `panorama/layout/chat.xml`. Its text e
 The rewrite is a list of rules, not a translation service: nothing leaves your computer, it is instant, and the same message always comes out the same. In order, it:
 
 1. spells out chat shorthand (`u`, `r`, `pls`, `dont`, `its not`);
-2. replaces whole phrases, longest first, the table above among them (`gg`, `omw`, `nice shot`, `kill him`);
+2. replaces whole phrases, longest first, the table above among them (`gg`, `omw`, `nice shot`, `kill him`). Interjections such as greetings, thanks and apologies get a comma between them and the words around them: `hi guys glhf` becomes *Good morrow, good fellows, good fortune and merriment to all*;
 3. turns contractions and verbs old (`it's` to `'tis`, `I'll` to `I shall`, `does` to `doth`, `has` to `hath`);
 4. picks *thou* or *thee* for *you* (`are you` to `art thou`, `you can` to `thou canst`, `behind you` to `behind thee`) and *thy* or *thine* for *your*;
 5. writes *mine* and *thine* before a vowel, and capitals at the start of each sentence.
