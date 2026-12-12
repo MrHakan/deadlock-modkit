@@ -19,6 +19,9 @@ The selected mod, *Big Numbers HUD*, changes the same file as the Counter Intell
 | Drag a file into the window | Install it straight away. `i` lets you type a path instead. |
 | `b` | Browse mods online and install them (see below) |
 | `s` | Listen to the game's sounds and replace them with your own (see below) |
+| `[` `]` | Move the selected mod earlier or later in the load order (it swaps places with its neighbour) |
+| `g` | Look on GameBanana for files uploaded after the ones you installed; `G` installs the selected mod's new file |
+| `c` | Check the mods against the installed game build, then offer to repair them and update older hero models |
 | `d` | Delete the selected mod, after a confirmation |
 | `f` | Profiles: switch to a saved set of mods, save the mods that are on now, or delete a profile |
 | `u` | Download the Counter Intelligence HUD for your game build and replace the old one (asks first) |
@@ -70,6 +73,38 @@ The lines are kept in `game/dlmod/voices/<hero>/<voice>/`, one file per game sou
 
 If VoiceStudio stops answering, the run pauses and keeps the line, and **Resume** carries on. Five failed lines in a row pause it too. A VoiceStudio on another computer is reached over HTTPS only, with its API key, which dlmod keeps in `game/dlmod/voices/key`. VoiceStudio marks what it makes with its AI watermark.
 
+## Load order, new versions and game updates
+
+**Which mod wins.** When two mods change the same file, the game uses the copy in the lower pak number. The mod list says which mod wins each conflict. `dlmod move <mod> <slot|earlier|later|first|last>` (or `[` `]` in the list) changes the order; a mod already in the slot swaps places with it.
+
+**New files on GameBanana.** dlmod remembers which GameBanana page and file each downloaded mod came from. `dlmod updates` (or `g`) looks for files uploaded after them and marks those mods with `↑`. For mods downloaded before dlmod kept this, it finds the page by the mod's name and the file's name. `dlmod updates <mod>` shows the new file's description, installs it in the old one's slot and keeps the old one switched off as *(previous version)*.
+
+**After a game update.** At install, dlmod notes the game's checksum of every file a mod replaces. `dlmod check` (or `c`, which dlmod suggests after an update) compares them with the new build and sorts the mods into *works*, *worth a look*, *can be repaired* and *needs its author*. It reports:
+
+- interface, data and sound event files the game changed since the mod was made (these break most often);
+- models and materials that load files neither the game nor another mod has;
+- hero models that use bones the hero's skeleton no longer has;
+- hero models that lack what the game added to its own: cameras, the health bar's position, animation sounds, the hero select scene, damage numbers, attachment points.
+
+`dlmod fix <mod|all>` makes a copy without the changed interface, data and sound event files. `dlmod upgrade <mod|all>` gives older hero models what the game added and changes nothing the mod already has. Both keep the original switched off, so it can be switched back on. Mods installed before dlmod noted checksums cannot be checked for changed files; dlmod says so.
+
+**Merging.** `dlmod merge <mod> <mod> [...] [-name NAME]` packs mods into one, which helps with the game's limit of 99 slots. Where they share a file, the copy of the mod that won keeps winning. The originals are switched off, and `dlmod split <mod>` switches them back on in place of the merged mod.
+
+## Effects on bones and pictures on paintings
+
+`dlmod attach <hero> <effect> [bone] [x,y,z]` plays any of the game's effects on a hero all the time, the way Celeste's horn or Doorman's keys glow. The effect follows the bone in every animation; with no bone it plays at the hero's feet, and the offset moves it in the bone's space. For example:
+
+```
+dlmod attach find smoke
+dlmod attach haze particles/abilities/haze/haze_smoke.vpcf head 0,0,8
+```
+
+`dlmod attach <hero>` lists the hero's attached effects and the model's bones, `remove <N|all>` takes them off, and `refresh` makes them again. Run `refresh` after you change the hero's skin: the effects are added to the model the game uses, which is a skin's model when a skin replaces it. They install as the mod *Attached effects: <hero>*, which dlmod places before that skin.
+
+`dlmod painting <picture>` puts a picture on the Patron's portrait above the Hideout's fireplace. The picture is cropped around its middle to the canvas's shape, which is tall, about 2:3. `dlmod painting restore` puts the game's portrait back, and `dlmod painting` lists the paintings. They install as *Custom paintings*.
+
+Both follow the research of [S2ModKit](https://github.com/Ainzak/Source-2-Mod-Kit-for-DeadLock) (MIT licence), which also measured the portrait. They are tested on files built like the game's, but not yet in the game itself.
+
 ## Commands
 
 | Command | What it does |
@@ -78,6 +113,12 @@ If VoiceStudio stops answering, the run pauses and keeps the line, and **Resume*
 | `dlmod list` | Show mods, conflicts between them, and whether the game loads mods. |
 | `dlmod off <mod>` / `dlmod on <mod>` | Move a mod out of `addons` without deleting it, and back. |
 | `dlmod remove <mod>` | Delete a mod. |
+| `dlmod move <mod> <slot, earlier, later, first or last>` | Change the load order. When mods change the same file, the lower pak number wins. |
+| `dlmod updates` / `dlmod updates <mod>` | Look for new files on GameBanana / install a mod's new file and keep the old one switched off. |
+| `dlmod check` / `dlmod fix <mod or all>` / `dlmod upgrade <mod or all>` | After a game update: check the mods, repair them, and give older hero models what the game added. |
+| `dlmod merge <mod> <mod> [...]` / `dlmod split <mod>` | Pack mods into one, and back. |
+| `dlmod attach <hero> <effect> [bone] [x,y,z]` / `dlmod attach find <words>` | Play an effect on a hero's bone all the time, and search the game's effects. |
+| `dlmod painting <picture or restore>` | Put a picture on the Hideout's portrait. |
 | `dlmod patch` / `dlmod unpatch` | Add or remove dlmod's `gameinfo.gi` lines. `unpatch` restores Valve's file exactly. |
 | `dlmod play` | Patch if needed, then start Deadlock through Steam. |
 | `dlmod play <hero>` | The same, straight into the Hero Sandbox as that hero, to check a character (Steam asks before it uses the launch options). |

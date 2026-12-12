@@ -29,7 +29,20 @@ Usage:
   dlmod off <mod>              keep a mod but stop loading it
   dlmod on <mod>               load a switched-off mod again
   dlmod remove <mod>           delete a mod
+  dlmod merge <mod> <mod> [...] [-name NAME]
+                               pack mods into one (shared files: the lower pak number's copy is kept);
+                               the originals are switched off
+  dlmod split <mod>            switch a merged mod off and the mods it was made from back on
+  dlmod move <mod> <slot|earlier|later|first|last>
+                               change the load order: when mods change the same file, the
+                               lower pak number wins; a mod in the way swaps places
   dlmod patch                  make the game load mods again after a game update
+  dlmod check                  after a game update: which mods work, are worth a look, can be repaired
+                               or need their author (old interface files, missing bones or files)
+  dlmod upgrade <mod|all>      give older hero models what game updates added to the game's (cameras,
+                               health bar position, sounds, hero select scene, attachment points)
+  dlmod fix <mod|all>          repair: a copy without the old interface, data and sound event files;
+                               the original stays as a switched-off version
   dlmod unpatch                undo dlmod's gameinfo.gi change
   dlmod play                   patch if needed, then start Deadlock through Steam
   dlmod play <hero>            the same, straight into the Hero Sandbox as that hero, to check a character
@@ -38,6 +51,8 @@ Usage:
   dlmod search <words> [-hero H] [-category C]
                                search the online mod catalog (deadlockmods.app, from GameBanana)
   dlmod get <id|GameBanana URL>  download and install a mod from GameBanana
+  dlmod updates                look for files uploaded to GameBanana after the ones you installed
+  dlmod updates <mod>          install a mod's new file; the current one stays as a switched-off previous version
   dlmod extract <path prefix> [folder]
                                copy files out of the game's archive, for example
                                dlmod extract models/heroes_staging/haze
@@ -56,13 +71,21 @@ Usage:
   dlmod unpack <file.dlmodchar>  make a character pack the hero's character in the creator
   dlmod prop <game model> <file> [particle ...] [-scale 1]  put a model in place of an ability prop (a thrown bomb)
   dlmod effects <hero> <#rrggbb|palette> [strength|name]  recolour a hero's ability and weapon particles (or: restore)
+  dlmod attach <hero> <effect> [bone] [x,y,z]
+                               play an effect on a hero's bone all the time (no bone: at the feet);
+                               dlmod attach <hero> lists them and the bones, remove <N|all> takes
+                               them off, refresh remakes them after the hero's skin changed
+  dlmod attach find <words>    search the game's effects (.vpcf) by name
+  dlmod painting [painting] <picture|restore>
+                               put a picture on a painting in the game's maps (the Patron's portrait
+                               in the Hideout); dlmod painting lists them
   dlmod paint <hero> [palette|#a,#b,#c|restore] [-skip NAME]  repaint a hero's ability particles, materials and textures
   dlmod profile                list profiles (named sets of mods)
   dlmod profile save <name>    remember which mods are on now
   dlmod profile use <name>     switch on exactly the mods in a profile
   dlmod profile delete <name>  forget a profile
 
-Only "update", "search" and "get" (and b in the full-screen view), the studio's character
+Only "update", "search", "get" and "updates" (and b and g in the full-screen view), the studio's character
 creator and VoiceStudio use the network, through the curl that comes with Windows 10 and later.
 .rar and .7z archives are opened with Windows' tar.exe or 7-Zip. "dlmod deps" checks for them.
 
@@ -198,7 +221,7 @@ func parseArgs(argv []string) ([]string, options, error) {
 
 var commands = map[string]bool{
 	"install": true, "list": true, "status": true, "on": true, "enable": true, "off": true,
-	"disable": true, "remove": true, "uninstall": true, "patch": true, "repair": true,
+	"disable": true, "remove": true, "move": true, "updates": true, "merge": true, "split": true, "check": true, "fix": true, "upgrade": true, "attach": true, "painting": true, "uninstall": true, "patch": true, "repair": true,
 	"unpatch": true, "play": true, "help": true, "update": true, "profile": true, "profiles": true,
 	"search": true, "get": true, "extract": true, "model": true, "image": true, "prop": true, "effects": true, "paint": true, "text": true, "select": true, "icons": true, "meshy": true, "apply": true, "studio": true, "pack": true, "unpack": true, "deps": true,
 }
@@ -401,7 +424,7 @@ func execute(ui *UI, game Game, command string, args []string, opts options) err
 	if err != nil {
 		return err
 	}
-	if command != "list" && command != "status" && command != "studio" && command != "deps" && !(command == "paint" && opts.preview != "") && gameRunning() {
+	if command != "list" && command != "status" && command != "studio" && command != "check" && !(command == "updates" && len(args) == 0) && !(command == "attach" && (len(args) == 1 || len(args) > 0 && args[0] == "find")) && !(command == "painting" && len(args) == 0) && command != "deps" && !(command == "paint" && opts.preview != "") && gameRunning() {
 		return errRunning
 	}
 	switch command {
@@ -430,6 +453,28 @@ func execute(ui *UI, game Game, command string, args []string, opts options) err
 			return err
 		}
 		return change(ui, store, entry, command)
+	case "move":
+		return moveCommand(ui, store, args)
+	case "check":
+		store.gameUpdated()
+		return checkCommand(ui, store)
+	case "fix":
+		return fixCommand(ui, store, args)
+	case "upgrade":
+		return upgradeCommand(ui, store, args)
+	case "attach":
+		return attachCommand(ui, store, args)
+	case "painting":
+		return paintingCommand(ui, store, args)
+	case "merge":
+		return mergeCommand(ui, store, args, opts.name)
+	case "split":
+		return splitCommand(ui, store, args)
+	case "updates":
+		if err := updatesCommand(ui, store, args); err != nil || len(args) == 0 {
+			return err
+		}
+		return ensurePatched(ui, game)
 	case "patch", "repair":
 		changed, err := game.patch()
 		if err == nil && changed {
@@ -690,6 +735,9 @@ func showStatus(ui *UI, game Game, store *Store) error {
 		case len(entry.Paths) > 0:
 			detail = p.paint(p.dim, "  changes "+describePaths(entry.Paths))
 		}
+		if entry.Mod != nil && entry.Mod.NewFile != "" {
+			detail += p.paint(p.cyan, "  (new file on GameBanana: dlmod updates "+strconv.Itoa(i+1)+")")
+		}
 		ui.say("%3d  %s  %s%s", i+1, slot, entry.Name(), detail)
 		if outdated(entry, current) {
 			warnings = append(warnings, fmt.Sprintf("Warning: '%s' was installed on build %d and the game is now on %d. "+
@@ -698,8 +746,10 @@ func showStatus(ui *UI, game Game, store *Store) error {
 		}
 	}
 	for _, clash := range conflicts(entries) {
-		ui.say("\nConflict: pak%02d '%s' and pak%02d '%s' both change %s. Only one of them can take effect.",
-			clash.A.Slot, clash.A.Name(), clash.B.Slot, clash.B.Name(), describePaths(clash.Paths))
+		winner, loser := clash.winner(), clash.loser()
+		ui.say("\nConflict: pak%02d '%s' and pak%02d '%s' both change %s. The game uses pak%02d's copy "+
+			"(lower numbers win); dlmod move changes the order.",
+			winner.Slot, winner.Name(), loser.Slot, loser.Name(), describePaths(clash.Paths), winner.Slot)
 	}
 	for _, warning := range warnings {
 		ui.say("\n%s", warning)

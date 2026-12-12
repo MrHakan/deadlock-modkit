@@ -82,7 +82,7 @@ The Olde chat mod rewrites your chat messages as you send them: *gg wp* becomes 
 2. Close Deadlock and drag any mod (`.zip`, `.rar`, `.7z` or `.vpk`) onto it.
 3. Start Deadlock.
 
-Double-click dlmod to see every mod, switch them on and off, browse mods online (`b`) and replace sounds (`s`). After a game update, press `r` (or start the game with `dlmod play`) to make the game load mods again. `dlmod deps`, or the studio's **Setup** tab, checks what dlmod uses besides itself (curl, tar or 7-Zip for archives, a Meshy key, VoiceStudio) and says where to get what is missing. Everything else is in [the dlmod guide](docs/dlmod.md).
+Double-click dlmod to see every mod, switch them on and off, browse mods online (`b`) and replace sounds (`s`). After a game update, press `r` (or start the game with `dlmod play`) to make the game load mods again, then `c` to check which mods still work and repair the ones that can be. `[` `]` change which mod wins when two change the same file, and `g` looks for new files of your mods on GameBanana. `dlmod deps`, or the studio's **Setup** tab, checks what dlmod uses besides itself (curl, tar or 7-Zip for archives, a Meshy key, VoiceStudio) and says where to get what is missing. Everything else is in [the dlmod guide](docs/dlmod.md).
 
 ## Install the Counter Intelligence HUD
 
@@ -160,6 +160,7 @@ python -m unittest discover -s test -v
 - Manual install and `gameinfo.gi` search paths: [Divine Skins wiki](https://wiki.divineskins.gg/en/docs/deadlock/getting-started/install-by-hand), its [troubleshooting page](https://wiki.divineskins.gg/en/docs/deadlock/errors/mods-not-loading), and the [Deadlock Mod Manager guide](https://deadlockmods.app/how-to-install-deadlock-mods)
 - [Deadlock Mod Manager local mod guide](https://docs.deadlockmods.app/using-mod-manager/library#add-local-mods) and [Live bridge source](https://github.com/deadlock-mod-manager/deadlock-mod-manager/blob/v2.3.0/apps/desktop/src-tauri/src/live_bridge/dmm_live_bridge.js)
 - [Deadlock API](https://api.deadlock-api.com/docs) and [GameTracking-Deadlock HUD layout](https://github.com/SteamTracking/GameTracking-Deadlock/blob/master/game/citadel/pak01_dir/panorama/layout/hud.xml)
+- [Source 2 Mod Kit for Deadlock (S2ModKit)](https://github.com/Ainzak/Source-2-Mod-Kit-for-DeadLock) (MIT), whose research dlmod's mod check, hero model upgrade, effects on bones and Hideout painting follow
 - [ValveResourceFormat](https://github.com/ValveResourceFormat/ValveResourceFormat), whose readers the game file formats in dlmod follow
 - [Threat HUD shop layout](https://github.com/antonborndev/deadlock-threat-hud/blob/9fc4cbfd7290c834eb81490ecc004c578ae4fbba/threathud/panorama/layout/citadel_hud_hero_shop.xml) and [BiggerIdleMap build example](https://github.com/regulad/BiggerIdleMap)
 - `third_party/panorama.py` comes from the [MIT-licensed Panorama compiler in BiggerIdleMap](https://github.com/regulad/BiggerIdleMap/blob/d54483205cbc01a3f496d536e338f58b919c2caa/panorama.py). The original copyright and license notices are included in that file.

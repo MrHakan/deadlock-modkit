@@ -47,6 +47,14 @@ type Mod struct {
 	SHA256      string `json:"sha256,omitempty"`
 	Installed   string `json:"installed,omitempty"`
 	GameVersion int    `json:"gameVersion,omitempty"`
+	// Where the mod was downloaded: its GameBanana number, the file and when it was uploaded.
+	RemoteID   string `json:"remoteId,omitempty"`
+	RemoteFile string `json:"remoteFile,omitempty"`
+	RemoteDate string `json:"remoteDate,omitempty"`
+	// NewFile names a file uploaded after RemoteFile, found by the last check for updates.
+	NewFile string `json:"newFile,omitempty"`
+	// MergedFrom lists the mods a merged mod was made from (dlmod merge), for dlmod split.
+	MergedFrom []int `json:"mergedFrom,omitempty"`
 }
 
 type Manifest struct {
@@ -126,6 +134,7 @@ func moveFile(from, to string) error {
 type Store struct {
 	game     Game
 	manifest Manifest
+	origin   *remoteOrigin // set while installing a download, recorded with the new mods
 }
 
 func openStore(game Game) (*Store, error) {
@@ -638,6 +647,12 @@ func (s *Store) installOne(p prompter, src *source, name, origin string, buffer 
 	}
 	for _, entry := range entries {
 		if entry.Mod != nil && entry.Mod.SHA256 == sum {
+			if s.origin != nil && entry.Mod.RemoteID == "" {
+				entry.Mod.RemoteID, entry.Mod.RemoteFile, entry.Mod.RemoteDate = s.origin.id, s.origin.file, s.origin.added
+				if err := s.save(); err != nil {
+					return err
+				}
+			}
 			if entry.Enabled() {
 				p.say("'%s' is already installed as pak%02d.", entry.Name(), entry.Slot)
 			} else {
@@ -692,14 +707,23 @@ func (s *Store) installOne(p prompter, src *source, name, origin string, buffer 
 		ID: s.manifest.NextID, Name: name, Slot: slot, Enabled: true, Source: origin, SHA256: sum,
 		Installed: time.Now().UTC().Format(time.RFC3339), GameVersion: s.game.Version(),
 	})
+	added := s.manifest.Mods[len(s.manifest.Mods)-1]
+	if s.origin != nil {
+		added.RemoteID, added.RemoteFile, added.RemoteDate = s.origin.id, s.origin.file, s.origin.added
+	}
+	s.recordBaseline(added, paths)
 	s.manifest.NextID++
 	if err := s.save(); err != nil {
 		return err
 	}
 	p.say("Installed '%s' as pak%02d_dir.vpk%s.", name, slot, plural(len(parts), " with %d archive file", " with %d archive files"))
 	for _, clash := range clashes {
-		p.say("Conflict: '%s' (pak%02d) also changes %s. Only one of the two can take effect; "+
-			"switch one off if something looks wrong.", clash.A.Name(), clash.A.Slot, describePaths(clash.Paths))
+		winner := clash.A.Name()
+		if slot < clash.A.Slot {
+			winner = name
+		}
+		p.say("Conflict: '%s' (pak%02d) also changes %s. The game uses the copy in the lower pak number, "+
+			"so '%s' wins; dlmod move changes the order.", clash.A.Name(), clash.A.Slot, describePaths(clash.Paths), winner)
 	}
 	return nil
 }
@@ -821,6 +845,15 @@ func resolve(entries []*Entry, text string) (*Entry, error) {
 		return nil, fmt.Errorf("no mod is installed as pak%02d", slot)
 	}
 	var found []*Entry
+	for _, entry := range entries { // a whole name beats the names it is part of
+		if query != "" && strings.ToLower(entry.Name()) == query {
+			found = append(found, entry)
+		}
+	}
+	if len(found) == 1 {
+		return found[0], nil
+	}
+	found = found[:0]
 	for _, entry := range entries {
 		if query != "" && strings.Contains(strings.ToLower(entry.Name()), query) {
 			found = append(found, entry)

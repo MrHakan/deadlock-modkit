@@ -332,6 +332,9 @@ func runTUI(game Game) error {
 	}()
 	t.previewDone = make(chan previewResult, 4)
 	t.reload()
+	if t.store != nil && t.store.gameUpdated() && len(t.entries) > 0 {
+		t.note(toneWarn, fmt.Sprintf("Deadlock was updated (build %d). Press c to check your mods against it.", t.build))
+	}
 	t.render()
 	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()
@@ -536,7 +539,15 @@ func (t *tui) press(k key) bool {
 	case "esc", "ctrl+c":
 		return true
 	case "char":
+		if k.r == 'G' {
+			t.installNewFile()
+			return false
+		}
 		switch unicode.ToLower(k.r) {
+		case 'c':
+			t.checkMods()
+		case 'g':
+			t.checkUpdates()
 		case 'q':
 			return true
 		case 'k':
@@ -565,6 +576,10 @@ func (t *tui) press(k key) bool {
 			t.openSounds()
 		case 'm':
 			t.openStudio()
+		case '[':
+			t.moveInOrder(-1)
+		case ']':
+			t.moveInOrder(1)
 		case '?', 'h':
 			t.mode, t.under = modeHelp, modeList
 		}
@@ -616,6 +631,136 @@ func (t *tui) remove() {
 		return
 	}
 	t.act(func() error { return change(t, t.store, entry, "remove") })
+}
+
+// moveInOrder swaps the selected mod with the switched-on mod before or after it in the load
+// order; the cursor follows the mod.
+func (t *tui) moveInOrder(delta int) {
+	entry := t.current()
+	if entry == nil {
+		return
+	}
+	if !entry.Enabled() {
+		t.notes = nil
+		t.note(toneInfo, "Switch the mod on before moving it in the load order.")
+		return
+	}
+	where := "later"
+	if delta < 0 {
+		where = "earlier"
+	}
+	t.act(func() error {
+		slot, err := targetSlot(t.entries, entry, where)
+		if err != nil {
+			return err
+		}
+		return moveAndReport(t, t.store, entry, slot)
+	})
+	if entry.Mod == nil { // the mod is known by its slot, which just changed
+		t.reselect(identity(entry))
+	}
+}
+
+// checkMods compares the switched-on mods with the game and offers to repair the ones that can be.
+func (t *tui) checkMods() {
+	t.notes = nil
+	t.busy = "Checking your mods against the game's files…"
+	t.render()
+	t.store.gameUpdated()
+	results, err := t.store.checkMods(t.entries)
+	t.busy = ""
+	if err != nil {
+		t.note(toneBad, err.Error())
+		return
+	}
+	reportHealth(t, results, t.build)
+	var repairable, updatable []*modHealth
+	for _, health := range results {
+		if len(health.drop) > 0 {
+			repairable = append(repairable, health)
+		}
+		if len(health.models) > 0 {
+			updatable = append(updatable, health)
+		}
+	}
+	notes := t.notes
+	repair := len(repairable) > 0 && t.confirm(fmt.Sprintf("Repair %s now? Each keeps its original as a switched-off version.",
+		plural(len(repairable), "%d mod", "%d mods")), true)
+	upgrade := len(updatable) > 0 && t.confirm(fmt.Sprintf("Bring the hero models of %s up to date? Each keeps its original "+
+		"as a switched-off version.", plural(len(updatable), "%d mod", "%d mods")), true)
+	t.notes = notes
+	if !repair && !upgrade {
+		return
+	}
+	t.act(func() error {
+		done := map[*Entry]bool{}
+		for _, health := range repairable {
+			if !repair {
+				break
+			}
+			if err := t.store.repair(t, health); err != nil {
+				return fmt.Errorf("'%s': %v", health.entry.Name(), err)
+			}
+			done[health.entry] = true
+		}
+		if upgrade {
+			// A repair installed new versions; bring those up to date.
+			entries, err := t.store.entries()
+			if err != nil {
+				return err
+			}
+			names := map[string]bool{}
+			for _, health := range updatable {
+				name := health.entry.Name()
+				if done[health.entry] {
+					name = suffixed(name, "repaired")
+				}
+				names[name] = true
+			}
+			for _, entry := range entries {
+				if entry.Enabled() && names[entry.Name()] {
+					if _, err := t.store.upgradeModels(t, entry); err != nil {
+						return fmt.Errorf("'%s': %v", entry.Name(), err)
+					}
+				}
+			}
+		}
+		return nil
+	})
+}
+
+// checkUpdates asks GameBanana for new files of the downloaded mods; it asks first because it
+// goes online.
+func (t *tui) checkUpdates() {
+	if !t.confirm("Ask GameBanana whether the mods you downloaded have new files?", true) {
+		return
+	}
+	t.notes = nil
+	t.busy = "Asking GameBanana about your mods…"
+	t.render()
+	if err := reportUpdates(t, t.store, t.entries); err != nil {
+		t.note(toneBad, err.Error())
+	}
+	t.busy = ""
+	notes := t.notes
+	t.reload()
+	t.notes = notes
+}
+
+// installNewFile installs the selected mod's new file from GameBanana as its new version.
+func (t *tui) installNewFile() {
+	entry := t.current()
+	if entry == nil {
+		return
+	}
+	t.act(func() error {
+		t.busy = "Looking up the files of " + entry.Name() + "…"
+		t.render()
+		if err := t.store.updateFromRemote(t, entry, modFiles); err != nil {
+			return err
+		}
+		return ensurePatched(t, t.game)
+	})
 }
 
 func (t *tui) repair() {
@@ -782,8 +927,11 @@ func (t *tui) note(tone int, text string) { t.notes = append(t.notes, note{text,
 func (t *tui) say(format string, args ...any) {
 	text := fmt.Sprintf(format, args...)
 	tone := toneGood
-	if strings.HasPrefix(text, "Conflict") || strings.HasPrefix(text, "Skipped") {
+	if strings.HasPrefix(text, "Conflict") || strings.HasPrefix(text, "Skipped") || strings.HasPrefix(text, "Warning") ||
+		strings.HasPrefix(text, "  - ") {
 		tone = toneWarn
+	} else if strings.HasPrefix(text, "Look") || strings.HasPrefix(text, "Checked") || strings.HasPrefix(text, "Update") {
+		tone = toneInfo
 	} else if strings.HasPrefix(text, "Removed") || strings.Contains(text, "already") {
 		tone = toneInfo
 	}
@@ -1092,6 +1240,8 @@ func (t *tui) drawList(c *canvas, room int, compact bool) {
 			flag, flagStyle = " ×", p.red
 		case len(t.clashes[entry]) > 0 || outdated(entry, t.build):
 			flag, flagStyle = " !", p.yellow
+		case entry.Mod != nil && entry.Mod.NewFile != "":
+			flag, flagStyle = " ↑", p.cyan
 		}
 		files := ""
 		if entry.Err == nil {
@@ -1137,6 +1287,9 @@ func (t *tui) details(width int) [][]seg {
 	} else if entry.Mod == nil {
 		lines = append(lines, []seg{{" Added by hand or by another tool", p.dim}})
 	}
+	if entry.Mod != nil && entry.Mod.NewFile != "" {
+		lines = append(lines, wrapped("↑ New file on GameBanana: "+entry.Mod.NewFile+". Press G to see it and install it.", width, p.cyan)...)
+	}
 	switch {
 	case entry.Err != nil:
 		lines = append(lines, wrapped("× Cannot read this mod: "+entry.Err.Error(), width, p.red)...)
@@ -1148,10 +1301,21 @@ func (t *tui) details(width int) [][]seg {
 		if other == entry {
 			other = clashes[0].B
 		}
-		text := fmt.Sprintf("! Changes the same files as pak%02d '%s' (%s); only one takes effect.",
-			other.Slot, other.Name(), describePaths(clashes[0].Paths))
+		verdict := "this mod's copy wins"
+		if clashes[0].winner() != entry {
+			verdict = "that mod's copy wins"
+		}
+		text := fmt.Sprintf("! Changes the same files as pak%02d '%s' (%s); %s (lower pak numbers win, [ ] move it).",
+			other.Slot, other.Name(), describePaths(clashes[0].Paths), verdict)
 		if len(clashes) > 1 {
-			text = fmt.Sprintf("! Changes the same files as %d other mods; only one version of each file takes effect.", len(clashes))
+			wins := 0
+			for _, clash := range clashes {
+				if clash.winner() == entry {
+					wins++
+				}
+			}
+			text = fmt.Sprintf("! Changes the same files as %d other mods and wins against %d of them "+
+				"(lower pak numbers win, [ ] move it).", len(clashes), wins)
 		}
 		lines = append(lines, wrapped(text, width, p.yellow)...)
 	} else if outdated(entry, t.build) {
@@ -1252,7 +1416,7 @@ func (t *tui) drawBottom(c *canvas, compact bool) {
 		hints = t.soundHints()
 	default:
 		hints = [][2]string{{"↑↓", "select"}, {"Space", "on/off"}, {"b", "browse online"}, {"s", "sounds"}, {"m", "model studio"},
-			{"i", "install"}, {"d", "delete"}, {"f", "profiles"}, {"u", "update HUD"}, {"r", "repair"}, {"p", "play"},
+			{"i", "install"}, {"d", "delete"}, {"f", "profiles"}, {"u", "update HUD"}, {"r", "repair"}, {"c", "check"}, {"p", "play"},
 			{"?", "help"}, {"q", "quit"}}
 	}
 	t.drawHints(c, hints)
@@ -1331,9 +1495,12 @@ func (t *tui) drawHelp(c *canvas) {
 		{"m", "model studio: put your own 3D model on a hero, in your browser"},
 		{"i", "install a mod; dragging a .zip, .rar, .7z or .vpk file into the window works too"},
 		{"d  Delete", "delete the selected mod"},
+		{"[  ]", "load the selected mod earlier or later; when mods change the same file, the earlier one wins"},
 		{"f", "profiles: switch between saved sets of mods, or save the current one"},
+		{"g  G", "ask GameBanana for new files of your downloaded mods (↑ marks them); G installs the selected mod's"},
 		{"u", "download the Counter Intelligence HUD for your game build"},
 		{"r", "repair gameinfo.gi after a game update"},
+		{"c", "check your mods against the game after an update; repair them and bring older hero models up to date"},
 		{"x", "undo dlmod's gameinfo.gi change; mods stay installed but stop loading"},
 		{"p", "start Deadlock through Steam"},
 		{"Tab", "hide or show the keys at the bottom (remembered)"},
@@ -1348,7 +1515,7 @@ func (t *tui) drawHelp(c *canvas) {
 	for _, text := range []string{
 		"Mods live in game/citadel/addons as pak01_dir.vpk to pak99_dir.vpk. Switched-off mods wait in game/dlmod, where the game does not look.",
 		"Game updates and Verify integrity reset gameinfo.gi. This screen then shows MODS OFF; press r.",
-		"When two mods change the same file only one of them takes effect, so a ! marks both.",
+		"When two mods change the same file, the game uses the copy in the lower pak number; a ! marks both, and [ and ] change the order.",
 		"Interface mods built for an older game build can stop Deadlock from starting after an update.",
 		"To put your own 3D model on a hero, press m, drop a .glb, .gltf or .obj file on dlmod, or run dlmod studio: it opens the model studio in your browser.",
 	} {
