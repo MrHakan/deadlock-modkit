@@ -76,6 +76,9 @@ Usage:
                                dlmod attach <hero> lists them and the bones, remove <N|all> takes
                                them off, refresh remakes them after the hero's skin changed
   dlmod attach find <words>    search the game's effects (.vpcf) by name
+  dlmod painting [painting] <picture|restore>
+                               put a picture on a painting in the game's maps (the Patron's portrait
+                               in the Hideout); dlmod painting lists them
   dlmod paint <hero> [palette|#a,#b,#c|restore] [-skip NAME]  repaint a hero's ability particles, materials and textures
   dlmod profile                list profiles (named sets of mods)
   dlmod profile save <name>    remember which mods are on now
@@ -218,7 +221,7 @@ func parseArgs(argv []string) ([]string, options, error) {
 
 var commands = map[string]bool{
 	"install": true, "list": true, "status": true, "on": true, "enable": true, "off": true,
-	"disable": true, "remove": true, "move": true, "updates": true, "merge": true, "split": true, "check": true, "fix": true, "upgrade": true, "attach": true, "uninstall": true, "patch": true, "repair": true,
+	"disable": true, "remove": true, "move": true, "updates": true, "merge": true, "split": true, "check": true, "fix": true, "upgrade": true, "attach": true, "painting": true, "uninstall": true, "patch": true, "repair": true,
 	"unpatch": true, "play": true, "help": true, "update": true, "profile": true, "profiles": true,
 	"search": true, "get": true, "extract": true, "model": true, "image": true, "prop": true, "effects": true, "paint": true, "text": true, "select": true, "icons": true, "meshy": true, "apply": true, "studio": true, "pack": true, "unpack": true, "deps": true,
 }
@@ -421,7 +424,7 @@ func execute(ui *UI, game Game, command string, args []string, opts options) err
 	if err != nil {
 		return err
 	}
-	if command != "list" && command != "status" && command != "studio" && command != "check" && !(command == "updates" && len(args) == 0) && !(command == "attach" && (len(args) == 1 || len(args) > 0 && args[0] == "find")) && command != "deps" && !(command == "paint" && opts.preview != "") && gameRunning() {
+	if command != "list" && command != "status" && command != "studio" && command != "check" && !(command == "updates" && len(args) == 0) && !(command == "attach" && (len(args) == 1 || len(args) > 0 && args[0] == "find")) && !(command == "painting" && len(args) == 0) && command != "deps" && !(command == "paint" && opts.preview != "") && gameRunning() {
 		return errRunning
 	}
 	switch command {
@@ -461,6 +464,8 @@ func execute(ui *UI, game Game, command string, args []string, opts options) err
 		return upgradeCommand(ui, store, args)
 	case "attach":
 		return attachCommand(ui, store, args)
+	case "painting":
+		return paintingCommand(ui, store, args)
 	case "merge":
 		return mergeCommand(ui, store, args, opts.name)
 	case "split":
