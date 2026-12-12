@@ -193,36 +193,14 @@ func (s *Store) heroModelInUse(files *gameFiles, id string) ([]byte, *Entry, str
 	if err != nil {
 		return nil, nil, "", err
 	}
-	name := modelPath + "_c"
-	entries, err := s.entries()
+	data, entry, err := s.fileInUse(files, modelPath+"_c", func(name string) bool { return isAttachedMod(name, id) })
 	if err != nil {
 		return nil, nil, "", err
 	}
-	sort.SliceStable(entries, func(a, b int) bool { return entries[a].Slot < entries[b].Slot })
-	for _, entry := range entries {
-		if !entry.Enabled() || entry.Err != nil || isAttachedMod(entry.Name(), id) || len(entry.Files) == 0 {
-			continue
-		}
-		for _, file := range entry.Paths {
-			if file != name {
-				continue
-			}
-			index, err := source2.OpenVPK(entry.Files[0])
-			if err != nil {
-				return nil, nil, "", err
-			}
-			data, err := index.Read(name)
-			if err != nil {
-				return nil, nil, "", err
-			}
-			return data, entry, fmt.Sprintf("from '%s'", entry.Name()), nil
-		}
+	if entry == nil {
+		return data, nil, "the game's", nil
 	}
-	data, err := files.read(name)
-	if err != nil {
-		return nil, nil, "", err
-	}
-	return data, nil, "the game's", nil
+	return data, entry, fmt.Sprintf("from '%s'", entry.Name()), nil
 }
 
 // buildAttached installs the hero's accessories and attached effects as one mod, in place of the

@@ -130,6 +130,16 @@ Textures other models use too, such as the game's default textures, are left out
 
 The idea comes from [Deadlock Playground](https://github.com/juliancz-a/deadlock-playground) (MIT licence), which paints skins on the 3D model and compiles them with Valve's tools. dlmod compiles them itself: it reads the textures the game stores with LZ4- or Zstandard-compressed mip levels, and writes BC7, BC4 and BC5 textures as BC7, BC4 and BC5. It was checked against a hero skin compiled with Valve's tools (every texture painted with itself comes back in the same format, size and mip levels, at 38 to 55 dB), but not yet in a running game. The compressed mip levels are only tested on files built like the game's.
 
+## Hero animations
+
+`dlmod animation <hero>` lists a hero's animation clips. `dlmod animation <hero> <clip> speed <x>` plays a clip x times as fast, from 0.1 to 10: `speed 1.3` for a quicker swing, `speed 0.8` for a slower idle. A clip can be named by a few words of its name when only one clip has them all, such as `dlmod animation haze shop idle`. `dlmod animation <hero> <clip> turn <bone> <x,y,z>` turns a bone through all of a clip by those degrees, about the model's X, Y and Z axes in that order (Z is up), around the bone's own joint: `turn head 0,0,20` to look aside. For a bone name it does not know, dlmod lists the bones with names close to it. What hangs from the bone turns with it, and a hand or foot that turns takes its IK target with it, so the game's IK does not pull it back. Turning the same bone again replaces the last turn; `0,0,0` takes it off.
+
+Every changed clip of a hero goes into one mod, *Animations: <hero>*. `dlmod animation <hero> <clip> reset` undoes a clip's changes and `dlmod animation <hero> reset` all of them. Each clip is changed from the copy the game uses: when another mod replaces the clip, dlmod starts from that mod's and moves *Animations* before it in the load order. After changing or removing that mod, run `dlmod animation <hero> refresh`.
+
+A clip's events, such as its sounds and effects, and its sync marks are placed in fractions of the clip, so they keep their place at another speed. The clip's root motion keeps its path. Only how the hero looks changes: the game, not the animation, decides when a swing hits or a dash ends. Clips added over other clips (additive clips) can change speed but not turn bones.
+
+This follows [Deadlock Playground](https://github.com/juliancz-a/deadlock-playground)'s animation editor, which writes clips in the game's compressed layout itself. dlmod reads and writes the same layout. Every clip of an animation mod compiled with Valve's tools comes back from dlmod with the same pose data, bit for bit. It has not yet been tried in a running game.
+
 ## Commands
 
 | Command | What it does |
@@ -144,6 +154,7 @@ The idea comes from [Deadlock Playground](https://github.com/juliancz-a/deadlock
 | `dlmod merge <mod> <mod> [...]` / `dlmod split <mod>` | Pack mods into one, and back. |
 | `dlmod attach <hero> <effect> [bone] [x,y,z]` / `dlmod attach find <words>` | Play an effect on a hero's bone all the time, and search the game's effects. |
 | `dlmod accessory <hero> <file> [bone] [x,y,z]` / `dlmod accessory <hero> remove <N\|all>` | Put a model on a hero: a hat, a cape, a backpack. |
+| `dlmod animation <hero> <clip> speed <x>` / `turn <bone> <x,y,z>` / `reset` | Play a hero's animation faster or slower, or turn a bone through it. |
 | `dlmod painting <picture or restore>` | Put a picture on the Hideout's portrait. |
 | `dlmod patch` / `dlmod unpatch` | Add or remove dlmod's `gameinfo.gi` lines. `unpatch` restores Valve's file exactly. |
 | `dlmod play` | Patch if needed, then start Deadlock through Steam. |
