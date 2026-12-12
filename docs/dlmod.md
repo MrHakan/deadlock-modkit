@@ -112,6 +112,8 @@ dlmod accessory haze backpack.glb
 
 With a bone, the file's origin goes on the bone and the whole accessory follows only that bone, without bending: right for hats, masks and things held in a hand. The offset moves it in game units (Z is up; 1 metre is about 39 units). A head bone sits inside the head, so a hat needs an offset upwards. Without a bone, the accessory stays where it is in the file, which should be in the hero's own space: feet on the floor at the origin, facing forward. Each point then follows the part of the hero's body nearest to it, so a cape or a belt bends with the body. `-scale`, `-yaw` and `-zup` work as they do for `dlmod model`. Files are in metres, as glTF and Blender use.
 
+The studio's **Accessories** tab does the same in the browser. Drop a file on the hero, pick the bone, and move, size and turn the accessory with sliders while the hero plays one of their clips, wearing it as the game will; **Put it on** installs it. **Move** and **Take off** change the ones already worn, those put on with the command included. The tab shows the hero with the model and skin the game uses, accessories placed the same way as the command places them.
+
 `dlmod accessory <hero>` lists the accessories and the model's bones, and `remove <N|all>` takes them off. dlmod keeps a copy of each file in `game/dlmod/accessories/<hero>`. Each part of a file gets its own material, made from its colour or picture. This follows [Deadlock Playground](https://github.com/juliancz-a/deadlock-playground)'s accessories, whose usual mode is also fixed to one bone. It is tested on Haze's model, but not yet in a running game.
 
 `dlmod painting <picture>` puts a picture on the Patron's portrait above the Hideout's fireplace. The picture is cropped around its middle to the canvas's shape, which is tall, about 2:3. `dlmod painting restore` puts the game's portrait back, and `dlmod painting` lists the paintings. They install as *Custom paintings*.
@@ -133,6 +135,8 @@ The idea comes from [Deadlock Playground](https://github.com/juliancz-a/deadlock
 ## Hero animations
 
 `dlmod animation <hero>` lists a hero's animation clips. `dlmod animation <hero> <clip> speed <x>` plays a clip x times as fast, from 0.1 to 10: `speed 1.3` for a quicker swing, `speed 0.8` for a slower idle. A clip can be named by a few words of its name when only one clip has them all, such as `dlmod animation haze shop idle`. `dlmod animation <hero> <clip> turn <bone> <x,y,z>` turns a bone through all of a clip by those degrees, about the model's X, Y and Z axes in that order (Z is up), around the bone's own joint: `turn head 0,0,20` to look aside. For a bone name it does not know, dlmod lists the bones with names close to it. What hangs from the bone turns with it, and a hand or foot that turns takes its IK target with it, so the game's IK does not pull it back. Turning the same bone again replaces the last turn; `0,0,0` takes it off.
+
+The studio's **Animation** tab lists the clips, plays the one you pick on the hero and changes it as you move the speed slider or turn a bone. **Save** installs the change, **Game's** sets a clip back as the game has it and **Reset all** puts back every clip of the hero. The tab and the command change the same clips, so either picks up where the other left off.
 
 Every changed clip of a hero goes into one mod, *Animations: <hero>*. `dlmod animation <hero> <clip> reset` undoes a clip's changes and `dlmod animation <hero> reset` all of them. Each clip is changed from the copy the game uses: when another mod replaces the clip, dlmod starts from that mod's and moves *Animations* before it in the load order. After changing or removing that mod, run `dlmod animation <hero> refresh`.
 
@@ -165,7 +169,7 @@ This follows [Deadlock Playground](https://github.com/juliancz-a/deadlock-playgr
 | `dlmod get <id or GameBanana address>` | Download and install a mod, for example `dlmod get https://gamebanana.com/mods/634614`. |
 | `dlmod profile save <name>` / `use <name>` / `delete <name>` | Remember which mods are on, switch on exactly that set later (everything else is switched off, not deleted), or forget a profile. `dlmod profile` lists them. |
 | `dlmod extract <path> [folder]` | Copy files out of the game's archive, for example `dlmod extract models/heroes_staging/haze`. |
-| `dlmod studio`, or drop a model on dlmod | Open the model studio to put a `.glb`, `.gltf` or `.obj` model on a hero. |
+| `dlmod studio`, or drop a model on dlmod | Open the model studio to put a `.glb`, `.gltf` or `.obj` model on a hero, and to paint skins, wear accessories and change animations. |
 | `dlmod model <hero> <file>` | Put a model on a hero without the studio. |
 | `dlmod select <hero> [bg=… name=… logo=… tags=… colors=… scene=hide]` | Set the hero select screen for a replacement character. |
 | `dlmod image <game image> <picture>` / `dlmod icons <hero> [n=picture]` | Replace cards, portraits and ability icons. |

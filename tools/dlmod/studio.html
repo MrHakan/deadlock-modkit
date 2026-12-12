@@ -58,7 +58,7 @@ canvas { display: block; }
 .busy { position: absolute; inset: 0; display: none; place-items: center; background: rgba(18,19,23,.55); font-size: 15px; }
 .busy.on { display: grid; }
 .empty { position: absolute; inset: 0; display: grid; place-items: center; color: var(--dim); text-align: center; pointer-events: none; }
-.tabs { display: grid; grid-template-columns: repeat(5, 1fr); gap: 2px; margin: 10px 0 0; border-bottom: 1px solid var(--line); }
+.tabs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 2px; margin: 10px 0 0; border-bottom: 1px solid var(--line); }
 .tabs button { flex: 1; border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: none; color: var(--dim);
   padding: 7px 2px; font-size: 12px; }
 .tabs button.on { color: var(--text); border-bottom-color: var(--accent); }
@@ -258,6 +258,28 @@ input[type=search], input[type=text], input[type=password] { font: inherit; colo
 .skin-cursor { position: absolute; border: 1px solid rgba(255,255,255,.85); border-radius: 50%; box-shadow: 0 0 0 1px rgba(0,0,0,.6); pointer-events: none; }
 .skin-zoom { position: absolute; left: 10px; bottom: 8px; font-size: 11px; color: var(--dim); pointer-events: none; font-variant-numeric: tabular-nums;
   background: rgba(18,19,23,.8); border: 1px solid var(--line); border-radius: 6px; padding: 2px 7px; }
+.stage-view { position: absolute; inset: 0; }
+.stage-view canvas { display: block; cursor: grab; }
+.stage-view canvas:active { cursor: grabbing; }
+.stage-top { position: absolute; left: 12px; top: 10px; font-size: 12px; color: var(--dim); pointer-events: none; }
+.stage-bar { position: absolute; left: 12px; right: 12px; bottom: 12px; display: flex; gap: 8px; align-items: center; background: rgba(27,29,35,.88);
+  border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; font-size: 12px; }
+.stage-bar select { width: auto; max-width: 240px; font-size: 12px; padding: 3px 6px; }
+.stage-bar button { font-size: 12px; padding: 3px 10px; }
+.stage-bar input[type=range] { flex: 1; min-width: 60px; }
+.stage-bar output { color: var(--dim); font-variant-numeric: tabular-nums; min-width: 92px; text-align: right; }
+.stage-note { position: absolute; left: 12px; right: 12px; bottom: 56px; font-size: 12px; color: var(--bad); background: rgba(27,29,35,.88);
+  border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; white-space: pre-wrap; }
+.acc { display: grid; grid-template-columns: 1fr auto auto; gap: 6px; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--line); font-size: 13px; }
+.acc small { display: block; color: var(--dim); font-size: 11px; }
+.acc small.bad { color: var(--bad); }
+.acc.on b { color: var(--accent); }
+.acc button { font-size: 12px; padding: 3px 8px; }
+.field-label { display: block; color: var(--dim); font-size: 12px; margin: 2px 0 4px; }
+.clip-list { margin-top: 6px; font-size: 12px; height: 240px; padding: 2px; }
+.turn { border: 1px solid var(--line); border-radius: 8px; padding: 4px 8px; margin: 6px 0; }
+.turn-head { display: flex; justify-content: space-between; align-items: center; font-size: 12px; font-weight: 600; }
+.turn-head button { padding: 0 7px; font-size: 12px; }
 .skin-3d { position: relative; border-left: 1px solid var(--line); min-height: 0; }
 .skin-3d canvas { display: block; cursor: grab; }
 .skin-3d canvas.can-paint { cursor: crosshair; }
@@ -311,8 +333,9 @@ input[type=search], input[type=text], input[type=password] { font: inherit; colo
     <select id="hero"><option value="">Pick a hero…</option></select>
     <div class="info" id="heroInfo"></div>
     <nav class="tabs" id="tabs">
-      <button data-tab="create" id="createTabButton">Create</button><button data-tab="model" class="on">Model</button><button data-tab="abilities">Abilities</button><button data-tab="sounds">Sounds</button>
-      <button data-tab="skin" title="Paint the hero's textures">Skin</button><button data-tab="images">Images</button><button data-tab="text">Text</button><button data-tab="effects">Effects</button><button data-tab="setup" id="setupTabButton" title="What dlmod uses, and where to get what is missing">Setup</button>
+      <button data-tab="create" id="createTabButton">Create</button><button data-tab="model" class="on">Model</button><button data-tab="skin" title="Paint the hero's textures">Skin</button><button data-tab="accessories" title="Put a hat or other model on the hero">Accessories</button>
+      <button data-tab="animation" title="Play the hero's clips faster or slower, or turn a bone through them">Animation</button><button data-tab="abilities">Abilities</button><button data-tab="sounds">Sounds</button><button data-tab="images">Images</button>
+      <button data-tab="text">Text</button><button data-tab="effects">Effects</button><button data-tab="setup" id="setupTabButton" title="What dlmod uses, and where to get what is missing">Setup</button>
     </nav>
   </section>
 
@@ -449,6 +472,56 @@ input[type=search], input[type=text], input[type=password] { font: inherit; colo
   </section>
   </div>
   <section class="skin-log-section"><div class="log" id="skinLog"></div></section>
+  </div>
+
+  <div id="tab-accessories" hidden>
+  <section>
+    <h2>Accessories</h2>
+    <div class="info">Put a hat, a mask, a cape or anything else on the hero, over their own model. They keep every part,
+      animation and hitbox. Saving installs the <b id="accMod">Attached</b> mod; <b>dlmod accessory</b> does the same.</div>
+    <div class="acc-list" id="accList"></div>
+    <div class="drop" id="accDrop" style="margin-top:8px"><b>Drop a model to wear</b>.glb, .gltf or .obj, with its .bin, .mtl and pictures</div>
+    <input type="file" id="accPicker" multiple hidden>
+  </section>
+  <section id="accEdit" hidden>
+    <h2 id="accTitle"></h2>
+    <label class="field-label" for="accBone">Follows</label>
+    <select id="accBone"></select>
+    <div class="info" id="accBoneNote" style="margin-top:4px"></div>
+    <div id="accRows"></div>
+    <div class="buttons"><button data-acc-turn="-90">↺ 90°</button><button data-acc-turn="90">↻ 90°</button>
+      <button id="accZup" title="Blender exports .obj files Z-up">Z is up: off</button></div>
+    <div class="buttons" style="margin-top:10px"><button id="accCancel">Cancel</button><button class="primary" id="accSave" style="flex:2"></button></div>
+  </section>
+  <section><div class="log" id="accLog"></div></section>
+  </div>
+
+  <div id="tab-animation" hidden>
+  <section>
+    <h2>Animation</h2>
+    <div class="info">Play one of the hero's clips faster or slower, or turn a bone through all of it. The view plays the clip as the
+      game will. Saving installs the <b id="animMod">Animations</b> mod; <b>dlmod animation</b> does the same.</div>
+    <input type="search" id="animFind" placeholder="Find a clip…" style="margin-top:8px">
+    <select id="animClips" size="12" class="clip-list"></select>
+    <div class="info" id="animCount"></div>
+  </section>
+  <section id="animEdit" hidden>
+    <h2 id="animTitle"></h2>
+    <div id="animSpeedRow"></div>
+    <div class="info">How many times as fast, from 0.1 to 10. Events such as sounds keep their place in the clip.</div>
+    <h2 style="margin-top:12px">Turned bones</h2>
+    <div id="animTurns"></div>
+    <div class="vs-connect"><select id="animBone"></select><button id="animAddTurn">Turn</button></div>
+    <div class="info" style="margin-top:4px">Degrees about the model's axes, around the bone's own joint: X points forward, Y to the
+      hero's left, Z up. What hangs from the bone turns with it.</div>
+    <div class="buttons" style="margin-top:10px"><button id="animUndo" title="Back to what is saved">Undo changes</button>
+      <button id="animGame" title="Back to the game's clip; Save to keep it">Game's clip</button></div>
+    <button class="primary" id="animSave" style="margin-top:8px">Save to the game</button>
+  </section>
+  <section>
+    <div class="buttons"><button id="animResetAll">Put back all of the hero's clips</button></div>
+    <div class="log" id="animLog"></div>
+  </section>
   </div>
 
   <div id="tab-images" hidden>
@@ -659,6 +732,20 @@ input[type=search], input[type=text], input[type=password] { font: inherit; colo
           <button id="skin3dReset" title="Frame the part being painted">Reset view</button></div>
           <div class="hint">Paint on the lit part · drag elsewhere or Alt+drag to turn</div></div>
       </div>
+    </div>
+  </div>
+  <div class="panel" id="stagePanel" hidden style="padding:0">
+    <div class="stage-view" id="stageView">
+      <div class="stage-top" id="stageFrom"></div>
+      <div class="empty" id="stageEmpty">Pick a hero.</div>
+      <div class="stage-bar">
+        <select id="stageClip" title="A clip to see the accessories move with the hero"></select>
+        <button id="stagePlay" title="Play or pause (Space)">Pause</button>
+        <input type="range" id="stageTime" min="0" max="1000" value="0" title="Drag to look at one moment">
+        <output id="stageTimeOut"></output>
+        <button id="stageFrame" title="Look at the whole hero">Reset view</button>
+      </div>
+      <div class="stage-note" id="stageNote" hidden></div>
     </div>
   </div>
   <div class="panel" id="imagesPanel" hidden>
@@ -912,13 +999,14 @@ $("hero").onchange = async () => {
 const heroHooks = []; // tabs that show something of the hero reload when it changes
 
 // --- tabs: the model tab shows the 3D view, the others their own panel over it ---
-const panels = { create: "createPanel", abilities: "abilitiesPanel", sounds: "soundsPanel", skin: "skinPanel", images: "imagesPanel", text: "textPanel", effects: "effectsPanel", setup: "setupPanel" };
+const panels = { create: "createPanel", abilities: "abilitiesPanel", sounds: "soundsPanel", skin: "skinPanel", accessories: "stagePanel", animation: "stagePanel",
+  images: "imagesPanel", text: "textPanel", effects: "effectsPanel", setup: "setupPanel" };
 let tab = "model";
 function showTab(name) {
   tab = name;
   document.querySelectorAll("#tabs button").forEach(b => b.classList.toggle("on", b.dataset.tab === name));
   for (const t of ["model", ...Object.keys(panels)]) $("tab-" + t).hidden = t !== name;
-  for (const [t, id] of Object.entries(panels)) $(id).hidden = t !== name;
+  for (const id of new Set(Object.values(panels))) $(id).hidden = panels[name] !== id;
   $("hud").hidden = name !== "model";
   document.querySelector(".toggles").hidden = name !== "model";
   for (const hook of tabHooks[name] || []) hook();
@@ -2893,6 +2981,521 @@ heroHooks.push(() => {
   // The painter belongs to the hero it was opened for.
   if (P && P.hero !== $("hero").value) { if (skinPending()) skinLog(`Your unsaved painting of ${skinPart(P.t, P.hero)} was dropped when the hero changed.`, "bad"); closePainter(); }
   if (tab === "skin") loadSkin();
+});
+// --- Accessories and Animation: one view (the stage) shows the hero as the game does, with their
+// textures, wearing their accessories and playing a clip. The hero and the accessories are
+// skinned on the GPU: each frame of a clip is every bone's skinning matrix. ---
+const stage = { hero: null, ready: null, key: "", sk: null, boneIndex: {}, invBind: [], skeleton: null, parts: [], gl: null,
+  rest: null, pose: null, clip: null, clipSeq: 0, t: 0, last: 0, playing: true, scrubbing: false, texStamp: null };
+const STAGE_ID = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0];
+function decodeU16(b64) { const bin = Uint8Array.from(atob(b64), c => c.charCodeAt(0)); return new Uint16Array(bin.buffer); }
+function heroLabel() { return $("hero").selectedOptions[0]?.text || "the hero"; }
+function stageTab() { return tab === "accessories" || tab === "animation"; }
+function setupStage() {
+  if (!THREE || stage.gl) return;
+  const renderer = new THREE.WebGLRenderer({ antialias: true });
+  renderer.setPixelRatio(window.devicePixelRatio); renderer.outputColorSpace = THREE.SRGBColorSpace;
+  $("stageView").prepend(renderer.domElement);
+  const scene = new THREE.Scene(); scene.background = new THREE.Color(0x16181d);
+  const camera = new THREE.PerspectiveCamera(30, 1, 1, 5000); camera.up.set(0, 0, 1);
+  scene.add(new THREE.HemisphereLight(0xfff4e0, 0x30323a, 1.0));
+  const sun = new THREE.DirectionalLight(0xffffff, 1.1); camera.add(sun); sun.position.set(40, 60, 20); scene.add(camera);
+  const grid = new THREE.GridHelper(160, 16, 0x3a3d46, 0x25272e); grid.rotation.x = Math.PI / 2; scene.add(grid);
+  const heroGroup = new THREE.Group(), wornGroup = new THREE.Group(); scene.add(heroGroup, wornGroup);
+  stage.gl = { renderer, scene, camera, heroGroup, wornGroup, controls: null, textures: {} };
+  import("three/addons/controls/OrbitControls.js").then(({ OrbitControls }) => { stage.gl.controls = new OrbitControls(camera, renderer.domElement); frameStage(); });
+  const resize = () => { const r = $("stageView").getBoundingClientRect(); if (!r.width) return; renderer.setSize(r.width, r.height); camera.aspect = r.width / r.height; camera.updateProjectionMatrix(); };
+  new ResizeObserver(resize).observe($("stageView")); resize();
+  renderer.setAnimationLoop(drawStage);
+}
+function clearGroup(group) {
+  for (const m of [...group.children]) { group.remove(m); m.geometry.dispose(); m.material.dispose(); }
+}
+function skinnedMesh(positions, indices, uvs, bones, weights, material) {
+  const g = geometryOf(positions, indices, uvs);
+  g.setAttribute("skinIndex", new THREE.BufferAttribute(bones, 4));
+  g.setAttribute("skinWeight", new THREE.BufferAttribute(weights, 4));
+  const mesh = new THREE.SkinnedMesh(g, material);
+  mesh.bind(stage.skeleton, new THREE.Matrix4()); // the bones' matrices are the skinning matrices themselves
+  mesh.frustumCulled = false;
+  return mesh;
+}
+function stageReady() {
+  const hero = $("hero").value;
+  if (!hero) return Promise.reject(new Error("Pick a hero."));
+  if (stage.hero !== hero || !stage.ready) {
+    stage.hero = hero;
+    stage.ready = buildStage(hero);
+    stage.ready.catch(() => { if (stage.hero === hero) stage.ready = null; });
+  }
+  return stage.ready;
+}
+async function buildStage(hero) {
+  setupStage();
+  if (!stage.gl) throw new Error("The 3D view could not start: three.js did not load.");
+  const g = stage.gl;
+  clearGroup(g.heroGroup); clearGroup(g.wornGroup);
+  stage.clip = null; stage.sk = null;
+  $("stageFrom").textContent = ""; $("stageEmpty").textContent = "Reading " + heroLabel() + "'s model…"; $("stageEmpty").hidden = false;
+  let r;
+  try { r = await api("stage/hero", { hero }); }
+  catch (e) { if (stage.hero === hero) $("stageEmpty").textContent = e.message; throw e; }
+  if (stage.hero !== hero) throw new Error("The hero changed.");
+  const sk = r.skeleton, n = sk.names.length;
+  stage.key = r.model; stage.sk = sk;
+  stage.boneIndex = Object.fromEntries(sk.names.map((name, i) => [name, i]));
+  stage.invBind = sk.names.map((_, i) => inverse(sk.world.slice(i * 12, i * 12 + 12)));
+  stage.rest = new Float32Array(n * 16);
+  for (let i = 0; i < n; i++) stage.rest[i * 16] = stage.rest[i * 16 + 5] = stage.rest[i * 16 + 10] = stage.rest[i * 16 + 15] = 1;
+  stage.pose = stage.rest;
+  const bones = [], inverses = [];
+  for (let i = 0; i < n; i++) { bones.push(new THREE.Bone()); inverses.push(new THREE.Matrix4()); }
+  stage.skeleton = new THREE.Skeleton(bones, inverses);
+  stage.skeleton.update = function () { this.boneMatrices.set(stage.pose); if (this.boneTexture) this.boneTexture.needsUpdate = true; };
+  stage.parts = r.parts.map(p => ({ material: p.material, positions: decodeFloats(p.positions), uvs: decodeFloats(p.uvs), indices: decodeIndices(p.indices),
+    bones: decodeU16(p.bones), weights: decodeFloats(p.weights) }));
+  for (const p of stage.parts) {
+    const mesh = skinnedMesh(p.positions, p.indices, p.uvs, p.bones, p.weights, new THREE.MeshStandardMaterial({ color: 0x8a8780, roughness: 0.8, metalness: 0 }));
+    mesh.userData.material = p.material;
+    g.heroGroup.add(mesh);
+  }
+  $("stageFrom").textContent = `${heroLabel()}'s model: ${r.from}`;
+  $("stageEmpty").hidden = true;
+  frameStage();
+  stageTextures(hero);
+}
+// The hero's colour textures, the painted ones included, come from the Skin tab's pictures.
+async function stageTextures(hero) {
+  stage.texStamp = skin.stamp;
+  let list = skin.hero === hero && skin.list.length ? skin.list : null;
+  if (!list) { try { list = (await api("skin", { hero })).textures; } catch { return; } }
+  if (stage.hero !== hero || !stage.gl) return;
+  for (const mesh of stage.gl.heroGroup.children) {
+    const t = list.find(t => t.channel === "color" && t.materials.includes(mesh.userData.material));
+    if (!t) continue;
+    const key = hero + "/" + t.file + "@" + skin.stamp;
+    if (!stage.gl.textures[key]) {
+      const tex = new THREE.TextureLoader().load(pictureURL(hero, t.file, "yours", 1024));
+      tex.flipY = false; tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4; stage.gl.textures[key] = tex;
+    }
+    mesh.material.map = stage.gl.textures[key]; mesh.material.color.setHex(0xffffff); mesh.material.needsUpdate = true;
+  }
+}
+function frameStage() {
+  const g = stage.gl;
+  if (!g || !stage.parts.length) return;
+  const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+  for (const p of stage.parts) for (let i = 0; i < p.positions.length; i += 3) for (let k = 0; k < 3; k++) {
+    const v = p.positions[i + k]; if (v < lo[k]) lo[k] = v; if (v > hi[k]) hi[k] = v;
+  }
+  const c = new THREE.Vector3((lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2);
+  const span = Math.max(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]) * 2.1;
+  g.camera.position.set(c.x + span * 0.92, c.y + span * 0.36, c.z + span * 0.12); // heroes face +X
+  if (g.controls) { g.controls.target.copy(c); g.controls.update(); } else g.camera.lookAt(c);
+}
+// A clip's frames, posed by the server (IK included, changed as dlmod animation changes it), as
+// skinning matrices for the hero's model. As on the Model tab, the root stays and bones the clip
+// does not move follow their parent.
+async function stageClip(clip, edit) {
+  const seq = ++stage.clipSeq, hero = stage.hero;
+  $("stageNote").hidden = true;
+  if (!clip) { stage.clip = null; stage.pose = stage.rest; stageBar(); return; }
+  const r = await api("clip", { hero, clip, over: "", mask: "", ik: true, inUse: true, edit: edit || null });
+  if (seq !== stage.clipSeq || stage.hero !== hero) return;
+  const m = decodeFloats(r.matrices), sk = stage.sk, n = sk.names.length, nb = r.bones.length;
+  const at = r.bones.map(b => stage.boneIndex[b] ?? -1), frames = [];
+  for (let f = 0; f < r.frames; f++) {
+    const skinM = new Array(n).fill(null);
+    for (let k = 0; k < nb; k++) {
+      const i = at[k];
+      if (i < 0 || r.parents[k] < 0) continue;
+      skinM[i] = mul(Array.from(m.subarray((f * nb + k) * 12, (f * nb + k + 1) * 12)), stage.invBind[i]);
+    }
+    const out = new Float32Array(n * 16);
+    for (let i = 0; i < n; i++) {
+      if (!skinM[i]) skinM[i] = sk.parents[i] >= 0 && skinM[sk.parents[i]] ? skinM[sk.parents[i]] : STAGE_ID;
+      const a = skinM[i], o = i * 16; // three.js keeps matrices column by column
+      out[o] = a[0]; out[o + 1] = a[4]; out[o + 2] = a[8]; out[o + 4] = a[1]; out[o + 5] = a[5]; out[o + 6] = a[9];
+      out[o + 8] = a[2]; out[o + 9] = a[6]; out[o + 10] = a[10]; out[o + 12] = a[3]; out[o + 13] = a[7]; out[o + 14] = a[11]; out[o + 15] = 1;
+    }
+    frames.push(out);
+  }
+  const old = stage.clip, duration = Math.max(r.duration, 1e-3);
+  // A changed copy of the same clip goes on from the same moment of it.
+  stage.t = old && old.name === clip ? stage.t / old.duration * duration : 0;
+  stage.clip = { name: clip, frames, count: r.frames, fps: r.frames > 1 ? (r.frames - 1) / duration : 30, duration };
+  stageBar();
+}
+function stageNote(text) { $("stageNote").textContent = text; $("stageNote").hidden = !text; }
+function stageBar() {
+  $("stagePlay").textContent = stage.playing ? "Pause" : "Play";
+  $("stagePlay").disabled = $("stageTime").disabled = !stage.clip;
+  if (!stage.clip) $("stageTimeOut").textContent = "";
+}
+function drawStage(now) {
+  if (!stageTab() || !stage.gl) { stage.last = 0; return; }
+  const dt = stage.last ? Math.min((now - stage.last) / 1000, 0.1) : 0;
+  stage.last = now;
+  const c = stage.clip;
+  if (c) {
+    if (stage.playing && !stage.scrubbing) stage.t = (stage.t + dt) % c.duration;
+    stage.pose = c.frames[Math.min(c.count - 1, Math.floor(stage.t * c.fps))];
+    if (!stage.scrubbing) $("stageTime").value = Math.round(stage.t / c.duration * 1000);
+    $("stageTimeOut").textContent = `${stage.t.toFixed(2)} / ${c.duration.toFixed(2)} s`;
+  } else stage.pose = stage.rest;
+  stage.gl.controls?.update();
+  stage.gl.renderer.render(stage.gl.scene, stage.gl.camera);
+}
+$("stagePlay").onclick = () => { stage.playing = !stage.playing; stageBar(); };
+$("stageTime").oninput = () => { if (!stage.clip) return; stage.scrubbing = true; stage.t = +$("stageTime").value / 1000 * stage.clip.duration * 0.9999; };
+$("stageTime").onchange = () => { stage.scrubbing = false; };
+$("stageFrame").onclick = frameStage;
+document.addEventListener("keydown", e => {
+  if (!stageTab() || e.key !== " " || /^(INPUT|TEXTAREA|SELECT|BUTTON)$/.test(e.target.tagName) && e.target.type !== "range") return;
+  e.preventDefault(); $("stagePlay").click();
+});
+// After another tab changed the hero's model or textures, the stage reads them again.
+function stageFresh(modelKey) {
+  if (modelKey && stage.key && modelKey !== stage.key) { stage.ready = null; return stageReady(); }
+  if (stage.texStamp !== skin.stamp && stage.hero) stageTextures(stage.hero);
+}
+
+// The clips, for both tabs: the Accessories tab plays one to show the accessories moving.
+const anim = { hero: null, clips: [], changes: {}, described: {}, bones: [], core: [], play: "", mod: "", clip: "", drafts: {}, timer: 0 };
+async function loadAnimations(hero) {
+  const r = await api("animations", { hero });
+  if (stage.hero !== hero) return;
+  anim.hero = hero; anim.clips = r.clips; anim.changes = r.changes || {}; anim.described = r.described || {};
+  anim.bones = r.bones; anim.core = r.core; anim.play = r.play; anim.mod = r.mod;
+  $("animMod").textContent = r.mod;
+  const sel = $("stageClip"), keep = sel.value;
+  sel.innerHTML = ""; sel.add(new Option("Standing still", ""));
+  for (const c of anim.clips) sel.add(new Option((anim.changes[c] ? "● " : "") + c, c));
+  sel.value = anim.clips.includes(keep) ? keep : "";
+  const bone = $("animBone"), main = document.createElement("optgroup"), rest = document.createElement("optgroup");
+  bone.innerHTML = ""; main.label = "Main bones"; rest.label = "Other bones";
+  anim.bones.forEach((b, i) => (anim.core[i] ? main : rest).append(new Option(b, b)));
+  bone.append(main, rest);
+  bone.value = anim.bones.includes("head") ? "head" : anim.bones[0] || "";
+}
+$("stageClip").onchange = () => { stage.playing = true; stageClip($("stageClip").value, savedEdit($("stageClip").value)).catch(e => stageNote(e.message)); };
+function savedEdit(clip) { return clip && anim.changes[clip] ? anim.changes[clip] : null; }
+
+// --- Accessories tab ---
+const acc = { list: [], edit: null, timer: 0, seq: 0, rows: {} };
+function accLog(text, kind) { const line = document.createElement("div"); if (kind) line.className = kind; line.textContent = text; $("accLog").append(line); $("accLog").scrollTop = 1e9; }
+async function openAccessories() {
+  $("stageClip").hidden = false;
+  if (!$("hero").value) { $("stageEmpty").textContent = "Pick a hero to put something on them."; $("stageEmpty").hidden = false; return; }
+  try { await stageReady(); } catch { return; }
+  const hero = stage.hero;
+  fillAccBones();
+  await loadWorn();
+  if (anim.hero !== hero) await loadAnimations(hero).catch(e => accLog(e.message, "bad"));
+  if (tab === "accessories" && stage.hero === hero && (!stage.clip || stage.clip.name !== $("stageClip").value))
+    stageClip($("stageClip").value, savedEdit($("stageClip").value)).catch(e => stageNote(e.message));
+}
+function fillAccBones() {
+  const sel = $("accBone"), sk = stage.sk;
+  if (!sk || sel.dataset.hero === stage.hero) return;
+  sel.dataset.hero = stage.hero; sel.innerHTML = "";
+  sel.add(new Option("The body: each point follows the bones nearest to it", ""));
+  const main = document.createElement("optgroup"), rest = document.createElement("optgroup");
+  main.label = "Main bones (rigid)"; rest.label = "Other bones (rigid)";
+  sk.names.forEach((b, i) => (sk.core[i] ? main : rest).append(new Option(b, b)));
+  sel.append(main, rest);
+}
+async function loadWorn() {
+  const hero = stage.hero;
+  try {
+    const r = await api("accessories", { hero });
+    if (stage.hero !== hero) return;
+    acc.list = r.list; $("accMod").textContent = r.mod;
+    await stageFresh(r.model);
+  } catch (e) { accLog(e.message, "bad"); acc.list = []; }
+  renderWorn(); drawWorn();
+}
+function renderWorn() {
+  const box = $("accList"); box.innerHTML = "";
+  if (!acc.list.length) { box.innerHTML = '<div class="info">Nothing worn yet.</div>'; return; }
+  acc.list.forEach((a, i) => {
+    const row = document.createElement("div"); row.className = "acc" + (acc.edit && acc.edit.index === i ? " on" : "");
+    const text = document.createElement("div"), name = document.createElement("b"), where = document.createElement("small");
+    name.textContent = a.name; where.textContent = a.error || a.where; if (a.error) where.className = "bad";
+    text.append(name, where);
+    const move = document.createElement("button"); move.textContent = "Move"; move.onclick = () => editWorn(i); move.disabled = !!a.error;
+    const off = document.createElement("button"); off.textContent = "Take off"; off.onclick = () => removeWorn(i);
+    row.append(text, move, off); box.append(row);
+  });
+}
+function wornMeshes(placed, looks, editing) {
+  const positions = decodeFloats(placed.positions), uvs = decodeFloats(placed.uvs), bones = decodeU16(placed.bones), weights = decodeFloats(placed.weights);
+  (placed.parts || []).forEach((indices, k) => {
+    const look = (looks || [])[k] || { color: [1, 1, 1, 1] };
+    const material = new THREE.MeshStandardMaterial({ roughness: 0.7, metalness: 0, side: THREE.DoubleSide });
+    material.color.setRGB(look.color[0], look.color[1], look.color[2]);
+    if (look.color[3] < 1) { material.transparent = true; material.opacity = look.color[3]; }
+    if (look.texture) {
+      if (!look.tex) { look.tex = new THREE.TextureLoader().load(look.texture); look.tex.flipY = false; look.tex.colorSpace = THREE.SRGBColorSpace; }
+      material.map = look.tex;
+    }
+    if (editing) material.emissive.setHex(0x2a1f08);
+    stage.gl.wornGroup.add(skinnedMesh(positions, decodeIndices(indices), uvs, bones, weights, material));
+  });
+}
+function drawWorn() {
+  if (!stage.gl || !stage.sk) return;
+  clearGroup(stage.gl.wornGroup);
+  const e = tab === "accessories" ? acc.edit : null;
+  acc.list.forEach((a, i) => { if (a.placed && !(e && e.index === i && e.placed)) wornMeshes(a.placed, a.looks, e && e.index === i); });
+  if (e && e.placed) wornMeshes(e.placed, e.looks, true);
+}
+function accRow(key, label, opts) {
+  acc.rows[key] = sliderRow($("accRows"), label, opts, v => {
+    const e = acc.edit; if (!e) return;
+    if (key === "scale") e.scale = v > 0 ? v : 1; else if (key === "yaw") e.yaw = v; else e.offset["xyz".indexOf(key)] = v;
+    accPlace();
+  });
+}
+// A slider and a number box that move together; a typed value can go past the slider's ends.
+function sliderRow(parent, label, { min, max, step, value, title }, onchange) {
+  const row = document.createElement("div"); row.className = "row";
+  const l = document.createElement("label"); l.textContent = label;
+  const range = Object.assign(document.createElement("input"), { type: "range", min, max, step, value });
+  const num = Object.assign(document.createElement("input"), { type: "number", className: "num", step, value, title: title || "" });
+  const widen = v => { if (v < +range.min) range.min = v; if (v > +range.max) range.max = v; };
+  range.oninput = () => { num.value = range.value; onchange(+range.value); };
+  num.onchange = num.oninput = () => { const v = parseFloat(num.value); if (!isFinite(v)) return; widen(v); range.value = v; onchange(v); };
+  row.append(l, range, num); parent.append(row);
+  return { set(v) { widen(v); range.value = v; num.value = v; } };
+}
+accRow("x", "Forward", { min: -40, max: 40, step: 0.5, value: 0, title: "Game units, about 39 to a metre: type any value" });
+accRow("y", "Left", { min: -40, max: 40, step: 0.5, value: 0, title: "Game units, about 39 to a metre: type any value" });
+accRow("z", "Up", { min: -40, max: 40, step: 0.5, value: 0, title: "Game units, about 39 to a metre: type any value" });
+accRow("scale", "Size ×", { min: 0.05, max: 4, step: 0.05, value: 1, title: "Times the file's size, which is in metres: type any value" });
+accRow("yaw", "Turn °", { min: -180, max: 180, step: 1, value: 0, title: "Degrees about the up axis" });
+function showAccEdit() {
+  const e = acc.edit;
+  $("accEdit").hidden = !e;
+  renderWorn(); drawWorn();
+  if (!e) return;
+  $("accTitle").textContent = (e.index < 0 ? "Put on: " : "Move: ") + e.title;
+  $("accSave").textContent = e.index < 0 ? "Put it on" : "Save";
+  $("accBone").value = e.bone;
+  if ($("accBone").value !== e.bone) $("accBone").value = "";
+  accBoneNote();
+  acc.rows.x.set(e.offset[0]); acc.rows.y.set(e.offset[1]); acc.rows.z.set(e.offset[2]); acc.rows.scale.set(e.scale); acc.rows.yaw.set(e.yaw);
+  $("accZup").textContent = "Z is up: " + (e.zup ? "on" : "off");
+}
+function accBoneNote() {
+  $("accBoneNote").textContent = $("accBone").value
+    ? "The model's origin goes on the bone, and the model follows it without bending: right for hats, masks and things held in a hand. A head bone sits inside the head, so a hat needs Up."
+    : "The model stays where it is in its file, which should be in the hero's space: feet on the floor at the origin, facing forward. Each point bends with the body nearest to it, for a cape or a belt.";
+}
+function accRequest(e) { return { hero: stage.hero, index: e.index, bone: e.bone, offset: e.offset, scale: e.scale, yaw: e.yaw, zup: e.zup }; }
+function accPlace() {
+  clearTimeout(acc.timer);
+  acc.timer = setTimeout(async () => {
+    const e = acc.edit; if (!e) return;
+    const seq = ++acc.seq;
+    try { const placed = await api("accessories/place", accRequest(e)); if (seq === acc.seq && acc.edit === e) { e.placed = placed; drawWorn(); } }
+    catch (err) { if (seq === acc.seq) accLog(err.message, "bad"); }
+  }, 120);
+}
+function editWorn(i) {
+  const a = acc.list[i];
+  acc.edit = { index: i, title: a.name, bone: a.bone || "", offset: [...(a.offset || [0, 0, 0])], scale: a.scale || 1, yaw: a.yaw || 0, zup: !!a.zup, placed: null, looks: a.looks };
+  showAccEdit();
+}
+async function removeWorn(i) {
+  const a = acc.list[i];
+  if (!confirm(`Take ${a.name} off ${heroLabel()}? dlmod's copy of its file goes too.`)) return;
+  busy("Building the " + $("accMod").textContent + " mod…");
+  try {
+    const r = await api("accessories/remove", { hero: stage.hero, index: i });
+    for (const m of r.messages || []) accLog(m);
+    accLog(`Took ${a.name} off.`, "ok");
+    if (acc.edit && acc.edit.index >= 0) { acc.edit = null; showAccEdit(); }
+  } catch (e) { accLog(e.message, "bad"); }
+  busy();
+  await loadWorn();
+}
+async function accUpload(files) {
+  if (!files.length) return;
+  try { await stageReady(); } catch { return; }
+  const form = new FormData();
+  for (const f of files) form.append("file", f, f.name);
+  busy("Reading " + files[0].name + "…");
+  try {
+    const r = await api("accessories/upload", form, true);
+    acc.edit = { index: -1, title: r.name, bone: "", offset: [0, 0, 0], scale: 1, yaw: 0, zup: false, placed: null, looks: r.looks };
+    accLog(`${r.name}: ${r.triangles.toLocaleString()} triangles.`);
+    showAccEdit(); accPlace();
+  } catch (e) { accLog(e.message, "bad"); }
+  busy();
+}
+$("accBone").onchange = () => { if (!acc.edit) return; acc.edit.bone = $("accBone").value; accBoneNote(); accPlace(); };
+$("accZup").onclick = () => { if (!acc.edit) return; acc.edit.zup = !acc.edit.zup; $("accZup").textContent = "Z is up: " + (acc.edit.zup ? "on" : "off"); accPlace(); };
+document.querySelectorAll("[data-acc-turn]").forEach(b => b.onclick = () => {
+  const e = acc.edit; if (!e) return;
+  e.yaw = ((e.yaw + +b.dataset.accTurn + 180) % 360 + 360) % 360 - 180; acc.rows.yaw.set(e.yaw); accPlace();
+});
+$("accCancel").onclick = () => { acc.edit = null; showAccEdit(); };
+$("accSave").onclick = async () => {
+  const e = acc.edit; if (!e) return;
+  clearTimeout(acc.timer);
+  busy("Building the " + $("accMod").textContent + " mod…");
+  try {
+    const r = await api("accessories/save", accRequest(e));
+    for (const m of r.messages || []) accLog(m);
+    accLog(`${e.title}: ${e.index < 0 ? "put on" : "moved"}. Installed as ${$("accMod").textContent}.`, "ok");
+    acc.edit = null; $("accEdit").hidden = true;
+  } catch (err) { accLog(err.message, "bad"); }
+  busy();
+  await loadWorn();
+};
+$("accDrop").onclick = () => $("accPicker").click();
+$("accPicker").onchange = e => { accUpload([...e.target.files]); e.target.value = ""; };
+for (const target of [$("accDrop"), $("stageView")]) {
+  target.addEventListener("dragover", e => { if (tab !== "accessories") return; e.preventDefault(); $("accDrop").classList.add("over"); });
+  target.addEventListener("dragleave", () => $("accDrop").classList.remove("over"));
+  target.addEventListener("drop", e => { if (tab !== "accessories") return; e.preventDefault(); e.stopPropagation(); $("accDrop").classList.remove("over"); accUpload([...e.dataTransfer.files]); });
+}
+
+// --- Animation tab: the clip being changed plays as it will be saved ---
+function animLog(text, kind) { const line = document.createElement("div"); if (kind) line.className = kind; line.textContent = text; $("animLog").append(line); $("animLog").scrollTop = 1e9; }
+function cleanChange(c) {
+  const speed = c && c.speed && Math.abs(c.speed - 1) > 1e-9 ? c.speed : 0;
+  const turns = (c && c.turns || []).filter(t => t.degrees.some(d => d)).map(t => ({ bone: t.bone, degrees: t.degrees.map(Number) }));
+  const out = {};
+  if (speed) out.speed = speed;
+  if (turns.length) out.turns = turns;
+  return out;
+}
+function draftOf(clip) {
+  if (!anim.drafts[clip]) { const c = cleanChange(anim.changes[clip]); anim.drafts[clip] = { speed: c.speed || 1, turns: (c.turns || []).map(t => ({ bone: t.bone, degrees: [...t.degrees] })) }; }
+  return anim.drafts[clip];
+}
+function unsaved(clip) { return !!anim.drafts[clip] && JSON.stringify(cleanChange(anim.drafts[clip])) !== JSON.stringify(cleanChange(anim.changes[clip])); }
+async function openAnimation() {
+  $("stageClip").hidden = true;
+  if (!$("hero").value) { $("stageEmpty").textContent = "Pick a hero to change their animations."; $("stageEmpty").hidden = false; return; }
+  try { await stageReady(); } catch { return; }
+  const hero = stage.hero;
+  loadWorn();
+  if (anim.hero !== hero) {
+    try { await loadAnimations(hero); } catch (e) { animLog(e.message, "bad"); return; }
+    if (stage.hero !== hero) return;
+  }
+  renderClipList();
+  if (!anim.clip || !anim.clips.includes(anim.clip)) anim.clip = Object.keys(anim.changes)[0] || anim.play || anim.clips[0] || "";
+  selectClip(anim.clip);
+}
+function renderClipList() {
+  const words = $("animFind").value.toLowerCase().split(/\s+/).filter(Boolean), sel = $("animClips");
+  const shown = anim.clips.filter(c => words.every(w => c.toLowerCase().includes(w)));
+  const changed = c => anim.changes[c] || unsaved(c) ? 1 : 0;
+  shown.sort((a, b) => changed(b) - changed(a)); // changed clips first; the rest keep their order
+  sel.innerHTML = "";
+  for (const c of shown) {
+    const o = new Option((anim.changes[c] ? "● " : "") + c + (unsaved(c) ? "  (unsaved)" : ""), c);
+    if (anim.described[c]) o.title = anim.described[c];
+    sel.add(o);
+  }
+  sel.value = anim.clip;
+  const n = Object.keys(anim.changes).length;
+  $("animCount").textContent = `${shown.length} of ${anim.clips.length} clips · ${n} changed`;
+}
+function selectClip(clip) {
+  anim.clip = clip;
+  $("animEdit").hidden = !clip;
+  $("animClips").value = clip;
+  if (!clip) return;
+  renderAnimEdit(); playAnim(0);
+}
+const animSpeed = sliderRow($("animSpeedRow"), "Speed ×", { min: 0.1, max: 3, step: 0.05, value: 1, title: "From 0.1 to 10: type any value" }, v => {
+  if (!anim.clip) return; draftOf(anim.clip).speed = v; animChanged();
+});
+function renderAnimEdit() {
+  const d = draftOf(anim.clip);
+  $("animTitle").textContent = anim.clip;
+  animSpeed.set(d.speed);
+  const box = $("animTurns"); box.innerHTML = "";
+  if (!d.turns.length) box.innerHTML = '<div class="info">No bone is turned.</div>';
+  for (const t of d.turns) {
+    const div = document.createElement("div"); div.className = "turn";
+    const head = document.createElement("div"); head.className = "turn-head";
+    const name = document.createElement("span"); name.textContent = t.bone;
+    const x = document.createElement("button"); x.textContent = "×"; x.title = "Take this turn off";
+    x.onclick = () => { d.turns.splice(d.turns.indexOf(t), 1); renderAnimEdit(); animChanged(); };
+    head.append(name, x); div.append(head);
+    ["X (tilt)", "Y (nod)", "Z (turn)"].forEach((label, k) => sliderRow(div, label, { min: -90, max: 90, step: 1, value: t.degrees[k],
+      title: `Degrees about the model's ${"XYZ"[k]} axis: type any value` }, v => { t.degrees[k] = v; animChanged(); }));
+    box.append(div);
+  }
+  animButtons();
+}
+function animButtons() {
+  const dirty = unsaved(anim.clip);
+  $("animSave").disabled = !dirty;
+  $("animUndo").disabled = !dirty;
+  $("animGame").disabled = !Object.keys(cleanChange(draftOf(anim.clip))).length;
+  $("animResetAll").disabled = !Object.keys(anim.changes).length;
+}
+function animChanged() {
+  animButtons();
+  const o = [...$("animClips").options].find(o => o.value === anim.clip);
+  if (o) o.text = (anim.changes[anim.clip] ? "● " : "") + anim.clip + (unsaved(anim.clip) ? "  (unsaved)" : "");
+  playAnim(250);
+}
+function playAnim(wait) {
+  clearTimeout(anim.timer);
+  anim.timer = setTimeout(() => {
+    if (tab !== "animation" || !anim.clip) return;
+    stageClip(anim.clip, cleanChange(draftOf(anim.clip))).catch(e => { stageNote(e.message); });
+  }, wait);
+}
+$("animFind").oninput = renderClipList;
+$("animClips").onchange = () => selectClip($("animClips").value);
+$("animAddTurn").onclick = () => {
+  const bone = $("animBone").value, d = draftOf(anim.clip);
+  if (!bone || !anim.clip) return;
+  if (!d.turns.some(t => t.bone === bone)) d.turns.push({ bone, degrees: [0, 0, 0] });
+  renderAnimEdit(); animChanged();
+};
+$("animUndo").onclick = () => { delete anim.drafts[anim.clip]; renderAnimEdit(); animChanged(); };
+$("animGame").onclick = () => { anim.drafts[anim.clip] = { speed: 1, turns: [] }; renderAnimEdit(); animChanged(); };
+async function saveAnimations(body, done) {
+  busy("Building the " + anim.mod + " mod…");
+  try {
+    const r = await api("animations/save", body);
+    for (const m of r.messages || []) animLog(m);
+    animLog(done, "ok");
+    if (body.clip) delete anim.drafts[body.clip]; else anim.drafts = {};
+    await loadAnimations(stage.hero);
+    renderClipList(); renderAnimEdit(); playAnim(0);
+  } catch (e) { animLog(e.message, "bad"); }
+  busy();
+}
+$("animSave").onclick = () => {
+  const clip = anim.clip, change = cleanChange(draftOf(clip));
+  const what = Object.keys(change).length ? "saved" : "back to the game's";
+  saveAnimations({ hero: stage.hero, clip, change }, `${clip}: ${what}. Installed as ${anim.mod}.`);
+};
+$("animResetAll").onclick = () => {
+  if (!confirm(`Put back every clip of ${heroLabel()} as the game has it? The ${anim.mod} mod goes.`)) return;
+  saveAnimations({ hero: stage.hero, clip: "" }, `Every clip of ${heroLabel()} is the game's again.`);
+};
+window.addEventListener("beforeunload", e => { if (Object.keys(anim.drafts).some(unsaved)) e.preventDefault(); });
+
+tabHooks.accessories = [() => { drawWorn(); openAccessories(); }];
+tabHooks.animation = [() => { drawWorn(); openAnimation(); }];
+heroHooks.push(() => {
+  if (Object.keys(anim.drafts).some(unsaved)) animLog(`Your unsaved clip changes for ${anim.hero} were dropped when the hero changed.`, "bad");
+  acc.edit = null; acc.list = []; $("accEdit").hidden = true; renderWorn();
+  anim.hero = null; anim.clip = ""; anim.drafts = {}; $("animEdit").hidden = true; $("animClips").innerHTML = "";
+  stage.clip = null; stage.ready = null; stage.hero = null;
+  if (tab === "accessories") openAccessories(); else if (tab === "animation") openAnimation();
 });
 </script>
 </body>
