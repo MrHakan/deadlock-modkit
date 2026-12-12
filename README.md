@@ -143,10 +143,10 @@ go test ./...
 go build
 ```
 
-The HUD's bundled catalog targets Deadlock client build **6905** and contains 173 shop items, with price and shop category, and 44 hero records. To refresh the data and run its tests:
+The HUD's bundled catalog targets Deadlock client build **6913** and contains 173 shop items, with price and shop category, and 44 hero records. To refresh the data and run its tests:
 
 ```sh
-python tools/update_catalog.py 6905
+python tools/update_catalog.py 6913
 python tools/update_counter_stats.py
 python tools/patch_notes.py
 node --test test/intelligence.test.js test/olde.test.js
