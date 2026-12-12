@@ -56,6 +56,7 @@ type modHealth struct {
 	unknown  bool     // installed on an earlier build without a baseline: changes cannot be told
 	missing  []string // files the mod's models and materials load that nothing provides
 	bones    []string // "model: bone, bone" for models that lack bones of the game's model
+	models   []string // "model (what it lacks)" for hero models older than the game's: dlmod upgrade
 }
 
 func (h *modHealth) worse(verdict int) {
@@ -87,6 +88,9 @@ func (h *modHealth) reasons() []string {
 	}
 	if len(h.missing) > 0 {
 		out = append(out, "loads files that neither the game nor your mods have: "+describePaths(h.missing))
+	}
+	for _, line := range h.models {
+		out = append(out, "an older hero model that lacks what game updates added since: "+line+"; dlmod upgrade adds it")
 	}
 	return out
 }
@@ -310,6 +314,9 @@ func (s *Store) checkContents(health *modHealth, files *gameFiles, provided map[
 			}
 		}
 		if strings.HasSuffix(strings.ToLower(file), ".vmdl_c") {
+			if gaps, ok := heroModelGaps(data, files, strings.ToLower(file)); ok {
+				health.models = append(health.models, fmt.Sprintf("%s (%s)", path.Base(file), describeGaps(gaps)))
+			}
 			if lacking := missingBones(resource, files, strings.ToLower(file)); len(lacking) > 0 {
 				shown := lacking
 				if len(shown) > 4 {
@@ -411,14 +418,21 @@ func reportHealth(p prompter, results []*modHealth, build int) {
 		if len(health.drop) > 0 {
 			repairable++
 		}
-		if health.verdict == healthWorks {
+		if health.verdict == healthWorks && len(health.models) == 0 {
 			continue
 		}
 		label := "Warning"
 		if health.verdict == healthLook {
 			label = "Look"
 		}
-		p.say("%s: pak%02d '%s' %s:", label, health.entry.Slot, health.entry.Name(), healthNames[health.verdict])
+		if health.verdict == healthWorks {
+			label = "Update"
+		}
+		verdict := healthNames[health.verdict]
+		if health.verdict == healthWorks {
+			verdict = "works and can be updated"
+		}
+		p.say("%s: pak%02d '%s' %s:", label, health.entry.Slot, health.entry.Name(), verdict)
 		for _, reason := range health.reasons() {
 			p.say("  - %s", reason)
 		}
@@ -433,6 +447,16 @@ func reportHealth(p prompter, results []*modHealth, build int) {
 	if repairable > 0 {
 		p.say("%s can be repaired: dlmod fix <mod>, or dlmod fix all. The original stays as a switched-off version.",
 			plural(repairable, "%d mod", "%d mods"))
+	}
+	updatable := 0
+	for _, health := range results {
+		if len(health.models) > 0 {
+			updatable++
+		}
+	}
+	if updatable > 0 {
+		p.say("%s older hero models: dlmod upgrade <mod>, or dlmod upgrade all, adds what the game's models gained "+
+			"(cameras, health bar position, sounds, hero select scene, attachment points).", plural(updatable, "%d mod has", "%d mods have"))
 	}
 	if counts[healthAuthor] > 0 {
 		p.say("Mods that need their author still load; look for a newer version (dlmod updates) or switch them off if something is wrong.")
@@ -487,29 +511,59 @@ func fixCommand(p prompter, store *Store, args []string) error {
 // repair installs a copy of the mod without its stale interface, data and sound event files, in
 // the mod's slot; the original is kept as a switched-off version.
 func (s *Store) repair(p prompter, health *modHealth) error {
-	entry := health.entry
 	drop := map[string]bool{}
 	for _, file := range health.drop {
 		drop[file] = true
 	}
-	index, err := source2.OpenVPK(entry.Files[0])
+	files, err := readModFiles(health.entry, func(name string) bool { return !drop[strings.ToLower(name)] })
 	if err != nil {
 		return err
-	}
-	files := map[string][]byte{}
-	for name := range index.Files {
-		if drop[strings.ToLower(name)] {
-			continue
-		}
-		data, err := index.Read(name)
-		if err != nil {
-			return err
-		}
-		files[name] = data
 	}
 	if len(files) == 0 {
 		return errors.New("every file it has is out of date; switch it off and look for a newer version")
 	}
+	name := health.entry.Name()
+	old, err := s.installDerived(p, health.entry, files, "repaired", "before repair")
+	if err != nil {
+		return err
+	}
+	p.say("Repaired '%s': left out %s. The original is kept, switched off, as '%s'.", name, describePaths(health.drop), old)
+	return nil
+}
+
+// readModFiles reads the files of a mod that keep accepts (all of them when keep is nil).
+func readModFiles(entry *Entry, keep func(name string) bool) (map[string][]byte, error) {
+	index, err := source2.OpenVPK(entry.Files[0])
+	if err != nil {
+		return nil, err
+	}
+	files := map[string][]byte{}
+	for name := range index.Files {
+		if keep != nil && !keep(name) {
+			continue
+		}
+		data, err := index.Read(name)
+		if err != nil {
+			return nil, err
+		}
+		files[name] = data
+	}
+	return files, nil
+}
+
+// suffixed names a version of a mod: its name without an earlier version's note, then this one's.
+func suffixed(name, note string) string {
+	for _, earlier := range []string{"repaired", "before repair", "updated model", "before model update"} {
+		name = strings.TrimSuffix(name, " ("+earlier+")")
+	}
+	return name + " (" + note + ")"
+}
+
+// installDerived installs files made from a switched-on mod as its new version in its slot and
+// keeps the mod, switched off, as the old version. The new version carries the mod's GameBanana
+// page, build and baseline on (its files are as old as the mod's). It returns the old version's
+// new name.
+func (s *Store) installDerived(p prompter, entry *Entry, files map[string][]byte, newNote, oldNote string) (string, error) {
 	if entry.Mod == nil { // added by hand: give it a record, so the original can be kept
 		entry.Mod = &Mod{ID: s.manifest.NextID, Name: entry.Name(), Slot: entry.Slot, Enabled: true}
 		s.manifest.NextID++
@@ -517,24 +571,29 @@ func (s *Store) repair(p prompter, health *modHealth) error {
 	}
 	old := entry.Mod
 	oldBaseline, hadBaseline := s.loadBaseline(old)
-	staging, err := os.MkdirTemp(s.game.StateDir(), "repair-")
+	if err := os.MkdirAll(s.game.StateDir(), 0o755); err != nil {
+		return "", err
+	}
+	staging, err := os.MkdirTemp(s.game.StateDir(), "derived-")
 	if err != nil {
-		return err
+		return "", err
 	}
 	defer os.RemoveAll(staging)
-	file := filepath.Join(staging, "repaired.vpk")
+	file := filepath.Join(staging, "derived.vpk")
 	if err := os.WriteFile(file, source2.WriteVPK(files), 0o644); err != nil {
-		return err
+		return "", err
 	}
-	name, slot := old.Name, entry.Slot
-	if err := s.disable(entry); err != nil {
-		return err
+	name, slot, wasOn := old.Name, entry.Slot, entry.Enabled()
+	if wasOn {
+		if err := s.disable(entry); err != nil {
+			return "", err
+		}
 	}
-	old.Name = strings.TrimSuffix(name, " (repaired)") + " (before repair)"
+	old.Name = suffixed(name, oldNote)
 	origin := &remoteOrigin{old.RemoteID, old.RemoteFile, old.RemoteDate}
 	old.RemoteID, old.NewFile = "", ""
 	if err := s.save(); err != nil {
-		return err
+		return "", err
 	}
 	before := map[int]bool{}
 	for _, mod := range s.manifest.Mods {
@@ -543,42 +602,42 @@ func (s *Store) repair(p prompter, health *modHealth) error {
 	if origin.id != "" {
 		s.origin = origin
 	}
-	err = s.install(p, file, strings.TrimSuffix(name, " (repaired)")+" (repaired)")
+	err = s.install(p, file, suffixed(name, newNote))
 	s.origin = nil
 	if err != nil {
-		return err
+		return "", err
 	}
 	entries, err := s.entries()
 	if err != nil {
-		return err
+		return "", err
 	}
-	for _, repaired := range entries {
-		if repaired.Mod == nil || before[repaired.Mod.ID] {
+	for _, derived := range entries {
+		if derived.Mod == nil || before[derived.Mod.ID] {
 			continue
 		}
-		// The files kept are as old as before: keep their baseline, so the next check still
-		// tells which of them the game changed.
 		if hadBaseline {
 			kept := &baseline{Build: oldBaseline.Build, CRC: map[string]uint32{}}
-			for _, path := range repaired.Paths {
+			for _, path := range derived.Paths {
 				if crc, ok := oldBaseline.CRC[strings.ToLower(path)]; ok {
 					kept.CRC[strings.ToLower(path)] = crc
 				}
 			}
-			s.saveBaseline(repaired.Mod, kept)
+			s.saveBaseline(derived.Mod, kept)
+		} else {
+			os.Remove(s.baselineFile(derived.Mod)) // as unknown as the original's
 		}
-		repaired.Mod.GameVersion = old.GameVersion
-		s.save()
-		if repaired.Enabled() && repaired.Slot != slot {
-			if _, err := s.moveMod(repaired, slot); err != nil {
-				return err
+		derived.Mod.GameVersion = old.GameVersion
+		if err := s.save(); err != nil {
+			return "", err
+		}
+		if wasOn && derived.Enabled() && derived.Slot != slot {
+			if _, err := s.moveMod(derived, slot); err != nil {
+				return "", err
 			}
 		}
-		p.say("Repaired '%s': left out %s. The original is kept, switched off, as '%s'.", name,
-			describePaths(health.drop), old.Name)
-		return nil
+		return old.Name, nil
 	}
-	return errors.New("the repaired copy was not installed")
+	return "", errors.New("the new version was not installed")
 }
 
 // gameUpdated reports whether the game's build differs from the one the last check saw, and

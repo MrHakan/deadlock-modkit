@@ -39,6 +39,8 @@ Usage:
   dlmod patch                  make the game load mods again after a game update
   dlmod check                  after a game update: which mods work, are worth a look, can be repaired
                                or need their author (old interface files, missing bones or files)
+  dlmod upgrade <mod|all>      give older hero models what game updates added to the game's (cameras,
+                               health bar position, sounds, hero select scene, attachment points)
   dlmod fix <mod|all>          repair: a copy without the old interface, data and sound event files;
                                the original stays as a switched-off version
   dlmod unpatch                undo dlmod's gameinfo.gi change
@@ -211,7 +213,7 @@ func parseArgs(argv []string) ([]string, options, error) {
 
 var commands = map[string]bool{
 	"install": true, "list": true, "status": true, "on": true, "enable": true, "off": true,
-	"disable": true, "remove": true, "move": true, "updates": true, "merge": true, "split": true, "check": true, "fix": true, "uninstall": true, "patch": true, "repair": true,
+	"disable": true, "remove": true, "move": true, "updates": true, "merge": true, "split": true, "check": true, "fix": true, "upgrade": true, "uninstall": true, "patch": true, "repair": true,
 	"unpatch": true, "play": true, "help": true, "update": true, "profile": true, "profiles": true,
 	"search": true, "get": true, "extract": true, "model": true, "image": true, "prop": true, "effects": true, "paint": true, "text": true, "select": true, "icons": true, "meshy": true, "apply": true, "studio": true, "pack": true, "unpack": true, "deps": true,
 }
@@ -450,6 +452,8 @@ func execute(ui *UI, game Game, command string, args []string, opts options) err
 		return checkCommand(ui, store)
 	case "fix":
 		return fixCommand(ui, store, args)
+	case "upgrade":
+		return upgradeCommand(ui, store, args)
 	case "merge":
 		return mergeCommand(ui, store, args, opts.name)
 	case "split":

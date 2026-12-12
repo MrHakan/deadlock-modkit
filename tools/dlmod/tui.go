@@ -674,25 +674,55 @@ func (t *tui) checkMods() {
 		return
 	}
 	reportHealth(t, results, t.build)
-	var repairable []*modHealth
+	var repairable, updatable []*modHealth
 	for _, health := range results {
 		if len(health.drop) > 0 {
 			repairable = append(repairable, health)
 		}
-	}
-	if len(repairable) == 0 {
-		return
+		if len(health.models) > 0 {
+			updatable = append(updatable, health)
+		}
 	}
 	notes := t.notes
-	if !t.confirm(fmt.Sprintf("Repair %s now? Each keeps its original as a switched-off version.",
-		plural(len(repairable), "%d mod", "%d mods")), true) {
-		t.notes = notes
+	repair := len(repairable) > 0 && t.confirm(fmt.Sprintf("Repair %s now? Each keeps its original as a switched-off version.",
+		plural(len(repairable), "%d mod", "%d mods")), true)
+	upgrade := len(updatable) > 0 && t.confirm(fmt.Sprintf("Bring the hero models of %s up to date? Each keeps its original "+
+		"as a switched-off version.", plural(len(updatable), "%d mod", "%d mods")), true)
+	t.notes = notes
+	if !repair && !upgrade {
 		return
 	}
 	t.act(func() error {
+		done := map[*Entry]bool{}
 		for _, health := range repairable {
+			if !repair {
+				break
+			}
 			if err := t.store.repair(t, health); err != nil {
 				return fmt.Errorf("'%s': %v", health.entry.Name(), err)
+			}
+			done[health.entry] = true
+		}
+		if upgrade {
+			// A repair installed new versions; bring those up to date.
+			entries, err := t.store.entries()
+			if err != nil {
+				return err
+			}
+			names := map[string]bool{}
+			for _, health := range updatable {
+				name := health.entry.Name()
+				if done[health.entry] {
+					name = suffixed(name, "repaired")
+				}
+				names[name] = true
+			}
+			for _, entry := range entries {
+				if entry.Enabled() && names[entry.Name()] {
+					if _, err := t.store.upgradeModels(t, entry); err != nil {
+						return fmt.Errorf("'%s': %v", entry.Name(), err)
+					}
+				}
 			}
 		}
 		return nil
@@ -900,7 +930,7 @@ func (t *tui) say(format string, args ...any) {
 	if strings.HasPrefix(text, "Conflict") || strings.HasPrefix(text, "Skipped") || strings.HasPrefix(text, "Warning") ||
 		strings.HasPrefix(text, "  - ") {
 		tone = toneWarn
-	} else if strings.HasPrefix(text, "Look") || strings.HasPrefix(text, "Checked") {
+	} else if strings.HasPrefix(text, "Look") || strings.HasPrefix(text, "Checked") || strings.HasPrefix(text, "Update") {
 		tone = toneInfo
 	} else if strings.HasPrefix(text, "Removed") || strings.Contains(text, "already") {
 		tone = toneInfo
@@ -1470,7 +1500,7 @@ func (t *tui) drawHelp(c *canvas) {
 		{"g  G", "ask GameBanana for new files of your downloaded mods (↑ marks them); G installs the selected mod's"},
 		{"u", "download the Counter Intelligence HUD for your game build"},
 		{"r", "repair gameinfo.gi after a game update"},
-		{"c", "check your mods against the game after an update, and repair those that can be"},
+		{"c", "check your mods against the game after an update; repair them and bring older hero models up to date"},
 		{"x", "undo dlmod's gameinfo.gi change; mods stay installed but stop loading"},
 		{"p", "start Deadlock through Steam"},
 		{"Tab", "hide or show the keys at the bottom (remembered)"},
