@@ -18,9 +18,10 @@ import (
 // a hero's bone all the time, as the game's own always-on effects do (Celeste's horn, Doorman's
 // keys): the hero's model gets an attachment point on the bone and lists a small wrapper effect
 // that follows it and plays the chosen effect. dlmod keeps each hero's list and rebuilds one mod
-// per hero from it, "Attached effects: <hero>", made from the model the game uses: a skin mod's,
-// when one replaces the hero's model, else the game's. That mod has to load before the skin, so
-// dlmod puts it in a lower slot.
+// per hero from it, "Attached: <hero>", made from the model the game uses: a skin mod's, when one
+// replaces the hero's model, else the game's. The hero's accessories (accessory.go) go in the same
+// mod, as both change the hero's model. That mod has to load before the skin, so dlmod puts it in
+// a lower slot.
 
 // attachedEffect is one effect on a hero: the game's .vpcf, the bone ("" plays it at the hero's
 // feet) and an offset in the bone's space.
@@ -41,7 +42,13 @@ func (e attachedEffect) where() string {
 	return at
 }
 
-func attachedModName(id string) string { return "Attached effects: " + heroDisplayName(id) }
+func attachedModName(id string) string { return "Attached: " + heroDisplayName(id) }
+
+// isAttachedMod is true for the hero's attached mod, under its name now or its name before
+// accessories went in it too.
+func isAttachedMod(name, id string) bool {
+	return name == attachedModName(id) || name == "Attached effects: "+heroDisplayName(id)
+}
 
 func (s *Store) attachedFile() string {
 	return filepath.Join(s.game.StateDir(), "attached-effects.json")
@@ -121,8 +128,10 @@ func attachCommand(p prompter, store *Store, args []string) error {
 			list = append(list[:n-1:n-1], list[n:]...)
 		}
 	case "refresh":
-		if len(list) == 0 {
-			return fmt.Errorf("%s has no attached effects", heroDisplayName(id))
+		if worn, err := store.loadAccessories(); err != nil {
+			return err
+		} else if len(list) == 0 && len(worn[id]) == 0 {
+			return fmt.Errorf("%s has no attached effects or accessories", heroDisplayName(id))
 		}
 	default:
 		effect, err := findEffect(files, store, args[1])
@@ -191,7 +200,7 @@ func (s *Store) heroModelInUse(files *gameFiles, id string) ([]byte, *Entry, str
 	}
 	sort.SliceStable(entries, func(a, b int) bool { return entries[a].Slot < entries[b].Slot })
 	for _, entry := range entries {
-		if !entry.Enabled() || entry.Err != nil || entry.Name() == attachedModName(id) || len(entry.Files) == 0 {
+		if !entry.Enabled() || entry.Err != nil || isAttachedMod(entry.Name(), id) || len(entry.Files) == 0 {
 			continue
 		}
 		for _, file := range entry.Paths {
@@ -216,8 +225,8 @@ func (s *Store) heroModelInUse(files *gameFiles, id string) ([]byte, *Entry, str
 	return data, nil, "the game's", nil
 }
 
-// buildAttached installs the hero's attached effects as one mod, in place of the last version,
-// or removes that mod when the list is empty.
+// buildAttached installs the hero's accessories and attached effects as one mod, in place of the
+// last version, or removes that mod when the hero has neither.
 func (s *Store) buildAttached(p prompter, files *gameFiles, id string, list []attachedEffect) error {
 	model, source, from, err := s.heroModelInUse(files, id)
 	if err != nil {
@@ -225,6 +234,27 @@ func (s *Store) buildAttached(p prompter, files *gameFiles, id string, list []at
 	}
 	modelPath, _ := heroModelPath(files.citadel, id)
 	out := map[string][]byte{}
+	worn, err := s.loadAccessories()
+	if err != nil {
+		return err
+	}
+	if len(worn[id]) > 0 {
+		items, err := s.accessoryItems(id, worn[id])
+		if err != nil {
+			return err
+		}
+		result, err := source2.AddAccessories(model, modelPath, items)
+		if err != nil {
+			return fmt.Errorf("%s's model (%s): %v", heroDisplayName(id), from, err)
+		}
+		for name, data := range result.Files {
+			out[name] = data
+		}
+		for _, note := range result.Notes {
+			p.say("  %s", note)
+		}
+		model = out[modelPath+"_c"]
+	}
 	if len(list) > 0 {
 		template, err := files.read(source2.EffectTemplate + "_c")
 		if err != nil {
@@ -256,15 +286,19 @@ func (s *Store) buildAttached(p prompter, files *gameFiles, id string, list []at
 	if err != nil {
 		return err
 	}
+	removed := ""
 	for _, entry := range entries {
-		if entry.Mod != nil && entry.Mod.Name == attachedModName(id) {
+		if entry.Mod != nil && isAttachedMod(entry.Mod.Name, id) {
 			if err := s.remove(entry); err != nil {
 				return err
 			}
+			removed = entry.Mod.Name
 		}
 	}
 	if len(out) == 0 {
-		p.say("%s has no attached effects any more; '%s' is removed.", heroDisplayName(id), attachedModName(id))
+		if removed != "" {
+			p.say("%s has nothing attached any more; '%s' is removed.", heroDisplayName(id), removed)
+		}
 		return nil
 	}
 	folder := filepath.Join(s.game.StateDir(), "attached")
@@ -278,6 +312,9 @@ func (s *Store) buildAttached(p prompter, files *gameFiles, id string, list []at
 	defer os.Remove(vpk)
 	if err := s.install(quietPrompter{p}, vpk, attachedModName(id)); err != nil {
 		return err
+	}
+	for i, a := range worn[id] {
+		p.say("Accessory %d. %s %s", i+1, a.Name, a.where())
 	}
 	for i, effect := range list {
 		p.say("%d. %s %s", i+1, effect.Effect, effect.where())

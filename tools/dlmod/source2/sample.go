@@ -122,7 +122,8 @@ func SampleHero() []byte {
 		Set("m_modelSkeleton", NewObject().Set("m_boneName", NewArray(names...)).Set("m_nParent", NewArray(parents...)).
 			Set("m_bonePosParent", NewArray(positions...)).Set("m_boneRotParent", NewArray(rotations...)).
 			Set("m_boneScaleParent", NewArray(scales...))).
-		Set("m_refLODGroupMasks", NewArray(NewUint32(1), NewUint32(1)))
+		Set("m_refLODGroupMasks", NewArray(NewUint32(1), NewUint32(1))).
+		Set("m_modelInfo", NewObject().Set("m_keyValueText", NewString("{\n}\n")))
 
 	layout := func(fields ...[3]int) *Value { // name index, format, offset
 		semantic := []string{"POSITION", "NORMAL", "TEXCOORD", "BLENDINDICES", "blendweight"} // as the game spells them

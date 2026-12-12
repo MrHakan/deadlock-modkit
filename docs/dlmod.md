@@ -99,13 +99,28 @@ dlmod attach find smoke
 dlmod attach haze particles/abilities/haze/haze_smoke.vpcf head 0,0,8
 ```
 
-`dlmod attach <hero>` lists the hero's attached effects and the model's bones, `remove <N|all>` takes them off, and `refresh` makes them again. Run `refresh` after you change the hero's skin: the effects are added to the model the game uses, which is a skin's model when a skin replaces it. They install as the mod *Attached effects: <hero>*, which dlmod places before that skin.
+`dlmod attach <hero>` lists the hero's attached effects and the model's bones, `remove <N|all>` takes them off, and `refresh` makes them again. Run `refresh` after you change the hero's skin: the effects are added to the model the game uses, which is a skin's model when a skin replaces it. They install as the mod *Attached: <hero>*, which dlmod places before that skin. The hero's accessories go in the same mod.
+
+### Accessories
+
+`dlmod accessory <hero> <file> [bone] [x,y,z]` puts a `.glb`, `.gltf` or `.obj` model on a hero, such as a hat, a cape or a backpack, on top of the hero's own model. The hero keeps every part, animation and hitbox. For example:
+
+```
+dlmod accessory haze tophat.glb head 0,0,9
+dlmod accessory haze backpack.glb
+```
+
+With a bone, the file's origin goes on the bone and the whole accessory follows only that bone, without bending: right for hats, masks and things held in a hand. The offset moves it in game units (Z is up; 1 metre is about 39 units). A head bone sits inside the head, so a hat needs an offset upwards. Without a bone, the accessory stays where it is in the file, which should be in the hero's own space: feet on the floor at the origin, facing forward. Each point then follows the part of the hero's body nearest to it, so a cape or a belt bends with the body. `-scale`, `-yaw` and `-zup` work as they do for `dlmod model`. Files are in metres, as glTF and Blender use.
+
+`dlmod accessory <hero>` lists the accessories and the model's bones, and `remove <N|all>` takes them off. dlmod keeps a copy of each file in `game/dlmod/accessories/<hero>`. Each part of a file gets its own material, made from its colour or picture. This follows [Deadlock Playground](https://github.com/juliancz-a/deadlock-playground)'s accessories, whose usual mode is also fixed to one bone. It is tested on Haze's model, but not yet in a running game.
 
 `dlmod painting <picture>` puts a picture on the Patron's portrait above the Hideout's fireplace. The picture is cropped around its middle to the canvas's shape, which is tall, about 2:3. `dlmod painting restore` puts the game's portrait back, and `dlmod painting` lists the paintings. They install as *Custom paintings*.
 
 Both follow the research of [S2ModKit](https://github.com/Ainzak/Source-2-Mod-Kit-for-DeadLock) (MIT licence), which also measured the portrait. They are tested on files built like the game's, but not yet in the game itself.
 
 ## Hero skins
+
+The studio's **Skin** tab paints a hero's textures in the browser. Pick a texture, then paint on the flat picture or straight on the hero in 3D: the brush, the eraser (which paints the game's picture back), a colour picker, and hue, saturation and brightness, for every colour or only for colours near one you pick. **Save to the game** compiles the texture and installs it in *Custom skins*, and **Restore** on a texture puts the game's back. The tab uses the same pictures as the commands below, so you can switch between the studio and your own image editor.
 
 `dlmod skin <hero>` writes the textures a hero's model draws with as PNG pictures you can paint in any image editor: the colour, normal map, roughness, ambient occlusion and glow masks. They go to `game/dlmod/skins/<hero>`, or to a folder you name (`dlmod skin haze my-haze`). A texture whose alpha channel holds something gets a second, grey picture for it, so the colour picture stays opaque and easy to paint: `haze_body_color.alpha.png` for a mask in a colour texture, `haze_body_normal.roughness.png` for the roughness a normal map carries. A normal map gets its blue channel back, so it looks like the normal maps image editors know. `skin.json` beside them says which picture is which texture.
 
@@ -128,6 +143,7 @@ The idea comes from [Deadlock Playground](https://github.com/juliancz-a/deadlock
 | `dlmod check` / `dlmod fix <mod or all>` / `dlmod upgrade <mod or all>` | After a game update: check the mods, repair them, and give older hero models what the game added. |
 | `dlmod merge <mod> <mod> [...]` / `dlmod split <mod>` | Pack mods into one, and back. |
 | `dlmod attach <hero> <effect> [bone] [x,y,z]` / `dlmod attach find <words>` | Play an effect on a hero's bone all the time, and search the game's effects. |
+| `dlmod accessory <hero> <file> [bone] [x,y,z]` / `dlmod accessory <hero> remove <N\|all>` | Put a model on a hero: a hat, a cape, a backpack. |
 | `dlmod painting <picture or restore>` | Put a picture on the Hideout's portrait. |
 | `dlmod patch` / `dlmod unpatch` | Add or remove dlmod's `gameinfo.gi` lines. `unpatch` restores Valve's file exactly. |
 | `dlmod play` | Patch if needed, then start Deadlock through Steam. |

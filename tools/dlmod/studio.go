@@ -55,6 +55,7 @@ type studio struct {
 	allSounds []string
 	images    *source2.VPKIndex // the game's interface images, read on the Images tab's first use
 	particles *source2.VPKIndex // the game's particle systems, read on the Effects tab's first use
+	skins     *source2.VPKIndex // the game's models, materials and textures, read on the Skin tab's first use
 
 	// The Create tab: the files dlmod meshy reads, and each hero's creation.
 	workIndex *source2.VPKIndex
@@ -209,6 +210,7 @@ func (s *studio) routes() http.Handler {
 	api("play", s.playTest)
 	api("deps", func(*http.Request) (any, error) { return checkDependencies(s.game), nil })
 	s.clipRoutes(api)
+	s.skinRoutes(api)
 	s.creatorRoutes(api) // the Create tab, when dlmod is built with Meshy (creator.go)
 	return mux
 }

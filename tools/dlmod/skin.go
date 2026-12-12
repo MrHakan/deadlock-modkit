@@ -210,6 +210,12 @@ func exportSkin(ui prompter, game Game, hero, folder string) error {
 	if err != nil {
 		return err
 	}
+	return exportSkinWith(ui, game, index, hero, folder)
+}
+
+// exportSkinWith writes a hero's skin pictures from an index of the game's models, materials and
+// textures.
+func exportSkinWith(ui prompter, game Game, index *source2.VPKIndex, hero, folder string) error {
 	model, textures, shared, err := heroSkin(index, hero)
 	if err != nil {
 		return err
@@ -264,15 +270,8 @@ func exportSkin(ui prompter, game Game, hero, folder string) error {
 			kept = append(kept, t.File)
 			continue
 		}
-		colour, alpha := splitSkinPicture(img, t.Channel == "normal" && t.Format == "BC5")
-		if t.Sum, err = writePNG(filepath.Join(folder, t.File), colour); err != nil {
+		if err := writeGamePicture(folder, t, img); err != nil {
 			return err
-		}
-		if alpha != nil {
-			t.Alpha = strings.TrimSuffix(t.File, ".png") + "." + skinAlphaName(t.Param) + ".png"
-			if t.AlphaSum, err = writePNG(filepath.Join(folder, t.Alpha), alpha); err != nil {
-				return err
-			}
 		}
 		manifest.Textures = append(manifest.Textures, *t)
 	}
@@ -303,6 +302,24 @@ func exportSkin(ui prompter, game Game, hero, folder string) error {
 	}
 	ui.say("Wrote %s's skin, %d textures, to %s", heroDisplayName(hero), len(manifest.Textures), folder)
 	ui.say("Paint over the pictures (keep their names and sizes), then: dlmod skin %s apply%s", hero, folderArg(game, hero, folder))
+	return nil
+}
+
+// writeGamePicture writes the pictures of a texture as the game has it (img, decoded), and notes
+// their names and checksums in t.
+func writeGamePicture(folder string, t *skinTexture, img image.Image) error {
+	colour, alpha := splitSkinPicture(img, t.Channel == "normal" && t.Format == "BC5")
+	var err error
+	if t.Sum, err = writePNG(filepath.Join(folder, t.File), colour); err != nil {
+		return err
+	}
+	t.Alpha, t.AlphaSum = "", ""
+	if alpha != nil {
+		t.Alpha = strings.TrimSuffix(t.File, ".png") + "." + skinAlphaName(t.Param) + ".png"
+		if t.AlphaSum, err = writePNG(filepath.Join(folder, t.Alpha), alpha); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 
