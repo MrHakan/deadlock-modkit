@@ -33,7 +33,7 @@ func TestUpgradeGivesOlderHeroModelsWhatTheGameAdded(t *testing.T) {
 	})
 	store, _ := openStore(game.Game)
 	file := game.write("downloads/haze.vpk", source2.WriteVPK(map[string][]byte{
-		path:                    heroModel(t, "{\n\tCitadelCameraSettings_t = \n\t{\n\t\tm_flHeight = 70.0\n\t}\n}\n", "root"),
+		path:                   heroModel(t, "{\n\tCitadelCameraSettings_t = \n\t{\n\t\tm_flHeight = 70.0\n\t}\n}\n", "root"),
 		"materials/hat.vmat_c": []byte("hat"),
 	}))
 	if err := store.install(quietUI(""), file, "Haze skin"); err != nil {
