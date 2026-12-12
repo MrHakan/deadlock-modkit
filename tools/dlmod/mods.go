@@ -47,6 +47,12 @@ type Mod struct {
 	SHA256      string `json:"sha256,omitempty"`
 	Installed   string `json:"installed,omitempty"`
 	GameVersion int    `json:"gameVersion,omitempty"`
+	// Where the mod was downloaded: its GameBanana number, the file and when it was uploaded.
+	RemoteID   string `json:"remoteId,omitempty"`
+	RemoteFile string `json:"remoteFile,omitempty"`
+	RemoteDate string `json:"remoteDate,omitempty"`
+	// NewFile names a file uploaded after RemoteFile, found by the last check for updates.
+	NewFile string `json:"newFile,omitempty"`
 }
 
 type Manifest struct {
@@ -126,6 +132,7 @@ func moveFile(from, to string) error {
 type Store struct {
 	game     Game
 	manifest Manifest
+	origin   *remoteOrigin // set while installing a download, recorded with the new mods
 }
 
 func openStore(game Game) (*Store, error) {
@@ -638,6 +645,12 @@ func (s *Store) installOne(p prompter, src *source, name, origin string, buffer 
 	}
 	for _, entry := range entries {
 		if entry.Mod != nil && entry.Mod.SHA256 == sum {
+			if s.origin != nil && entry.Mod.RemoteID == "" {
+				entry.Mod.RemoteID, entry.Mod.RemoteFile, entry.Mod.RemoteDate = s.origin.id, s.origin.file, s.origin.added
+				if err := s.save(); err != nil {
+					return err
+				}
+			}
 			if entry.Enabled() {
 				p.say("'%s' is already installed as pak%02d.", entry.Name(), entry.Slot)
 			} else {
@@ -692,6 +705,10 @@ func (s *Store) installOne(p prompter, src *source, name, origin string, buffer 
 		ID: s.manifest.NextID, Name: name, Slot: slot, Enabled: true, Source: origin, SHA256: sum,
 		Installed: time.Now().UTC().Format(time.RFC3339), GameVersion: s.game.Version(),
 	})
+	if s.origin != nil {
+		added := s.manifest.Mods[len(s.manifest.Mods)-1]
+		added.RemoteID, added.RemoteFile, added.RemoteDate = s.origin.id, s.origin.file, s.origin.added
+	}
 	s.manifest.NextID++
 	if err := s.save(); err != nil {
 		return err

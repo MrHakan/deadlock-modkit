@@ -41,6 +41,8 @@ Usage:
   dlmod search <words> [-hero H] [-category C]
                                search the online mod catalog (deadlockmods.app, from GameBanana)
   dlmod get <id|GameBanana URL>  download and install a mod from GameBanana
+  dlmod updates                look for files uploaded to GameBanana after the ones you installed
+  dlmod updates <mod>          install a mod's new file; the current one stays as a switched-off previous version
   dlmod extract <path prefix> [folder]
                                copy files out of the game's archive, for example
                                dlmod extract models/heroes_staging/haze
@@ -65,7 +67,7 @@ Usage:
   dlmod profile use <name>     switch on exactly the mods in a profile
   dlmod profile delete <name>  forget a profile
 
-Only "update", "search" and "get" (and b in the full-screen view), the studio's character
+Only "update", "search", "get" and "updates" (and b and g in the full-screen view), the studio's character
 creator and VoiceStudio use the network, through the curl that comes with Windows 10 and later.
 .rar and .7z archives are opened with Windows' tar.exe or 7-Zip. "dlmod deps" checks for them.
 
@@ -201,7 +203,7 @@ func parseArgs(argv []string) ([]string, options, error) {
 
 var commands = map[string]bool{
 	"install": true, "list": true, "status": true, "on": true, "enable": true, "off": true,
-	"disable": true, "remove": true, "move": true, "uninstall": true, "patch": true, "repair": true,
+	"disable": true, "remove": true, "move": true, "updates": true, "uninstall": true, "patch": true, "repair": true,
 	"unpatch": true, "play": true, "help": true, "update": true, "profile": true, "profiles": true,
 	"search": true, "get": true, "extract": true, "model": true, "image": true, "prop": true, "effects": true, "paint": true, "text": true, "select": true, "icons": true, "meshy": true, "apply": true, "studio": true, "pack": true, "unpack": true, "deps": true,
 }
@@ -404,7 +406,7 @@ func execute(ui *UI, game Game, command string, args []string, opts options) err
 	if err != nil {
 		return err
 	}
-	if command != "list" && command != "status" && command != "studio" && command != "deps" && !(command == "paint" && opts.preview != "") && gameRunning() {
+	if command != "list" && command != "status" && command != "studio" && !(command == "updates" && len(args) == 0) && command != "deps" && !(command == "paint" && opts.preview != "") && gameRunning() {
 		return errRunning
 	}
 	switch command {
@@ -435,6 +437,11 @@ func execute(ui *UI, game Game, command string, args []string, opts options) err
 		return change(ui, store, entry, command)
 	case "move":
 		return moveCommand(ui, store, args)
+	case "updates":
+		if err := updatesCommand(ui, store, args); err != nil || len(args) == 0 {
+			return err
+		}
+		return ensurePatched(ui, game)
 	case "patch", "repair":
 		changed, err := game.patch()
 		if err == nil && changed {
@@ -694,6 +701,9 @@ func showStatus(ui *UI, game Game, store *Store) error {
 			detail = p.paint(p.red, "  (unreadable: "+entry.Err.Error()+")")
 		case len(entry.Paths) > 0:
 			detail = p.paint(p.dim, "  changes "+describePaths(entry.Paths))
+		}
+		if entry.Mod != nil && entry.Mod.NewFile != "" {
+			detail += p.paint(p.cyan, "  (new file on GameBanana: dlmod updates "+strconv.Itoa(i+1)+")")
 		}
 		ui.say("%3d  %s  %s%s", i+1, slot, entry.Name(), detail)
 		if outdated(entry, current) {

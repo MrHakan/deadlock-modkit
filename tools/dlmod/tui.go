@@ -536,7 +536,13 @@ func (t *tui) press(k key) bool {
 	case "esc", "ctrl+c":
 		return true
 	case "char":
+		if k.r == 'G' {
+			t.installNewFile()
+			return false
+		}
 		switch unicode.ToLower(k.r) {
+		case 'g':
+			t.checkUpdates()
 		case 'q':
 			return true
 		case 'k':
@@ -648,6 +654,40 @@ func (t *tui) moveInOrder(delta int) {
 	if entry.Mod == nil { // the mod is known by its slot, which just changed
 		t.reselect(identity(entry))
 	}
+}
+
+// checkUpdates asks GameBanana for new files of the downloaded mods; it asks first because it
+// goes online.
+func (t *tui) checkUpdates() {
+	if !t.confirm("Ask GameBanana whether the mods you downloaded have new files?", true) {
+		return
+	}
+	t.notes = nil
+	t.busy = "Asking GameBanana about your mods…"
+	t.render()
+	if err := reportUpdates(t, t.store, t.entries); err != nil {
+		t.note(toneBad, err.Error())
+	}
+	t.busy = ""
+	notes := t.notes
+	t.reload()
+	t.notes = notes
+}
+
+// installNewFile installs the selected mod's new file from GameBanana as its new version.
+func (t *tui) installNewFile() {
+	entry := t.current()
+	if entry == nil {
+		return
+	}
+	t.act(func() error {
+		t.busy = "Looking up the files of " + entry.Name() + "…"
+		t.render()
+		if err := t.store.updateFromRemote(t, entry, modFiles); err != nil {
+			return err
+		}
+		return ensurePatched(t, t.game)
+	})
 }
 
 func (t *tui) repair() {
@@ -814,7 +854,7 @@ func (t *tui) note(tone int, text string) { t.notes = append(t.notes, note{text,
 func (t *tui) say(format string, args ...any) {
 	text := fmt.Sprintf(format, args...)
 	tone := toneGood
-	if strings.HasPrefix(text, "Conflict") || strings.HasPrefix(text, "Skipped") {
+	if strings.HasPrefix(text, "Conflict") || strings.HasPrefix(text, "Skipped") || strings.HasPrefix(text, "Warning") {
 		tone = toneWarn
 	} else if strings.HasPrefix(text, "Removed") || strings.Contains(text, "already") {
 		tone = toneInfo
@@ -1124,6 +1164,8 @@ func (t *tui) drawList(c *canvas, room int, compact bool) {
 			flag, flagStyle = " ×", p.red
 		case len(t.clashes[entry]) > 0 || outdated(entry, t.build):
 			flag, flagStyle = " !", p.yellow
+		case entry.Mod != nil && entry.Mod.NewFile != "":
+			flag, flagStyle = " ↑", p.cyan
 		}
 		files := ""
 		if entry.Err == nil {
@@ -1168,6 +1210,9 @@ func (t *tui) details(width int) [][]seg {
 		lines = append(lines, []seg{{fmt.Sprintf(" From %s, installed %s%s", mod.Source, when, build), p.dim}})
 	} else if entry.Mod == nil {
 		lines = append(lines, []seg{{" Added by hand or by another tool", p.dim}})
+	}
+	if entry.Mod != nil && entry.Mod.NewFile != "" {
+		lines = append(lines, wrapped("↑ New file on GameBanana: "+entry.Mod.NewFile+". Press G to see it and install it.", width, p.cyan)...)
 	}
 	switch {
 	case entry.Err != nil:
@@ -1295,7 +1340,7 @@ func (t *tui) drawBottom(c *canvas, compact bool) {
 		hints = t.soundHints()
 	default:
 		hints = [][2]string{{"↑↓", "select"}, {"Space", "on/off"}, {"b", "browse online"}, {"s", "sounds"}, {"m", "model studio"},
-			{"i", "install"}, {"d", "delete"}, {"[ ]", "order"}, {"f", "profiles"}, {"u", "update HUD"}, {"r", "repair"}, {"p", "play"},
+			{"i", "install"}, {"d", "delete"}, {"[ ]", "order"}, {"g", "new files"}, {"f", "profiles"}, {"u", "update HUD"}, {"r", "repair"}, {"p", "play"},
 			{"?", "help"}, {"q", "quit"}}
 	}
 	t.drawHints(c, hints)
@@ -1376,6 +1421,7 @@ func (t *tui) drawHelp(c *canvas) {
 		{"d  Delete", "delete the selected mod"},
 		{"[  ]", "load the selected mod earlier or later; when mods change the same file, the earlier one wins"},
 		{"f", "profiles: switch between saved sets of mods, or save the current one"},
+		{"g  G", "ask GameBanana for new files of your downloaded mods (↑ marks them); G installs the selected mod's"},
 		{"u", "download the Counter Intelligence HUD for your game build"},
 		{"r", "repair gameinfo.gi after a game update"},
 		{"x", "undo dlmod's gameinfo.gi change; mods stay installed but stop loading"},
