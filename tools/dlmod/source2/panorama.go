@@ -84,25 +84,9 @@ func mipBytes(format, w, h int) (int, error) {
 	return 0, fmt.Errorf("texture format %d is not supported", format)
 }
 
-func hasCompressedMips(h []byte) bool {
-	if len(h) < 40 {
-		return false
-	}
-	extraCount := int(binary.LittleEndian.Uint32(h[36:]))
-	if extraCount <= 0 {
-		return false
-	}
-	extraOff := 32 + int(binary.LittleEndian.Uint32(h[32:]))
-	for i := 0; i < extraCount && extraOff+12*i+12 <= len(h); i++ {
-		if binary.LittleEndian.Uint32(h[extraOff+12*i:]) == 4 {
-			return true
-		}
-	}
-	return false
-}
-
 // DecodeTexture reads the largest mip level of a compiled texture: uncompressed RGBA or BGRA
-// (interface images), or block-compressed BC1 (DXT1), BC3 (DXT5), BC4 (ATI1N), BC5 (ATI2N), or BC7.
+// (interface images), or block-compressed BC1 (DXT1), BC3 (DXT5), BC4 (ATI1N), BC5 (ATI2N), or BC7,
+// with its mip levels stored as they are or compressed with LZ4 or Zstandard (hero skins).
 func DecodeTexture(data []byte) (image.Image, TextureInfo, error) {
 	r, err := DecodeResource(data)
 	if err != nil {
@@ -112,18 +96,10 @@ func DecodeTexture(data []byte) (image.Image, TextureInfo, error) {
 	if err != nil {
 		return nil, info, err
 	}
-	if hasCompressedMips(r.Block("DATA")) {
-		return nil, info, errors.New("texture uses LZ4-compressed mips, which dlmod does not read")
-	}
-	size, err := mipBytes(info.Format, info.Width, info.Height)
+	top, err := largestMip(r, info)
 	if err != nil {
 		return nil, info, err
 	}
-	pixels := r.Streaming
-	if len(pixels) < size {
-		return nil, info, errors.New("the texture's pixels are missing; it may be compressed in a way dlmod does not read")
-	}
-	top := pixels[len(pixels)-size:] // the smallest mip comes first, the largest last
 	img := image.NewNRGBA(image.Rect(0, 0, info.Width, info.Height))
 	switch info.Format {
 	case textureRGBA8888:

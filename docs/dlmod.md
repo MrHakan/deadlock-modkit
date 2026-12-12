@@ -105,6 +105,16 @@ dlmod attach haze particles/abilities/haze/haze_smoke.vpcf head 0,0,8
 
 Both follow the research of [S2ModKit](https://github.com/Ainzak/Source-2-Mod-Kit-for-DeadLock) (MIT licence), which also measured the portrait. They are tested on files built like the game's, but not yet in the game itself.
 
+## Hero skins
+
+`dlmod skin <hero>` writes the textures a hero's model draws with as PNG pictures you can paint in any image editor: the colour, normal map, roughness, ambient occlusion and glow masks. They go to `game/dlmod/skins/<hero>`, or to a folder you name (`dlmod skin haze my-haze`). A texture whose alpha channel holds something gets a second, grey picture for it, so the colour picture stays opaque and easy to paint: `haze_body_color.alpha.png` for a mask in a colour texture, `haze_body_normal.roughness.png` for the roughness a normal map carries. A normal map gets its blue channel back, so it looks like the normal maps image editors know. `skin.json` beside them says which picture is which texture.
+
+Paint over the pictures, keep their names and save them as PNG, then close the game and run `dlmod skin <hero> apply` (with the folder, if you named one). dlmod puts only the pictures you changed back in the game, each in the format, size and number of mip levels the game's texture has, and the alpha channel from the grey picture, or from the game's texture when there is none. A picture of another size is scaled to the texture's. The textures install as *Custom skins*, which holds the skins of every hero you painted. `dlmod skin <hero> restore` puts back the game's skin. Running `dlmod skin <hero>` again writes fresh pictures but keeps the ones you changed.
+
+Textures other models use too, such as the game's default textures, are left out, since changing them would change those models as well. So are textures of 4x4 pixels or less: the compiler makes them from a single value in the material, and there is nothing to paint. If another mod changes the same textures or replaces the hero's model, dlmod says so: the mod later in the load order wins.
+
+The idea comes from [Deadlock Playground](https://github.com/juliancz-a/deadlock-playground) (MIT licence), which paints skins on the 3D model and compiles them with Valve's tools. dlmod compiles them itself: it reads the textures the game stores with LZ4- or Zstandard-compressed mip levels, and writes BC7, BC4 and BC5 textures as BC7, BC4 and BC5. It was checked against a hero skin compiled with Valve's tools (every texture painted with itself comes back in the same format, size and mip levels, at 38 to 55 dB), but not yet in a running game. The compressed mip levels are only tested on files built like the game's.
+
 ## Commands
 
 | Command | What it does |
@@ -133,6 +143,7 @@ Both follow the research of [S2ModKit](https://github.com/Ainzak/Source-2-Mod-Ki
 | `dlmod select <hero> [bg=… name=… logo=… tags=… colors=… scene=hide]` | Set the hero select screen for a replacement character. |
 | `dlmod image <game image> <picture>` / `dlmod icons <hero> [n=picture]` | Replace cards, portraits and ability icons. |
 | `dlmod prop <game model> <file>` / `dlmod paint <hero> [#main,#accent,#glow]` / `dlmod effects <hero> <#colour>` | Replace an ability model, recolour ability effects (with up to three colours of your own, or the cobalt palette). |
+| `dlmod skin <hero> [folder]` / `dlmod skin <hero> apply [folder]` / `dlmod skin <hero> restore` | Write a hero's skin textures as pictures to paint, put the painted ones in the game, and put back the game's skin. |
 | `dlmod text KEY=VALUE` | Change a line of the English hero text. |
 | `dlmod meshy <hero or all> [folder] [concept=…]` / `dlmod apply <folder or pack>` | Write per-hero Meshy prompts for a full replacement character, and install what was generated, or a character pack. |
 | `dlmod pack <hero or folder> [file]` / `dlmod unpack <file.dlmodchar>` | Pack a character into one `.dlmodchar` file to keep or share, and make a pack the hero's character in the creator. |

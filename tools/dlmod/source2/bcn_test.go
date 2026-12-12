@@ -9,32 +9,6 @@ import (
 	"testing"
 )
 
-type bitWriter struct {
-	lo, hi uint64
-	pos    uint
-}
-
-func (w *bitWriter) write(val int, n uint) {
-	v := uint64(val) & ((1 << n) - 1)
-	if w.pos+n <= 64 {
-		w.lo |= v << w.pos
-	} else if w.pos >= 64 {
-		w.hi |= v << (w.pos - 64)
-	} else {
-		loBits := 64 - w.pos
-		w.lo |= v << w.pos
-		w.hi |= v >> loBits
-	}
-	w.pos += n
-}
-
-func (w *bitWriter) bytes() []byte {
-	out := make([]byte, 16)
-	binary.LittleEndian.PutUint64(out[0:8], w.lo)
-	binary.LittleEndian.PutUint64(out[8:16], w.hi)
-	return out
-}
-
 func makeRawVTex(w, h, format, mips int, flags uint16, extra []byte, extraCount int, streaming []byte) []byte {
 	hdr := make([]byte, 40)
 	binary.LittleEndian.PutUint16(hdr[0:], 1)
@@ -424,7 +398,7 @@ func TestRepaintTexturePreservesHeaderSheetAndMips(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if info.Width != 8 || info.Height != 8 || info.Mips != 2 || info.Flags != 0x0008 || info.Format != textureDXT5 {
+	if info.Width != 8 || info.Height != 8 || info.Mips != 2 || info.Flags != 0x0008 || info.Format != textureBC7 {
 		t.Fatalf("repainted info = %+v", info)
 	}
 	got := decoded.At(3, 3).(color.NRGBA)

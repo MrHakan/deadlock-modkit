@@ -265,36 +265,7 @@ func encodeColor(block *[16][4]uint8) []byte {
 	return out
 }
 
-// encodeAlpha writes a BC3 alpha block: two alpha endpoints and 3-bit choices among eight steps.
-func encodeAlpha(block *[16][4]uint8) []byte {
-	lo, hi := uint8(255), uint8(0)
-	for _, p := range block {
-		lo, hi = min(lo, p[3]), max(hi, p[3])
-	}
-	out := make([]byte, 8)
-	out[0], out[1] = hi, lo
-	if hi == lo {
-		return out
-	}
-	var palette [8]float64
-	palette[0], palette[1] = float64(hi), float64(lo)
-	for i := 1; i < 7; i++ {
-		palette[i+1] = (float64(7-i)*float64(hi) + float64(i)*float64(lo)) / 7
-	}
-	var bits uint64
-	for i, p := range block {
-		best, bestDist := 0, math.Inf(1)
-		for c, q := range palette {
-			if d := math.Abs(float64(p[3]) - q); d < bestDist {
-				best, bestDist = c, d
-			}
-		}
-		bits |= uint64(best) << (3 * i)
-	}
-	for k := 0; k < 6; k++ {
-		out[2+k] = byte(bits >> (8 * k))
-	}
-	return out
-}
+// encodeAlpha writes a BC3 alpha block: a BC4 block of the alpha channel.
+func encodeAlpha(block *[16][4]uint8) []byte { return encodeBC4(block, 3) }
 
 func sq64(f float64) float64 { return f * f }
