@@ -104,7 +104,7 @@ func TestAttachedEffectsFollowTheSkinTheGameUses(t *testing.T) {
 	var ours, theirs *Entry
 	for _, entry := range entries {
 		switch entry.Name() {
-		case "Attached effects: Haze":
+		case "Attached: Haze":
 			ours = entry
 		case "Haze skin":
 			theirs = entry
@@ -145,7 +145,7 @@ func TestAttachedEffectsFollowTheSkinTheGameUses(t *testing.T) {
 	}
 	entries, _ = store.entries()
 	for _, entry := range entries {
-		if strings.HasPrefix(entry.Name(), "Attached effects") {
+		if strings.HasPrefix(entry.Name(), "Attached") {
 			t.Fatalf("still installed: %s", entry.Name())
 		}
 	}

@@ -51,13 +51,28 @@ func ImportModel(raw []byte, modelPath string, mesh *ImportedMesh, opts ImportOp
 	for name, material := range opts.Materials {
 		materials[name] = material
 	}
+	if err := compileMaterials(mesh, folder, "", materials, result); err != nil {
+		return nil, err
+	}
+	opts.Materials = materials
+	built, err := model.Replace(raw, rigged.Mesh, rigged.Skin, opts)
+	if err != nil {
+		return nil, err
+	}
+	result.Files[modelPath+"_c"] = built
+	return result, nil
+}
+
+// compileMaterials compiles a material and texture for each part of mesh not already named in
+// materials, under folder, and records them there and in result.
+func compileMaterials(mesh *ImportedMesh, folder, prefix string, materials map[string]string, result *ImportResult) error {
 	used := map[string]bool{}
 	for _, part := range mesh.Parts {
 		if materials[part.Name] != "" {
 			continue
 		}
-		name := safeName(part.Name)
-		for used[name] {
+		name := prefix + safeName(part.Name)
+		for used[name] || result.Files[folder+"/"+name+".vmat_c"] != nil {
 			name += "_"
 		}
 		used[name] = true
@@ -73,24 +88,18 @@ func ImportModel(raw []byte, modelPath string, mesh *ImportedMesh, opts ImportOp
 		}
 		texture, err := CompileTexture(img, 2048, tint)
 		if err != nil {
-			return nil, fmt.Errorf("%s: %v", part.Name, err)
+			return fmt.Errorf("%s: %v", part.Name, err)
 		}
 		texturePath := folder + "/" + name + "_color.vtex"
 		materialPath := folder + "/" + name + ".vmat"
 		size := max(img.Bounds().Dx(), img.Bounds().Dy())
 		material, err := CompileMaterial(materialPath, texturePath, powerOfTwo(size, 2048), part.Color[3] < 1)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		result.Files[texturePath+"_c"] = texture
 		result.Files[materialPath+"_c"] = material
 		materials[part.Name] = materialPath
 	}
-	opts.Materials = materials
-	built, err := model.Replace(raw, rigged.Mesh, rigged.Skin, opts)
-	if err != nil {
-		return nil, err
-	}
-	result.Files[modelPath+"_c"] = built
-	return result, nil
+	return nil
 }
