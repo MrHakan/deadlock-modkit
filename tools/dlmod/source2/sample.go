@@ -123,7 +123,8 @@ func SampleHero() []byte {
 			Set("m_bonePosParent", NewArray(positions...)).Set("m_boneRotParent", NewArray(rotations...)).
 			Set("m_boneScaleParent", NewArray(scales...))).
 		Set("m_refLODGroupMasks", NewArray(NewUint32(1), NewUint32(1))).
-		Set("m_modelInfo", NewObject().Set("m_keyValueText", NewString("{\n}\n")))
+		Set("m_modelInfo", NewObject().Set("m_keyValueText", NewString("{\n}\n"))).
+		Set("m_vecNmSkeletonRefs", NewArray(NewString("models/sample/sample.vnmskel")))
 
 	layout := func(fields ...[3]int) *Value { // name index, format, offset
 		semantic := []string{"POSITION", "NORMAL", "TEXCOORD", "BLENDINDICES", "blendweight"} // as the game spells them
@@ -208,4 +209,73 @@ func SampleHero() []byte {
 		{"DATA", write(data)},
 	}}
 	return resource.Encode()
+}
+
+// SampleSkeleton is a small compiled animation skeleton: a spine with an arm and its hand, the
+// weapon hand's IK target on the hand, and a foot with its IK target that the spine does not move.
+func SampleSkeleton() []byte {
+	bones := []struct {
+		name   string
+		parent int
+		pos    [3]float64
+	}{
+		{"root", -1, [3]float64{}},
+		{"spine", 0, [3]float64{0, 0, 50}},
+		{"arm_R", 1, [3]float64{0, -20, 0}},
+		{"hand_R", 2, [3]float64{0, -25, 0}},
+		{"weaponHand_R", 0, [3]float64{0, -45, 50}},
+		{"ankle_R", 0, [3]float64{0, -10, 5}},
+		{"leg_R_IKTARGET", 0, [3]float64{0, -10, 5}},
+	}
+	ids, parents, rest := NewArray(), NewArray(), NewArray()
+	for _, b := range bones {
+		ids.Items = append(ids.Items, NewString(b.name))
+		parents.Items = append(parents.Items, NewInt32(int32(b.parent)))
+		pose := NewArray()
+		for _, f := range []float64{b.pos[0], b.pos[1], b.pos[2], 1, 0, 0, 0, 1} {
+			pose.Items = append(pose.Items, NewFloat32(float32(f)))
+		}
+		rest.Items = append(rest.Items, pose)
+	}
+	data := NewObject().Set("m_boneIDs", ids).Set("m_parentIndices", parents).Set("m_parentSpaceReferencePose", rest)
+	encoded, _ := WriteKV3(data, FormatGeneric) // these values always encode
+	return (&Resource{Blocks: []Block{{"DATA", encoded}}}).Encode()
+}
+
+// SampleClip is a compiled clip for SampleSkeleton: three frames of the spine bowing forward, a
+// second long, with an event half way.
+func SampleClip(additive bool) []byte {
+	skeleton, _ := LoadAnimSkeleton(SampleSkeleton())
+	settings, offsets := NewArray(), NewArray()
+	for range skeleton.Bones {
+		item := NewObject()
+		for _, key := range []string{"m_translationRangeX", "m_translationRangeY", "m_translationRangeZ", "m_scaleRange"} {
+			item.Set(key, NewObject().Set("m_flRangeStart", NewFloat32(0)).Set("m_flRangeLength", NewFloat32(0)))
+		}
+		item.Set("m_constantRotation", NewArray(NewFloat32(0), NewFloat32(0), NewFloat32(0), NewFloat32(1)))
+		item.Set("m_bIsRotationStatic", NewBool(true)).Set("m_bIsTranslationStatic", NewBool(true)).Set("m_bIsScaleStatic", NewBool(true))
+		settings.Items = append(settings.Items, item)
+	}
+	var frames [][]BonePose
+	for f := 0; f < 3; f++ {
+		offsets.Items = append(offsets.Items, NewInt32(0))
+		pose := append([]BonePose{}, skeleton.Rest...)
+		sin, cos := math.Sincos(float64(f) * 10 * math.Pi / 360)
+		pose[1].Rotation = [4]float64{0, sin, 0, cos}
+		frames = append(frames, pose)
+	}
+	event := NewObject().Set("m_flStartTime", NewObject().Set("m_flValue", NewFloat32(0.5)))
+	data := NewObject().
+		Set("m_skeleton", NewString("models/sample/sample.vnmskel")).
+		Set("m_nNumFrames", NewUint32(3)).
+		Set("m_flDuration", NewFloat32(1)).
+		Set("m_compressedPoseData", &Value{Kind: Blob}).
+		Set("m_trackCompressionSettings", settings).
+		Set("m_compressedPoseOffsets", offsets).
+		Set("m_rootMotion", NewObject().Set("m_flAverageLinearVelocity", NewFloat32(100)).Set("m_flAverageAngularVelocityRadians", NewFloat32(0.5))).
+		Set("m_bIsAdditive", NewBool(additive)).
+		Set("m_events", NewArray(event))
+	encoded, _ := WriteKV3(data, FormatGeneric)
+	raw, _ := encodeClip((&Resource{Blocks: []Block{{"DATA", encoded}}}).Encode(), frames, 0)
+	return raw
 }

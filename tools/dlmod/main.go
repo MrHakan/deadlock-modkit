@@ -81,6 +81,10 @@ Usage:
                                With a bone its origin sits on the bone and follows it; without, it is
                                placed as it is (the hero's feet at the origin) and follows the body.
                                dlmod accessory <hero> lists them and the bones, remove <N|all> takes them off
+  dlmod animation <hero> <clip> speed <x> | turn <bone> <x,y,z> | reset
+                               play a hero's animation faster or slower, or turn a bone through all of
+                               it (degrees about the model's X, Y, Z; Z is up). dlmod animation <hero>
+                               lists the clips and the changes; reset undoes a clip's, or all of them
   dlmod painting [painting] <picture|restore>
                                put a picture on a painting in the game's maps (the Patron's portrait
                                in the Hideout); dlmod painting lists them
@@ -229,7 +233,7 @@ func parseArgs(argv []string) ([]string, options, error) {
 
 var commands = map[string]bool{
 	"install": true, "list": true, "status": true, "on": true, "enable": true, "off": true,
-	"disable": true, "remove": true, "move": true, "updates": true, "merge": true, "split": true, "check": true, "fix": true, "upgrade": true, "attach": true, "accessory": true, "accessories": true, "painting": true, "uninstall": true, "patch": true, "repair": true,
+	"disable": true, "remove": true, "move": true, "updates": true, "merge": true, "split": true, "check": true, "fix": true, "upgrade": true, "attach": true, "accessory": true, "accessories": true, "animation": true, "animations": true, "painting": true, "uninstall": true, "patch": true, "repair": true,
 	"unpatch": true, "play": true, "help": true, "update": true, "profile": true, "profiles": true,
 	"search": true, "get": true, "extract": true, "model": true, "image": true, "prop": true, "effects": true, "paint": true, "skin": true, "text": true, "select": true, "icons": true, "meshy": true, "apply": true, "studio": true, "pack": true, "unpack": true, "deps": true,
 }
@@ -432,7 +436,7 @@ func execute(ui *UI, game Game, command string, args []string, opts options) err
 	if err != nil {
 		return err
 	}
-	if command != "list" && command != "status" && command != "studio" && command != "check" && !(command == "updates" && len(args) == 0) && !(command == "attach" && (len(args) == 1 || len(args) > 0 && args[0] == "find")) && !(command == "painting" && len(args) == 0) && !((command == "accessory" || command == "accessories") && len(args) == 1) && command != "deps" && !(command == "paint" && opts.preview != "") && command != "skin" && gameRunning() {
+	if command != "list" && command != "status" && command != "studio" && command != "check" && !(command == "updates" && len(args) == 0) && !(command == "attach" && (len(args) == 1 || len(args) > 0 && args[0] == "find")) && !(command == "painting" && len(args) == 0) && !((command == "accessory" || command == "accessories" || command == "animation" || command == "animations") && len(args) == 1) && command != "deps" && !(command == "paint" && opts.preview != "") && command != "skin" && gameRunning() {
 		return errRunning
 	}
 	switch command {
@@ -474,6 +478,8 @@ func execute(ui *UI, game Game, command string, args []string, opts options) err
 		return attachCommand(ui, store, args)
 	case "accessory", "accessories":
 		return accessoryCommand(ui, store, args, opts)
+	case "animation", "animations":
+		return animationCommand(ui, store, args)
 	case "painting":
 		return paintingCommand(ui, store, args)
 	case "merge":
