@@ -1,7 +1,7 @@
 {
   "reviewed": "2026-10-30",
   "reviewedBuild": 6829,
-  "build": 6913,
+  "build": 6916,
   "patches": [
     {
       "title": "Minor Update - 11-04-2026",
@@ -99,10 +99,34 @@
       "items": {}
     },
     {
-      "title": "an update without patch notes",
-      "build": 6913,
+      "title": "Street Brawl Hotfix - 12-19-2026",
+      "date": "2026-12-20",
       "heroes": {
-        "hero_bookworm": {"lines": ["Max health 680 → 650", "Base bullet damage from level 0.61 → 0.641", "Base health from level 31 → 33"], "more": 3},
+        "hero_bebop": {"lines": ["Sticky Bomb - Bonus damage on hit increased from 1% to 1.3%", "Sticky Bomb - Bonus damage on kill increased from 2.5% to 3.25%"], "more": 0},
+        "hero_bookworm": {"lines": ["Bookwyrm - Radius reduced from 4m to 3m", "Bookwyrm - Burn duration reduced from 3s to 1.5s"], "more": 0},
+        "hero_chessmaster": {"lines": ["Setup Bishop - Move cooldown increased from 3s to 5s", "Setup Bishop - Tile steps reduced from 2 to 1"], "more": 0},
+        "hero_doorman": {"lines": ["Doorway - Cooldown reduced from 45s to 30s"], "more": 0},
+        "hero_forge": {"lines": ["Mini Turret - Lifetime reduced from 35s to 20s"], "more": 0},
+        "hero_necro": {"lines": ["Borrowed Decree - Ghoul health reduced from 180 (+8 per boon) to 135 (+6 per boon)", "Borrowed Decree - Cooldown increased from 140s to 200s"], "more": 0},
+        "hero_ratking": {"lines": ["Rat Swarm - Duration reduced from 6s to 4s", "Rule, Ratannia! - Cooldown increased from 180s to 200s", "Rule, Ratannia! - Duration reduced from 9s to 7s"], "more": 0},
+        "hero_vampirebat": {"lines": ["Rake - Heal per kill increased from 25 to 50", "Nox Nostra - Starting bat count increased from 75 to 100"], "more": 0}
+      },
+      "items": {
+        "upgrade_ability_power_shard": {"lines": ["Enhanced version also reduces the additional imbued ability cooldown by -50%"], "more": 0},
+        "upgrade_celestial_guidance": {"lines": ["Cooldown increased from 30s to 40s", "Enhanced cooldown reduction reduced from -20s to -10s"], "more": 0},
+        "upgrade_eldritch_shot": {"lines": ["Cooldown increased from 2.5s to 3s"], "more": 0},
+        "upgrade_electric_slippers": {"lines": ["Can now slide uphill"], "more": 0},
+        "upgrade_glitch": {"lines": ["Enhanced changed from +0.25s duration and -40s cooldown to +0.75s duration and -20s cooldown"], "more": 0},
+        "upgrade_greater_withering_whip": {"lines": ["Enhanced changed from -8s cooldown and -7% bullet resist to -15% bullet resist and +2s duration"], "more": 0},
+        "upgrade_icarus_wings": {"lines": ["No longer grants damage reduction while in the air"], "more": 0},
+        "upgrade_rescue_beam": {"lines": ["Enhanced changed from -45s cooldown and +15% healing to +30% max health healing"], "more": 0},
+        "upgrade_shadow_strike": {"lines": ["Fixed spirit resist reduction not applying at all", "Now applies on melee abilities", "Now always empowers the next melee attack to deal the bonus, rather than only within the invisibility period"], "more": 0}
+      }
+    },
+    {
+      "title": "an update without patch notes",
+      "build": 6916,
+      "heroes": {
         "hero_drifter": {"lines": ["Max health 755 → 715", "Base bullet damage from level 0.49 → 0.515", "Base health from level 41 → 43"], "more": 4},
         "hero_dynamo": {"lines": ["Max health 880 → 830", "Base bullet damage from level 0.5 → 0.525", "Base health from level 61 → 64"], "more": 2},
         "hero_familiar": {"lines": ["Max health 680 → 650", "Base bullet damage from level 0.34 → 0.357", "Base health from level 28 → 30"], "more": 2},
