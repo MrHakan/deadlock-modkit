@@ -72,8 +72,11 @@ jobs:
             echo "ready=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          python tools/update_counter_stats.py
-          # A release must not wait on the game-data comparison: an outdated HUD can stop the game from starting.
+          # A release must not wait on the match data or the game-data comparison: an outdated HUD can stop the
+          # game from starting.
+          if ! python tools/update_counter_stats.py; then
+            echo "::warning::The counter stats update failed; the release keeps the previous src/stats.json"
+          fi
           if ! python tools/patch_notes.py; then
             echo "::warning::The game-data comparison failed; the patch warnings come from the patch notes alone"
             python tools/patch_notes.py --notes-only
