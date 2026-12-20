@@ -281,6 +281,11 @@ def main():
             if not patch:
                 raise ValueError("no gameplay patch found in the patch notes; pass --days")
             start = max(datetime.fromtimestamp(patch["timestamp"], timezone.utc), end - timedelta(days=MAX_WINDOW_DAYS))
+            if end - start < timedelta(days=1):
+                # The window ends at midnight UTC, so a patch from today has no full day of matches yet.
+                print(f"The {patch['title']} patch ({patch['date']}) has less than a day of matches; "
+                      f"keeping the current {args.stats.name}")
+                return
         if (end - start).days < 3:
             print(f"Warning: the window has only {(end - start).days} days of matches; expect fewer significant results")
         params = {"min_unix_timestamp": int(start.timestamp()), "max_unix_timestamp": int(end.timestamp())}
