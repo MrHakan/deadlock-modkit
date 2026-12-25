@@ -21,6 +21,7 @@ STYLE = "s2r://panorama/styles/dci_hud.vcss"
 SCRIPT_SOURCE = "panorama/scripts/dci_hud.vts"
 # Valve's layouts name scripts by source path (s2r://panorama/scripts/async.vts), like styles.
 SCRIPT = f"s2r://{SCRIPT_SOURCE}"
+OVERLAYS = ("PopupManager", "ContextMenuManager", "TooltipManager")
 ROWS = 4
 FACES = 5  # hero portraits per row
 
@@ -38,6 +39,11 @@ def patch_hud(stock):
         panel_id and panel_id.startswith("DCI") for panel_id in ids
     ):
         raise ValueError("Expected a clean Deadlock HUD with the stock top bar and shop")
+    # Later panels draw on top. The tooltip layer must stay above the counter panel, or the panel
+    # covers the ability descriptions the scoreboard shows when an ability is hovered.
+    overlays = [index for index, panel in enumerate(hud) if panel.get("id") in OVERLAYS]
+    if not any(panel.get("id") == "TooltipManager" for panel in hud):
+        raise ValueError("Expected the stock tooltip layer directly under the HUD")
     ET.SubElement(styles[0], "include", src=STYLE)
     if scripts:
         script_list = scripts[0]
@@ -58,7 +64,8 @@ def patch_hud(stock):
     # A GlobalClassListener puts its classes on its parent. Under CitadelHud itself, a second
     # gShopOpen ancestor matched Valve's ".gShopOpen .gShopOpen .QuickbuyQueueOuter" rule and moved the
     # shop's quick-buy list 540px to the right, so the listener gets a parent of its own.
-    container = ET.SubElement(hud, "Panel", id="DCIRoot", hittest="false", hittestchildren="true")
+    container = ET.Element("Panel", id="DCIRoot", hittest="false", hittestchildren="true")
+    hud.insert(overlays[0], container)
     listener = ET.SubElement(container, "GlobalClassListener", id="DCIVisibility",
                              classes="gScoreboardOpen gShopOpen", hittest="false",
                              hittestchildren="true")
