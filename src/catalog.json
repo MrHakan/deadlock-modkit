@@ -1,5 +1,5 @@
 {
-  "clientVersion": 6916,
+  "clientVersion": 6962,
   "items": [
     [7409189, "upgrade_soaring_spirit", "Improved Spirit", "Geliştirilmiş Büyü", 1600, "spirit", "s2r://panorama/images/items/spirit/improved_spirit_psd.vtex"],
     [26002154, "upgrade_melee_charge", "Melee Charge", "Yakın Dövüş Hücumu", 1600, "weapon", "s2r://panorama/images/items/weapon/melee_charge_psd.vtex"],
@@ -139,7 +139,7 @@
     [3144988365, "upgrade_rupture", "Decay", "Çürüme", 3200, "spirit", "s2r://panorama/images/items/spirit/decay_psd.vtex"],
     [3190916303, "upgrade_spirit_snatch", "Spirit Snatch", "Büyü Kapma", 3200, "spirit", "s2r://panorama/images/items/spirit/spirit_snatch_psd.vtex"],
     [3261353684, "upgrade_cooldown_reduction", "Superior Cooldown", "Üstün Dolum Süresi", 3200, "spirit", "s2r://panorama/images/items/spirit/superior_cooldown_psd.vtex"],
-    [3269957497, "upgrade_infinite_rounds", "Infinite Rounds", "Sonsuz Cephane", 9999, "weapon", "s2r://panorama/images/items/brawl/infinite_rounds_psd.vtex"],
+    [3269957497, "upgrade_infinite_rounds", "Infinite Rounds", "Sınırsız Mermi", 9999, "weapon", "s2r://panorama/images/items/brawl/infinite_rounds_psd.vtex"],
     [3270001687, "upgrade_warp_stone", "Warp Stone", "Işınlanma Taşı", 3200, "vitality", "s2r://panorama/images/items/vitality/warp_stone_psd.vtex"],
     [3294954488, "upgrade_bulletshredimbue", "Ballistic Enchantment", "Balistik Sihir", 3200, "weapon", "s2r://panorama/images/items/weapon/alchemical_seal_psd.vtex"],
     [3331811235, "upgrade_long_range", "Long Range", "Uzun Menzil", 1600, "weapon", "s2r://panorama/images/items/weapon/long_range_psd.vtex"],

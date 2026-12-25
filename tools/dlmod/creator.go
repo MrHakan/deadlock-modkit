@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 
 	"net/http"
 	"os"
@@ -258,6 +259,16 @@ type creatorStepView struct {
 	Filled  string         `json:"filled"` // the prompt with the character put in
 }
 
+// progress copies the generations and the ones kept. The page's JSON is written after c.mu is
+// released, while follow may still be changing them. The caller holds c.mu.
+func (c *creatorSession) progress() ([]creatorGen, map[string]string) {
+	gens := make([]creatorGen, len(c.state.Gens))
+	for i, g := range c.state.Gens {
+		gens[i] = *g
+	}
+	return gens, maps.Clone(c.state.Chosen)
+}
+
 // view is everything the Create tab shows.
 func (c *creatorSession) view(s *studio) map[string]any {
 	var steps []creatorStepView
@@ -282,13 +293,10 @@ func (c *creatorSession) view(s *studio) map[string]any {
 			Ready: needs == "" || c.kept(needs) != nil, Filled: filled(st.Prompt, c.work),
 		})
 	}
-	gens := c.state.Gens
-	if gens == nil {
-		gens = []*creatorGen{}
-	}
+	gens, chosen := c.progress()
 	return map[string]any{
 		"hero": c.state.Hero, "name": heroDisplayName(c.state.Hero), "answers": c.state.Answers, "concept": c.state.Concept,
-		"steps": steps, "generations": gens, "chosen": c.state.Chosen, "hasKey": loadMeshyKey(s.game) != "",
+		"steps": steps, "generations": gens, "chosen": chosen, "hasKey": loadMeshyKey(s.game) != "",
 		"refs": refNames(c.refs()), "refsForAll": c.state.RefsForAll,
 		"folder": c.dir,
 	}
@@ -656,11 +664,8 @@ func (s *studio) creatorPoll(r *http.Request) (any, error) {
 		needs := creatorNeeds(st.ID)
 		steps[st.ID] = needs == "" || c.kept(needs) != nil
 	}
-	gens := c.state.Gens
-	if gens == nil {
-		gens = []*creatorGen{}
-	}
-	return map[string]any{"generations": gens, "chosen": c.state.Chosen, "ready": steps}, nil
+	gens, chosen := c.progress()
+	return map[string]any{"generations": gens, "chosen": chosen, "ready": steps}, nil
 }
 
 var creatorPollEvery = 2 * time.Second // tests make it shorter

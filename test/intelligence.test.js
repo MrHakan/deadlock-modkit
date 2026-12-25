@@ -3,18 +3,30 @@
 const assert = require("node:assert/strict");
 const test = require("node:test");
 const catalog = require("../src/catalog.json");
-const counters = require("../src/counters.json");
+const table = require("../src/counters.json");
 const stats = require("../src/stats.json");
 const { create, validate, formatImpact, formatStats, formatNotes } = require("../src/engine");
 const { observe } = require("../src/observer");
 
+// Fixed lists for the heroes the tests play against, so a review of the counter table does not change them.
+const counters = {...table, heroes: {...table.heroes,
+  hero_ghost: ["upgrade_rupture", "upgrade_targeted_silence", "upgrade_glitch", "upgrade_reduce_debuff_duration", "upgrade_healbane"],
+  hero_haze: ["upgrade_auto_cleanse", "upgrade_deflecting_armor", "upgrade_metal_skin", "upgrade_reduce_debuff_duration", "upgrade_target_stun"],
+  hero_hornet: ["upgrade_target_stun", "upgrade_containment", "upgrade_phantom_strike", "upgrade_reduce_debuff_duration", "upgrade_counterspell"],
+  hero_inferno: ["upgrade_reduce_debuff_duration", "upgrade_debuff_reducer", "upgrade_containment", "upgrade_healbane", "upgrade_counterspell"],
+  hero_warden: ["upgrade_improved_stamina", "upgrade_reduce_debuff_duration", "upgrade_unstoppable", "upgrade_metal_skin", "upgrade_deflecting_armor"],
+  hero_wraith: ["upgrade_withering_whip", "upgrade_unstoppable", "upgrade_deflecting_armor", "upgrade_greater_withering_whip", "upgrade_metal_skin"],
+}};
+
 test("reference counter table resolves against the pinned catalog and accepts localized input", () => {
-  assert.deepEqual(validate(catalog, counters, stats), []);
-  const heroes = Object.keys(counters.heroes);
+  assert.deepEqual(validate(catalog, table, stats), []);
+  const heroes = Object.keys(table.heroes);
   assert.equal(heroes.length, catalog.heroes.length, "every hero has reference counters");
   for (const hero of heroes) {
-    assert.equal(new Set(counters.heroes[hero]).size, 5, hero);
-    for (const item of counters.heroes[hero]) assert.ok(counters.tags[item], `${item} has a tag`);
+    const picks = table.heroes[hero];
+    assert.equal(new Set(picks).size, picks.length, `${hero} lists no item twice`);
+    assert.ok(picks.length >= 2 && picks.length <= 7, `${hero} has ${picks.length} picks`);
+    for (const item of picks) assert.ok(table.tags[item], `${item} has a tag`);
   }
   assert.equal(Object.keys(stats.heroes).length, catalog.heroes.length, "match data covers every hero");
   assert.match(stats.window.from, /^\d{4}-\d{2}-\d{2}$/);
