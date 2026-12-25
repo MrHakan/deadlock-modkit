@@ -27,6 +27,7 @@ import re
 from pathlib import Path
 import tempfile
 import time
+from urllib.error import HTTPError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
@@ -39,6 +40,7 @@ LANE_SECONDS = 600
 LANE_PICKS = 3
 LANE_MAX_COST = 3200
 MAX_WINDOW_DAYS = 45
+MIN_SPLIT_SECONDS = 2 * 86400
 MIN_Z = 2.0
 PICKS_PER_HERO = 8
 TIERS = (800, 1600, 3200, 6400)
@@ -49,7 +51,7 @@ def fetch(params, cache=None, attempts=4):
         if cache else None
     if cached and cached.is_file():
         return json.loads(cached.read_text(encoding="utf-8"))
-    rows = download(params, attempts)
+    rows = download_window(params, attempts)
     if cached:
         cached.parent.mkdir(parents=True, exist_ok=True)
         cached.write_text(json.dumps(rows), encoding="utf-8")
@@ -72,11 +74,44 @@ def download(params, attempts, url=API):
             time.sleep(2 ** attempt)
 
 
+def combined(parts):
+    """Add up the rows of consecutive windows, item by item."""
+    total = {}
+    for row in (row for rows in parts for row in rows):
+        known = total.setdefault(row["item_id"], {"item_id": row["item_id"], "wins": 0, "losses": 0, "matches": 0,
+                                                  "avg_buy_time_s": 0})
+        matches = known["matches"] + row["matches"]
+        if matches:
+            known["avg_buy_time_s"] = (known["avg_buy_time_s"] * known["matches"]
+                                       + (row.get("avg_buy_time_s") or 0) * row["matches"]) / matches
+        known["matches"] = matches
+        known["wins"] += row["wins"]
+        known["losses"] += row["losses"]
+    return list(total.values())
+
+
+def download_window(params, attempts):
+    """download(), but a window too long for the API to answer in time is fetched in halves."""
+    start, end = params["min_unix_timestamp"], params["max_unix_timestamp"]
+    splittable = end - start > 2 * MIN_SPLIT_SECONDS
+    try:
+        return download(params, 2 if splittable else attempts)
+    except HTTPError as error:
+        if error.code != 504 or not splittable:
+            raise
+    middle = (start + end) // 2
+    return combined([download_window(dict(params, max_unix_timestamp=middle - 1), attempts),
+                     download_window(dict(params, min_unix_timestamp=middle), attempts)])
+
+
 def latest_gameplay_patch(catalog, patches):
-    """Return the newest patch-notes post that changes an item or a hero, or None."""
+    """Return the newest patch-notes post that changes an item or a hero, or None. Street Brawl hotfixes
+    are skipped: they change that mode's own values, so older ranked and unranked matches still count."""
     names = sorted({row[2] for row in catalog["items"]} | {row[2] for row in catalog["heroes"]}, key=len, reverse=True)
     change = re.compile(r"^\s*[-•*]?\s*(?:" + "|".join(map(re.escape, names)) + r")\s*:", re.IGNORECASE | re.MULTILINE)
     for patch in sorted(patches, key=lambda entry: entry.get("pub_date") or "", reverse=True):
+        if re.match(r"\s*street brawl\b", patch.get("title") or "", re.IGNORECASE):
+            continue
         text = html.unescape(re.sub(r"<[^>]+>", "\n", patch.get("content") or ""))
         if patch.get("pub_date") and change.search(text):
             published = datetime.fromisoformat(patch["pub_date"].replace("Z", "+00:00"))

@@ -41,10 +41,16 @@ def portrait_path(url):
     return f"s2r://panorama/{match.group(1)}{suffix}.vtex"
 
 
+def seasonal(row):
+    """Event items such as the Broker's holiday gifts. deadlock-api calls them shopable, with a price, but
+    players get them for free from a limited offer, so the HUD must not suggest buying them."""
+    return "/images/items/seasonal/" in (row.get("shop_image") or row.get("image") or "")
+
+
 def merge(english, turkish, shops=False):
     if shops:
         def eligible(row):
-            return row["shopable"] is True and row.get("disabled") is not True
+            return row["shopable"] is True and row.get("disabled") is not True and not seasonal(row)
         english = filter(eligible, english)
         turkish = filter(eligible, turkish)
     source = {row["id"]: row for row in english}
@@ -56,6 +62,8 @@ def merge(english, turkish, shops=False):
         translated = translations[identifier]
         if translated["class_name"] != row["class_name"] or not row["name"] or not translated["name"]:
             raise ValueError(f"Invalid localization for {identifier}")
+        if row["name"] == row["class_name"]:
+            print(f"Warning: {row['class_name']} has no display name yet; the HUD would show its internal name")
         entry = [identifier, row["class_name"], row["name"], translated["name"]]
         if shops:
             cost = row["cost"]

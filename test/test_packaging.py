@@ -3,6 +3,8 @@ from pathlib import Path
 from struct import unpack_from
 import tempfile
 import unittest
+from unittest import mock
+from urllib.error import HTTPError
 from xml.etree import ElementTree as ET
 from zipfile import ZipFile
 from zlib import crc32
@@ -11,7 +13,7 @@ from tools.build import ROOT, SCRIPT, STYLE, build, patch_hud
 from tools import build_olde_chat
 from tools.update_catalog import merge, write_catalog
 from tools.patch_notes import collect, format_notes
-from tools.update_counter_stats import compute, format_stats, latest_gameplay_patch, report
+from tools.update_counter_stats import compute, download_window, format_stats, latest_gameplay_patch, report
 
 STOCK = """
 <root><styles><include src="stock.vcss"/></styles><CitadelHud>
@@ -179,11 +181,13 @@ class PackagingTests(unittest.TestCase):
                     "item_slot_type": "spirit",
                     "shop_image": "https://assets-bucket.deadlock-api.com/assets-api-res/images/items/spirit/item.png"},
                    {"id": 2, "class_name": "disabled", "name": "Disabled", "shopable": True, "disabled": True}]
-        turkish = [dict(english[0], name="Eşya"), english[1]]
+        english.append(dict(english[0], id=3, class_name="gift", name="gift", shop_image="https://assets-bucket.deadlock-api.com"
+                            "/assets-api-res/images/items/seasonal/christmas/gift.png"))
+        turkish = [dict(english[0], name="Eşya"), *english[1:]]
         items = merge(english, turkish, shops=True)
         self.assertEqual(items, [[1, "item", "Item", "Eşya", 800, "spirit",
                                   "s2r://panorama/images/items/spirit/item_psd.vtex"]],
-                         "the icon is the game's own texture, not a download")
+                         "the icon is the game's own texture, and the Broker's free gifts are left out")
         with self.assertRaises(ValueError):
             merge(english, [dict(turkish[0], item_slot_type="weapon")], shops=True)
         with self.assertRaises(ValueError):
@@ -231,6 +235,27 @@ class PackagingTests(unittest.TestCase):
         self.assertEqual(latest_gameplay_patch(catalog, patches),
                          {"title": "Minor Update - 11-04-2026", "date": "2026-11-05", "timestamp": 1793854950})
         self.assertIsNone(latest_gameplay_patch(catalog, patches[:1]))
+        brawl = dict(patches[1], title="Street Brawl Hotfix - 12-19-2026", pub_date="2026-12-20T04:47:53Z")
+        self.assertEqual(latest_gameplay_patch(catalog, [brawl, *patches])["title"], "Minor Update - 11-04-2026",
+                         "a Street Brawl hotfix does not restart the window")
+
+    def test_a_window_the_api_cannot_answer_is_fetched_in_halves(self):
+        day = 86400
+        asked = []
+
+        def download(params, attempts):
+            span = (params["min_unix_timestamp"], params["max_unix_timestamp"])
+            asked.append(span)
+            if span[1] - span[0] > 5 * day:
+                raise HTTPError("url", 504, "Gateway Timeout", None, None)
+            first = span[0] == 0
+            return [{"item_id": 1, "wins": 6 if first else 1, "losses": 4 if first else 29,
+                     "matches": 10 if first else 30, "avg_buy_time_s": 100 if first else 500}]
+
+        with mock.patch("tools.update_counter_stats.download", download):
+            rows = download_window({"min_unix_timestamp": 0, "max_unix_timestamp": 10 * day}, 4)
+        self.assertEqual(asked, [(0, 10 * day), (0, 5 * day - 1), (5 * day, 10 * day)])
+        self.assertEqual(rows, [{"item_id": 1, "wins": 7, "losses": 33, "matches": 40, "avg_buy_time_s": 400}])
 
     def test_lane_counters_and_buy_minutes(self):
         catalog = {"items": [[1, "a", "A", "A", 800, "weapon"], [2, "b", "B", "B", 800, "spirit"],
