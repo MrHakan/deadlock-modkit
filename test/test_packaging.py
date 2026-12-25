@@ -19,6 +19,9 @@ STOCK = """
 <root><styles><include src="stock.vcss"/></styles><CitadelHud>
   <CitadelHudTopBar id="TopBar"/>
   <CitadelHudHeroShop id="CitadelHudHeroShop"/>
+  <PopupManager id="PopupManager"/>
+  <CitadelContextMenuManager id="ContextMenuManager"/>
+  <CitadelTooltipManager id="TooltipManager"/>
 </CitadelHud></root>
 """
 
@@ -109,6 +112,14 @@ class PackagingTests(unittest.TestCase):
         self.assertIsNotNone(root.find(".//*[@id='DCIAlertText']"))
         self.assertIsNotNone(root.find(".//*[@id='DCIImpact3']"))
         self.assertIsNone(root.find(".//*[@id='DCIRow4']"))
+
+    def test_popups_menus_and_tooltips_draw_over_the_counter_panel(self):
+        # The panel sits just above the ability bar, where the ability descriptions open.
+        order = [panel.get("id") for panel in ET.fromstring(patch_hud(STOCK)).find("CitadelHud")]
+        self.assertEqual(order, ["TopBar", "CitadelHudHeroShop", "DCIRoot",
+                                 "PopupManager", "ContextMenuManager", "TooltipManager"])
+        with self.assertRaises(ValueError):
+            patch_hud(STOCK.replace('id="TooltipManager"', 'id="Tooltips"'))
 
     def test_patch_refuses_an_incompatible_or_already_patched_layout(self):
         with self.assertRaises(ValueError):

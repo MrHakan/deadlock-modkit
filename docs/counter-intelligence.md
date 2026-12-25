@@ -46,7 +46,7 @@ Counter sites take one of two approaches, and this mod combines both:
 
 ## How it reads the game
 
-The suggestion panel sits above the ability bar on the scoreboard and below Quick Buy on the left side of the shop. Everything comes from what the game already shows you, mostly the top bar (panel names from Valve's interface files, as published by [GameTracking-Deadlock](https://github.com/SteamTracking/GameTracking-Deadlock)):
+The suggestion panel sits above the ability bar on the scoreboard and below Quick Buy on the left side of the shop. The game's popups, menus and tooltips draw over it, so the ability descriptions on the scoreboard stay readable. Everything comes from what the game already shows you, mostly the top bar (panel names from Valve's interface files, as published by [GameTracking-Deadlock](https://github.com/SteamTracking/GameTracking-Deadlock)):
 
 - Both teams' heroes come from the player cards, including their rendered hero names. The card marked `LocalPlayer` identifies your side, and enemy cards marked `IsInLocalPlayerLane` are your lane opponents.
 - Your spendable souls come from the shop or HUD balance (`CurrentGoldAmount`), and the match time from the top bar clock (`GameTime`).
