@@ -6,16 +6,13 @@
 <title>dlmod: Item Trainer</title>
 <link rel="stylesheet" href="trainer.css">
 </head>
-<body>
-<header id="top"></header>
-<main>
-  <aside id="left"></aside>
-  <section id="middle">
-    <div id="arena"><div id="plates"></div><div id="veil"></div><div id="notes"></div></div>
-    <div id="bar"></div>
-  </section>
-  <aside id="right"><nav id="tabs"></nav><div id="page"></div></aside>
-</main>
+<body data-slot="weapon">
+<main id="arena"><div id="veil"></div><div id="plates"></div></main>
+<section id="card"></section>
+<nav id="tools"></nav>
+<div id="notes" aria-live="polite"></div>
+<div id="dock"><span id="why" role="status"></span><div id="bar"></div></div>
+<aside id="drawer" inert></aside>
 <dialog id="shop"></dialog>
 <script type="importmap">
 { "imports": {

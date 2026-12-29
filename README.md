@@ -75,9 +75,9 @@ Putting a character that looks nothing like the hero into the game showed how De
 
 ## Try items without the game
 
-`dlmod trainer` (or `t` in dlmod) opens a small arena in your browser. Put items on any hero at any level, place enemies and teammates, and have them shoot, melee or use any ability. For every item the page shows what it does to you, a teammate and an enemy, how an imbue changes the ability, and the fight through the other team's eyes. *Rank all items here* tries the whole shop on your scenario.
+`dlmod trainer` (or `t` in dlmod) opens a small arena in your browser. Put items on any hero at any level, place enemies and teammates, and have them shoot, melee or use any ability. For every item the page shows what it does to you, a teammate and an enemy, how an imbue changes the ability, and the fight through the other team's eyes. *Compare* can try the whole shop in your scene.
 
-[![An item tried on three enemies in the trainer](docs/images/trainer.png)](docs/trainer.md)
+[![Tesla Bullets tried on three enemies in the trainer](docs/images/trainer.png)](docs/trainer.md)
 
 ## Speak like a gentleman in chat
 

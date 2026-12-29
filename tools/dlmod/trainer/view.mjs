@@ -5,8 +5,8 @@
 
 let THREE, loader, cloneRigged, OrbitControls;
 const CLIPS = { idle: ["weapon_idle", "out_of_combat_idle", "idle"], run: ["weapon_run_n", "run_n", "weapon_walk_n"], shoot: ["weapon_shoot"], melee: ["melee_quick_1", "melee_hit"], jump: ["jump"] };
-const TEAM = { me: 0xe8b04b, ally: 0x6fb7e8, enemy: 0xe0705f };
-const KIND = { bullet: "#f3d9a2", spirit: "#c79bff", melee: "#ffb36b", pure: "#ffffff", heal: "#8fe39b" };
+const TEAM = { me: 0xfff8ea, ally: 0x1f56b8, enemy: 0xb01e1a };
+const KIND = { bullet: "#fff8ea", spirit: "#dcc4ff", melee: "#ffc98a", pure: "#ffffff", heal: "#a9f0a0" };
 
 export async function load3D() {
   THREE = await import("three");
@@ -190,22 +190,25 @@ class Figure { // stands in until, or in case, no model loads
 // --- the arena ---
 export class View {
   constructor(el, options) {
-    this.el = el; this.o = options; this.actors = new Map(); this.fx = []; this.zones = new Map(); this.icons = new Map(); this.sums = new Map(); this.pov = null;
+    this.el = el; this.o = options; this.actors = new Map(); this.fx = []; this.zones = new Map(); this.icons = new Map(); this.sums = new Map(); this.pov = null; this.focus = null; this.clock = 0; this.pad = { left: 0, right: 0, bottom: 0 };
     const r = this.renderer = new THREE.WebGLRenderer({ antialias: true });
     r.setPixelRatio(Math.min(devicePixelRatio, 2)); r.outputColorSpace = THREE.SRGBColorSpace; r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFSoftShadowMap;
     el.prepend(r.domElement);
-    const scene = this.scene = new THREE.Scene(); scene.background = new THREE.Color(0x1d2027); scene.fog = new THREE.Fog(0x1d2027, 45, 120);
-    this.camera = new THREE.PerspectiveCamera(42, 1, 0.1, 400); this.camera.position.set(-7, 6.5, 11);
-    scene.add(new THREE.HemisphereLight(0xfff1dc, 0x3a3f4d, 2.1));
-    const sun = new THREE.DirectionalLight(0xffe9c8, 2.2); sun.position.set(-12, 22, 14); sun.castShadow = true;
+    const scene = this.scene = new THREE.Scene(); this.color = new THREE.Color(options.floor()); scene.background = this.color; scene.fog = new THREE.Fog(this.color, 45, 120); scene.fog.color = this.color;
+    this.camera = new THREE.PerspectiveCamera(36, 1, 0.1, 400);
+    this.sky = new THREE.HemisphereLight(0xffffff, 0x888888, 2.6); scene.add(this.sky);
+    const sun = new THREE.DirectionalLight(0xfff1dc, 2.4); sun.position.set(-12, 22, 14); sun.castShadow = true;
     sun.shadow.mapSize.set(2048, 2048); Object.assign(sun.shadow.camera, { left: -30, right: 30, top: 30, bottom: -30, far: 70 }); scene.add(sun);
-    const floor = new THREE.Mesh(new THREE.CircleGeometry(75, 72), new THREE.MeshStandardMaterial({ color: 0x333944, roughness: 0.95 }));
+    // One seamless sheet of the item's color: floor and sky are the background, only shadows and range arcs show on it.
+    const floor = new THREE.Mesh(new THREE.CircleGeometry(75, 72), new THREE.ShadowMaterial({ color: 0x1b1513, opacity: 0.3 }));
     floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; scene.add(floor);
-    const grid = new THREE.GridHelper(150, 30, 0x5b6272, 0x454b58); grid.position.y = 0.01; scene.add(grid); // a line every 5 m
+    this.arcs = new THREE.Group(); this.arcs.rotation.x = -Math.PI / 2; this.arcs.position.y = 0.01; scene.add(this.arcs); // every 5 m from you
+    for (let m = 5; m <= 40; m += 5) this.arcs.add(new THREE.Mesh(new THREE.RingGeometry(m - 0.025, m + 0.025, 128), new THREE.MeshBasicMaterial({ color: 0x1b1513, transparent: true, opacity: m % 10 ? 0.1 : 0.2, depthWrite: false })));
     this.controls = new OrbitControls(this.camera, r.domElement);
     Object.assign(this.controls, { enableDamping: true, maxPolarAngle: 1.52, minDistance: 3, maxDistance: 70 }); this.controls.target.set(4, 1, 0);
     this.numbers = document.createElement("div"); this.numbers.className = "numbers"; el.append(this.numbers);
-    const size = () => { const b = el.getBoundingClientRect(); if (!b.width || !b.height) return; r.setSize(b.width, b.height); this.camera.aspect = b.width / b.height; this.camera.updateProjectionMatrix(); };
+    const size = () => { const b = el.getBoundingClientRect(); if (!b.width || !b.height) return; r.setSize(b.width, b.height); this.camera.aspect = b.width / b.height; this.inset(this.pad); };
+    this.controls.addEventListener("start", () => { this.goal = null; this.held = true; });
     new ResizeObserver(size).observe(el); size();
   }
 
@@ -221,11 +224,34 @@ export class View {
       Object.assign(a, { melee: null, cast: null, x: u.x, z: u.y, px: u.x, pz: u.y, shot: -9, y: 0, fall: 0, scale: 1 });
     }
   }
-  frame(units) { // looks at all of them
-    const box = new THREE.Box3(); for (const u of units) box.expandByPoint(V().set(u.x, 1, u.y));
-    this.middle = null;
-    const c = box.getCenter(V()), span = Math.max(9.5, box.getSize(V()).length() * 1.15);
-    this.controls.target.copy(c); this.camera.position.set(c.x - span * 0.5, 1.8 + span * 0.42, c.z + span * 0.95);
+  // inset says how much of the picture's edges lies under the page: the camera keeps clear of it.
+  inset(pad) {
+    const moved = ["left", "right", "bottom"].some(k => pad[k] !== this.pad[k]); this.pad = pad;
+    const { clientWidth: w, clientHeight: h } = this.renderer.domElement;
+    if (w && h) this.camera.setViewOffset(w, h, (pad.right - pad.left) / 2, pad.bottom / 2, w, h);
+    if (moved && this.shot && !this.held) this.frame(...this.shot);
+  }
+  // frame steps back until all of them fit, with room for the names over them; id is who the card is about.
+  frame(units, id) {
+    this.shot = [units, id]; this.held = false; this.middle = null;
+    const box = new THREE.Box3(), spots = units.flatMap(u => [V().set(u.x, 0, u.y), V().set(u.x, 3.1, u.y)]); for (const p of spots) box.expandByPoint(p);
+    const el = this.renderer.domElement, w = el.clientWidth, h = el.clientHeight, one = units.length > 1 && units.find(u => u.id === id), target = box.getCenter(V());
+    if (one) target.lerp(V().set(one.x, target.y, one.y), 0.15);
+    const eye = this.camera.clone(), top = w > 820 ? 90 : 62;
+    const fits = (away, d) => {
+      eye.position.copy(target).addScaledVector(away, d); eye.lookAt(target); eye.updateMatrixWorld();
+      return spots.every(p => { const q = p.clone().project(eye), x = (q.x + 1) / 2 * w, y = (1 - q.y) / 2 * h; return q.z < 1 && x > this.pad.left + 76 && x < w - this.pad.right - 76 && y > top && y < h - this.pad.bottom - 24; });
+    };
+    // Of a few sides to look from, the one that keeps them furthest apart.
+    let best = null;
+    for (const [x, z] of [[-0.45, 0.84], [-0.72, 0.62], [-0.15, 0.94], [-0.72, -0.62]]) {
+      const away = V().set(x, 0.32, z).normalize(); let d = 8; while (d < 90 && !fits(away, d)) d *= 1.05;
+      const at = units.map(u => V().set(u.x, 1, u.y).project(eye)); let apart = 9;
+      at.forEach((p, i) => at.slice(i + 1).forEach(q => { apart = Math.min(apart, Math.hypot((p.x - q.x) * w / h, p.y - q.y)); }));
+      if (!best || apart > best.apart * 1.25) best = { apart, at: V().copy(target).addScaledVector(away, d) };
+    }
+    this.goal = { target, at: best.at };
+    if (!this.placed || matchMedia("(prefers-reduced-motion: reduce)").matches) { this.placed = true; this.controls.target.copy(target); this.camera.position.copy(this.goal.at); this.goal = null; }
   }
 
   actor(u) {
@@ -267,22 +293,22 @@ export class View {
   }
   icon(img, id, size = 0.62) { // an item's or ability's picture pops up over a unit
     if (!img) return;
-    const key = id + img, now = performance.now();
+    const key = id + img, now = this.clock;
     if ((this.icons.get(key) || 0) > now) return;
-    this.icons.set(key, now + 500);
+    this.icons.set(key, now + 1.2);
     const tex = (this.textures ||= new Map()).get(img) || this.textures.set(img, new THREE.TextureLoader().setCrossOrigin("anonymous").load(this.o.assets + img, x => { x.colorSpace = THREE.SRGBColorSpace; })).get(img);
-    const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false })), side = (Math.random() - 0.5) * 1.1;
+    const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false })), side = Math.random() * 0.4;
     s.renderOrder = 5;
-    this.add(s, 1.1, k => { const p = this.chest(id, 2.3 + k * 0.9); s.position.set(p.x + side, p.y, p.z); s.scale.setScalar(size * Math.min(1, k * 8 + 0.3) * Math.min(1, this.camera.position.distanceTo(s.position) / 11)); s.material.opacity = k > 0.6 ? (1 - k) / 0.4 : 1; });
+    this.add(s, 1.1, k => { const p = this.chest(id, 1.5 + k * 0.7); s.position.set(p.x, p.y, p.z).addScaledVector(V().setFromMatrixColumn(this.camera.matrixWorld, 0), 1 + side); s.scale.setScalar(size * Math.min(1, k * 8 + 0.3) * Math.min(1, this.camera.position.distanceTo(s.position) / 11)); s.material.opacity = k > 0.6 ? (1 - k) / 0.4 : 1; });
   }
   number(id, kind, amount, crit) {
-    const key = id + kind + (crit ? "!" : ""), row = this.sums.get(key), now = performance.now();
-    if (row && now - row.at < 260) { row.v += amount; row.el.textContent = (kind === "heal" ? "+" : "") + Math.round(row.v); return; }
+    const key = id + kind, row = this.sums.get(key), now = this.clock;
+    if (row && now - row.at < 0.6) { row.v += amount; if (crit) row.el.className = "crit"; row.el.textContent = (kind === "heal" ? "+" : "") + Math.round(row.v); return; }
     const el = document.createElement("span"); el.style.color = KIND[kind]; if (crit) el.className = "crit";
     el.textContent = (kind === "heal" ? "+" : "") + Math.round(amount); this.numbers.append(el);
     this.sums.set(key, { v: amount, at: now, el });
-    const side = (Math.random() - 0.5) * 60;
-    this.fx.push({ t: 0, dur: 0.9, update: k => { const p = this.project(this.chest(id, 1.9)); el.style.opacity = !p.on ? 0 : k > 0.6 ? (1 - k) / 0.4 : 1; el.style.transform = `translate(${p.x + side}px, ${p.y - 10 - k * 46}px) translate(-50%,-50%)`; }, end: () => el.remove() });
+    const side = { bullet: -46, spirit: 46, melee: 0, pure: 0, heal: -70 }[kind];
+    this.fx.push({ t: 0, dur: 1.15, update: k => { const p = this.project(this.chest(id, 1.7)); el.style.opacity = !p.on ? 0 : k > 0.6 ? (1 - k) / 0.4 : 1; el.style.transform = `translate(${p.x + side}px, ${p.y + 14 - k * 74}px) translate(-50%,-50%)`; }, end: () => el.remove() });
   }
   project(v) {
     const p = v.clone().project(this.camera), b = this.renderer.domElement;
@@ -295,28 +321,28 @@ export class View {
     const img = e.src && this.o.picture(e.src), kind = e.src && this.o.kind(e.src);
     if (e.type === "shot" && from) {
       from.shot = sim.time;
-      if (this.shown(e.from) || this.shown(e.to)) { const a = this.chest(e.from, 1.5), b = this.chest(e.to, e.crit ? 1.95 : 1.35); if (e.miss) b.add(V().set(0.7, 0.5, 0.7)); this.line(a, b, e.crit ? 0xffb347 : 0xfbe7b5, 0.09, 0.018); }
+      if (this.shown(e.from) || this.shown(e.to)) { const a = this.chest(e.from, 1.5), b = this.chest(e.to, e.crit ? 1.95 : 1.35); if (e.miss) b.add(V().set(0.7, 0.5, 0.7)); this.line(a, b, e.crit ? 0xffffff : 0xfff8ea, 0.09, 0.02); }
     } else if (e.type === "melee" && from) from.melee = { t: 0, dur: e.heavy ? 0.6 : 0.35 };
     else if (e.type === "cast" && from) {
       from.cast = { t: 0, slot: e.slot, dur: 0.55 }; this.icon(img, e.from, e.ult ? 1 : 0.75);
-      const color = new THREE.Color(...(this.o.color(e.src) || [200, 160, 90]).map(c => c / 255));
+      const color = new THREE.Color(...(this.o.color(e.src) || [255, 248, 234]).map(c => c / 255));
       this.ring(from.root.position.x, from.root.position.z, e.ult ? 2.6 : 1.4, color, 0.5);
       if (to && to !== from && this.shown(e.from)) { const m = new THREE.Mesh(new THREE.SphereGeometry(e.ult ? 0.3 : 0.17, 14, 10), new THREE.MeshBasicMaterial({ color, transparent: true })), a = this.chest(e.from, 1.5); this.add(m, 0.4, k => m.position.copy(a).lerp(this.chest(e.to), Math.min(1, k * 1.1))); }
-    } else if (e.type === "use") { this.icon(img, e.from, 0.95); if (to && to !== from) this.line(this.chest(e.from), this.chest(e.to), 0xe8b04b, 0.45, 0.04); }
+    } else if (e.type === "use") { this.icon(img, e.from, 0.95); if (to && to !== from) this.line(this.chest(e.from), this.chest(e.to), 0xfff8ea, 0.45, 0.04); }
     else if (e.type === "damage" && to && e.amount >= 0.5) {
-      const mine = !this.pov || this.pov === e.from || this.pov === e.to;
+      const eyes = this.pov || (this.actors.size > 3 && "me"), mine = !eyes || eyes === e.from || eyes === e.to; // in a crowd only your own numbers
       if (mine && this.shown(e.to)) this.number(e.to, e.kind, e.amount, e.crit);
-      if (kind === "item" && !e.dot) this.icon(img, e.to);
-    } else if (e.type === "heal" && to && e.amount >= 1) { this.number(e.to, "heal", e.amount); if (kind === "item") this.icon(img, e.to); }
-    else if (e.type === "effect" && to && !e.quiet && kind === "item") this.icon(img, e.to);
-    else if (e.type === "barrier" && to) { this.icon(kind === "item" && img, e.to); this.ring(to.root.position.x, to.root.position.z, 1.6, 0xd8c08a, 0.5); }
-    else if ((e.type === "proc" || e.type === "strike") && to) { this.icon(img, e.to); if (e.type === "strike") { const p = this.chest(e.to, 0); this.line(p.clone().setY(16), p, 0xbfd8ff, 0.4, 0.09); } }
-    else if (e.type === "area") { const at = this.actors.get(e.at); if (at) this.ring(at.root.position.x, at.root.position.z, Math.min(e.radius, 60), e.good ? 0x8fe39b : 0xc79bff); }
-    else if (e.type === "beam" && this.actors.get(e.at) && to) this.line(this.chest(e.at), this.chest(e.to), e.good ? 0x8fe39b : 0x9fc4ff, 0.35, 0.05);
+      if (e.src === this.focus && !e.dot) this.icon(img, e.to);
+    } else if (e.type === "heal" && to && e.amount >= 1) { if (this.actors.size < 4 || e.to === "me" || e.from === "me") this.number(e.to, "heal", e.amount); if (e.src === this.focus) this.icon(img, e.to); }
+    else if (e.type === "effect" && to && !e.quiet && e.src === this.focus) this.icon(img, e.to);
+    else if (e.type === "barrier" && to) { this.icon(e.src === this.focus && img, e.to); this.ring(to.root.position.x, to.root.position.z, 1.6, 0xd8c08a, 0.5); }
+    else if ((e.type === "proc" || e.type === "strike") && to) { if (e.src === this.focus) this.icon(img, e.to); if (e.type === "strike") { const p = this.chest(e.to, 0); this.line(p.clone().setY(16), p, 0xbfd8ff, 0.4, 0.09); } }
+    else if (e.type === "area") { const at = this.actors.get(e.at); if (at) this.ring(at.root.position.x, at.root.position.z, Math.min(e.radius, 60), e.good ? 0xe9ffe0 : 0x4a2391); }
+    else if (e.type === "beam" && this.actors.get(e.at) && to) this.line(this.chest(e.at), this.chest(e.to), e.good ? 0xe9ffe0 : 0xffffff, 0.35, 0.05);
     else if (e.type === "parry" && from) this.ring(from.root.position.x, from.root.position.z, 2, 0xffffff, 0.45);
     else if (e.type === "parryup" && from) this.ring(from.root.position.x, from.root.position.z, 1, 0xffffff, 0.3);
     else if (e.type === "zone") {
-      const g = new THREE.Group(), color = 0xb06be0;
+      const g = new THREE.Group(), color = 0x4a2391;
       const disc = new THREE.Mesh(new THREE.CircleGeometry(e.radius, 72), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.16, depthWrite: false })), edge = new THREE.Mesh(new THREE.RingGeometry(e.radius - 0.08, e.radius, 90), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.8, depthWrite: false }));
       g.add(disc, edge); g.rotation.x = -Math.PI / 2; g.position.set(e.x || 0, 0.05, e.y || 0); this.scene.add(g);
       this.zones.set(e, { obj: g, until: sim.time + e.dur, on: e.on });
@@ -325,6 +351,8 @@ export class View {
 
   // draw shows the simulation as it stands; k is how far it is to the next step.
   draw(sim, dt, running) {
+    if (running) this.clock += dt;
+    this.color.lerp((this.want ||= new THREE.Color()).set(this.o.floor()), 1 - Math.exp(-dt * 6)); this.sky.groundColor.copy(this.color);
     const viewer = this.pov && sim.unit(this.pov);
     for (const u of sim.units) {
       const a = this.actors.get(u.id);
@@ -368,18 +396,24 @@ export class View {
     if (running) for (const f of [...this.fx]) { f.t += dt; const k = Math.min(1, f.t / f.dur); f.update?.(k); if (k >= 1) { this.fx.splice(this.fx.indexOf(f), 1); if (f.obj) this.scene.remove(f.obj); f.end?.(); } }
     if (viewer) {
       const a = this.actors.get(viewer.id), f = V().set(Math.sin(a.yaw), 0, Math.cos(a.yaw)), right = V().set(-f.z, 0, f.x);
-      const want = V().copy(a.root.position).addScaledVector(f, -4.8).addScaledVector(right, 1.5).add(V().set(0, 3, 0));
-      this.camera.position.lerp(want, 1 - Math.exp(-dt * 7)); this.controls.target.copy(a.root.position).addScaledVector(f, 7).add(V().set(0, 1.3, 0)); this.camera.lookAt(this.controls.target);
+      const want = V().copy(a.root.position).addScaledVector(f, -6.6).addScaledVector(right, 2.6).add(V().set(0, 3.3, 0));
+      this.camera.position.lerp(want, 1 - Math.exp(-dt * 7)); this.controls.target.copy(a.root.position).addScaledVector(f, 7).add(V().set(0, 2.1, 0)); this.camera.lookAt(this.controls.target);
       const dark = viewer.effects.find(e => e.dark); this.scene.fog.near = dark ? 3 : 45; this.scene.fog.far = dark ? dark.dark + 4 : 120;
-    } else { this.scene.fog.near = 45; this.scene.fog.far = 120; this.follow(dt); this.controls.update(); }
+    } else { this.scene.fog.near = 45; this.scene.fog.far = 120; this.follow(dt); this.glide(dt); this.controls.update(); }
     this.controls.enabled = !viewer;
     this.renderer.render(this.scene, this.camera);
+  }
+  glide(dt) { // to where frame wants the camera, unless a hand takes it first
+    const g = this.goal; if (!g) return;
+    const k = 1 - Math.exp(-dt * 6); this.controls.target.lerp(g.target, k); this.camera.position.lerp(g.at, k);
+    if (this.camera.position.distanceTo(g.at) < 0.02) this.goal = null;
   }
   // follow keeps the fight in view as it moves, without taking the camera out of anybody's hand.
   follow(dt) {
     const c = V(); for (const a of this.actors.values()) c.add(a.root.position); c.divideScalar(this.actors.size || 1).setY(0);
     const go = c.clone().sub(this.middle ||= c.clone()).multiplyScalar(1 - Math.exp(-dt * 3));
-    this.middle.add(go); this.camera.position.add(go); this.controls.target.add(go);
+    this.middle.add(go); this.camera.position.add(go); this.controls.target.add(go); if (this.goal) { this.goal.at.add(go); this.goal.target.add(go); }
+    const me = this.actors.get("me"); if (me) this.arcs.position.set(me.root.position.x, 0.01, me.root.position.z);
   }
   // ahead is the direction "forward" on the floor, for moving with the keys.
   ahead() { const d = V(); this.camera.getWorldDirection(d); const n = Math.hypot(d.x, d.z) || 1; return [d.x / n, d.z / n]; }
