@@ -576,6 +576,8 @@ func (t *tui) press(k key) bool {
 			t.openSounds()
 		case 'm':
 			t.openStudio()
+		case 't':
+			t.openTrainer()
 		case '[':
 			t.moveInOrder(-1)
 		case ']':
@@ -869,22 +871,44 @@ func (t *tui) toggleKeys() {
 // openStudio starts the model studio in the background the first time and opens it in the
 // browser; it runs until dlmod quits.
 func (t *tui) openStudio() {
-	t.notes = nil
-	if t.studioURL == "" {
-		t.busy = "Starting the model studio…"
-		t.render()
-		url, serve, _, err := startStudio(t.game)
-		t.busy = ""
-		if err != nil {
-			t.note(toneBad, err.Error())
-			return
-		}
-		go serve()
-		t.studioURL = url
+	if !t.startStudio("Starting the model studio…") {
+		return
 	}
 	t.note(toneGood, "The model studio is open in your browser: "+t.studioURL)
 	t.note(toneInfo, "It runs while dlmod is open. Pick a hero there and drop a .glb, .gltf or .obj on it.")
 	if err := openInPlayer(t.studioURL); err != nil {
+		t.note(toneWarn, "Open the address above in your browser.")
+	}
+}
+
+// startStudio serves the studio, which has the item trainer too, unless it already runs.
+func (t *tui) startStudio(busy string) bool {
+	t.notes = nil
+	if t.studioURL != "" {
+		return true
+	}
+	t.busy = busy
+	t.render()
+	url, serve, _, err := startStudio(t.game)
+	t.busy = ""
+	if err != nil {
+		t.note(toneBad, err.Error())
+		return false
+	}
+	go serve()
+	t.studioURL = url
+	return true
+}
+
+// openTrainer opens the item trainer in the browser.
+func (t *tui) openTrainer() {
+	if !t.startStudio("Starting the item trainer…") {
+		return
+	}
+	url := trainerURL(t.studioURL)
+	t.note(toneGood, "The item trainer is open in your browser: "+url)
+	t.note(toneInfo, "It runs while dlmod is open and does not need the game: pick a scenario, a hero, a level and items.")
+	if err := openInPlayer(url); err != nil {
 		t.note(toneWarn, "Open the address above in your browser.")
 	}
 }
@@ -1415,7 +1439,7 @@ func (t *tui) drawBottom(c *canvas, compact bool) {
 	case modeSounds:
 		hints = t.soundHints()
 	default:
-		hints = [][2]string{{"↑↓", "select"}, {"Space", "on/off"}, {"b", "browse online"}, {"s", "sounds"}, {"m", "model studio"},
+		hints = [][2]string{{"↑↓", "select"}, {"Space", "on/off"}, {"b", "browse online"}, {"s", "sounds"}, {"m", "model studio"}, {"t", "item trainer"},
 			{"i", "install"}, {"d", "delete"}, {"f", "profiles"}, {"u", "update HUD"}, {"r", "repair"}, {"c", "check"}, {"p", "play"},
 			{"?", "help"}, {"q", "quit"}}
 	}
@@ -1493,6 +1517,7 @@ func (t *tui) drawHelp(c *canvas) {
 		{"b", "browse mods online (the Deadlock Mod Manager catalog, from GameBanana) and install them"},
 		{"s", "sounds: listen to any game sound and replace it with your own .wav or .mp3"},
 		{"m", "model studio: put your own 3D model on a hero, in your browser"},
+		{"t", "item trainer: see what every item does to you, a teammate and an enemy, in your browser, without the game"},
 		{"i", "install a mod; dragging a .zip, .rar, .7z or .vpk file into the window works too"},
 		{"d  Delete", "delete the selected mod"},
 		{"[  ]", "load the selected mod earlier or later; when mods change the same file, the earlier one wins"},

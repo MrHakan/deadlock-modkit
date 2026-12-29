@@ -189,6 +189,8 @@ func (s *studio) routes() http.Handler {
 			json.NewEncoder(w).Encode(result)
 		})
 	}
+	mux.HandleFunc("/trainer/", trainerPage)
+	api("trainer", s.trainerGame)
 	api("heroes", s.heroes)
 	api("hero", s.loadHero)
 	api("upload", s.upload)

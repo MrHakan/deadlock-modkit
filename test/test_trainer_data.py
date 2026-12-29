@@ -1,0 +1,96 @@
+import contextlib
+import io
+import json
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+from update_trainer_data import ASSETS, assemble, number, text, write  # noqa: E402
+
+PICTURE = ASSETS + "images/x.webp"
+
+
+def upgrade(**more):
+    row = {
+        "id": 1, "class_name": "upgrade_sample", "name": "Sample", "type": "upgrade", "shopable": True, "cost": 800,
+        "item_tier": 1, "item_slot_type": "weapon", "activation": "passive", "shop_image_webp": PICTURE,
+        "properties": {
+            "BonusFireRate": {"value": "9", "label": "Fire Rate", "prefix": "{s:sign}", "postfix": "%", "provided_property_type": "MODIFIER_VALUE_FIRE_RATE"},
+            "Damage": {"value": "12m", "label": "Damage", "usage_flags": ["x"], "scale_function": {"class_name": "scale_function_tech_damage", "stat_scale": 0.5}},
+            "Nothing": {"value": "0", "label": "Nothing"}, "WeaponPower": {"value": 3},
+        },
+        "tooltip_sections": [
+            {"section_type": "innate", "section_attributes": [{"properties": ["BonusFireRate"]}]},
+            {"section_type": "passive", "section_attributes": [{"loc_string": "Deals <span>12</span> damage .", "elevated_properties": ["Damage"]}]},
+        ],
+    }
+    return {**row, **more}
+
+
+def catalog(language):
+    ability = {"type": "ability", "properties": {"AbilityCooldown": {"value": "20"}, "Extra": {"value": "0"}}, "image_webp": PICTURE,
+               "upgrades": [{"property_upgrades": [{"name": "Extra", "bonus": "5"}, {"name": "Extra", "bonus": 0.2, "upgrade_type": "EAddToScale"}]}],
+               "behaviours": ["CITADEL_ABILITY_BEHAVIOR_NO_TARGET"], "description": {"desc": "Does it."}}
+    abilities = [{**ability, "id": 10 + n, "class_name": f"ability_{n}", "name": f"{language} {n}"} for n in range(1, 5)]
+    gun = {"id": 20, "class_name": "gun", "name": "Gun", "type": "weapon", "weapon_info": {"bullet_damage": 5, "damage_falloff_start_range": 1000}}
+    items = [upgrade(name=f"{language} item"), upgrade(id=2, shopable=False), upgrade(id=3, disabled=True), gun, *abilities]
+    hero = {
+        "id": 1, "class_name": "hero_sample", "name": f"{language} hero", "starting_stats": {"max_health": {"value": 700}},
+        "items": {"weapon_primary": "gun", **{f"signature{n}": f"ability_{n}" for n in range(1, 5)}},
+        "standard_level_up_upgrades": {"MODIFIER_VALUE_TECH_POWER": 1.1}, "images": {"icon_hero_card_webp": PICTURE},
+        "models": {"hero_select": ASSETS + "models/x.glb"},
+        "level_info": {"1": {"required_gold": 0}, "2": {"required_gold": 400, "use_standard_upgrade": True, "bonus_currencies": ["EAbilityPoints"]}},
+        "cost_bonuses": {slot: [{"gold_threshold": 800, "bonus": 7}] for slot in ("weapon", "vitality", "spirit")},
+    }
+    broken = {**hero, "id": 2, "name": "No kit", "items": {"weapon_primary": "gun"}}
+    return items, [hero, broken]
+
+
+class TrainerDataTest(unittest.TestCase):
+    def setUp(self):
+        english, turkish = catalog("English"), catalog("Turkish")
+        with contextlib.redirect_stdout(io.StringIO()):  # it warns about the hero without abilities
+            self.data = assemble(7000, (english[0], turkish[0]), (english[1], turkish[1]))
+
+    def test_values_and_texts(self):
+        self.assertEqual([number(v) for v in ("13m", "-20", 0.5, "1.5s", "fast", None, True)], [13, -20, 0.5, 1.5, None, None, None])
+        self.assertEqual(text("<b>Up</b> to&nbsp;5 .<br>Then"), "Up to 5. Then")
+
+    def test_items(self):
+        self.assertEqual([i["cls"] for i in self.data["items"]], ["upgrade_sample"])  # what cannot be bought stays out
+        item = self.data["items"][0]
+        self.assertEqual(item["name"], ["English item", "Turkish item"])
+        self.assertEqual(item["img"], "images/x.webp")
+        self.assertEqual(set(item["props"]), {"BonusFireRate", "Damage"})
+        self.assertEqual(item["props"]["BonusFireRate"] | {"l": 0}, {"v": 9, "t": "FIRE_RATE", "l": 0, "i": 1})
+        self.assertEqual(item["props"]["Damage"]["s"], [0.5, "sp", []])
+        self.assertEqual(item["props"]["Damage"]["c"], 1)
+        self.assertEqual(item["text"][1], ["passive", "Deals 12 damage.", "Deals 12 damage.", ["Damage"]])
+
+    def test_heroes(self):
+        self.assertEqual([h["name"][0] for h in self.data["heroes"]], ["English hero"])  # one without abilities stays out
+        hero = self.data["heroes"][0]
+        self.assertEqual((hero["gun"]["damage"], hero["gun"]["falloff"][0], hero["model"]), (5, 25.4, "models/x.glb"))
+        self.assertEqual(hero["perBoon"], {"TECH_POWER": 1.1})
+        self.assertEqual(self.data["levels"], [[0, 0, 0], [400, 1, 1]])
+        ability = self.data["abilities"]["ability_1"]
+        self.assertEqual(ability["up"], [[["Extra", 5], ["Extra", 0.2, "scale"]]])
+        self.assertEqual(ability["props"]["Extra"]["v"], 0)  # kept: an upgrade changes it
+
+    def test_write(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "data.json"
+            write(path, self.data)
+            self.assertEqual(json.loads(path.read_text(encoding="utf-8")), self.data)
+
+    def test_bundled_data_is_for_the_catalog_build_or_older(self):
+        root = Path(__file__).resolve().parents[1]
+        trainer = json.loads((root / "tools/dlmod/trainer/data.json").read_text(encoding="utf-8"))
+        catalog_build = json.loads((root / "src/catalog.json").read_text(encoding="utf-8"))["clientVersion"]
+        self.assertLessEqual(trainer["clientVersion"], catalog_build)
+
+
+if __name__ == "__main__":
+    unittest.main()

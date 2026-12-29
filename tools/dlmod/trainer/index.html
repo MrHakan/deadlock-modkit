@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>dlmod: Item Trainer</title>
+<link rel="stylesheet" href="trainer.css">
+</head>
+<body>
+<header id="top"></header>
+<main>
+  <aside id="left"></aside>
+  <section id="middle">
+    <div id="arena"><div id="plates"></div><div id="veil"></div><div id="notes"></div></div>
+    <div id="bar"></div>
+  </section>
+  <aside id="right"><nav id="tabs"></nav><div id="page"></div></aside>
+</main>
+<dialog id="shop"></dialog>
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+} }
+</script>
+<script type="module" src="app.mjs"></script>
+</body>
+</html>

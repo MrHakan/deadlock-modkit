@@ -170,6 +170,7 @@ This follows [Deadlock Playground](https://github.com/juliancz-a/deadlock-playgr
 | `dlmod profile save <name>` / `use <name>` / `delete <name>` | Remember which mods are on, switch on exactly that set later (everything else is switched off, not deleted), or forget a profile. `dlmod profile` lists them. |
 | `dlmod extract <path> [folder]` | Copy files out of the game's archive, for example `dlmod extract models/heroes_staging/haze`. |
 | `dlmod studio`, or drop a model on dlmod | Open the model studio to put a `.glb`, `.gltf` or `.obj` model on a hero, and to paint skins, wear accessories and change animations. |
+| `dlmod trainer` | Open the [item trainer](trainer.md): try items on any hero in your browser, without the game. |
 | `dlmod model <hero> <file>` | Put a model on a hero without the studio. |
 | `dlmod select <hero> [bg=… name=… logo=… tags=… colors=… scene=hide]` | Set the hero select screen for a replacement character. |
 | `dlmod image <game image> <picture>` / `dlmod icons <hero> [n=picture]` | Replace cards, portraits and ability icons. |
