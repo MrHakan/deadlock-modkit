@@ -151,3 +151,9 @@ test("the scenarios and the page's words", () => {
   }
   for (const [, key] of read("app.mjs").matchAll(/\bt\("(\w+)"[,)]/g)) assert.ok(TEXT[key], `app.mjs says ${key}`);
 });
+
+// three.js is loaded by the browser, so this only guards the setting: without it a hero of the installed
+// game is drawn in inches, lying down in the middle of the arena (issue 25).
+test("the installed game's heroes keep their size and place", () => {
+  assert.match(read("view.mjs"), /mesh\.bindMode = THREE\.DetachedBindMode; mesh\.bind\(/);
+});

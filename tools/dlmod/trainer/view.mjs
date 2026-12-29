@@ -95,7 +95,7 @@ function inverse(m) { // rotation and uniform scale
 class GameModel {
   static async read(api, id) {
     const r = await api("stage/hero", { hero: id }), sk = r.skeleton;
-    const list = await api("clips", { hero: id }).catch(() => ({ clips: [], suggest: {} }));
+    const list = await api("clips", { hero: id }).catch(e => ({ clips: [], suggest: {}, error: e.message }));
     // The first time, dlmod unpacks the hero's skin, which takes a while: the hero stands grey until then.
     const textures = api("skin", { hero: id }).then(s => s.textures).catch(() => []);
     return { id, api, r, sk, list, textures, clips: new Map(), at: Object.fromEntries(sk.names.map((n, i) => [n, i])), inv: sk.names.map((_, i) => inverse(sk.world.slice(i * 12, i * 12 + 12))) };
@@ -129,7 +129,9 @@ class GameModel {
         m.map.flipY = false; m.map.colorSpace = THREE.SRGBColorSpace; m.color.setHex(0xffffff); m.needsUpdate = true;
       });
       const mesh = new THREE.SkinnedMesh(g, m);
-      mesh.bind(skeleton, new THREE.Matrix4()); mesh.frustumCulled = false;
+      // The bones' matrices are the skinning matrices alone. In three.js's usual "attached" mode they
+      // would have to hold the scale, turn and place of the groups above as well; "detached" keeps those.
+      mesh.bindMode = THREE.DetachedBindMode; mesh.bind(skeleton, new THREE.Matrix4()); mesh.frustumCulled = false;
       body.add(mesh); this.materials.push(m);
     }
     this.playing = ""; this.t = 0;
@@ -160,7 +162,7 @@ class GameModel {
           frames.push(out);
         }
         d.clips.set(name, { frames, duration: Math.max(r.duration, 1e-3) });
-      }).catch(() => {});
+      }).catch(e => { d.list.error ||= e.message; });
     }
     return d.clips.get(name);
   }
@@ -417,5 +419,7 @@ export class View {
   }
   // ahead is the direction "forward" on the floor, for moving with the keys.
   ahead() { const d = V(); this.camera.getWorldDirection(d); const n = Math.hypot(d.x, d.z) || 1; return [d.x / n, d.z / n]; }
+  // stuck is why a hero of the installed game stands still, if the clips could not be read.
+  stuck() { return [...this.actors.values()].map(a => a.model?.d?.list.error).find(Boolean) || ""; }
   sources() { return new Set([...this.actors.values()].map(a => a.from)); }
 }
