@@ -1,0 +1,53 @@
+# Item trainer
+
+`dlmod trainer` opens a page in your browser where you can try every shop item on every hero without starting Deadlock. Pick a scenario, a hero, a level and items, tell the enemies what to do, and watch what the item does to you, to a teammate and to an enemy. The page is in English and Turkish.
+
+![Tesla Bullets tried on three enemies in the trainer](images/trainer.png)
+
+There are three ways in: `dlmod trainer`, `t` in dlmod's full-screen view, and the *Item Trainer* link in the studio (`dlmod studio`). The game does not have to run, and does not even have to be installed.
+
+## What is on the page
+
+The arena fills the window, in the color of the shop section the item is from. Over it are only the item, your bar and four buttons; everything else opens in one drawer on the right, one thing at a time.
+
+- **The item** (left): its name, the game's text, and four sides of it: what it does to *you*, to a *teammate*, to an *enemy*, and *what they see*. A side with nothing to tell is grey. *What they see* moves the camera behind an enemy: a stealthed hero is gone, or an outline up close, and a stun, silence or sleep says what that enemy can no longer do. An item that imbues shows your four abilities, with the numbers before and after. *Details* has the game's full tooltip with your hero's values, your stats before and after, and what the item builds from and into.
+- **Choosing an item** (`B`): it is put on you to try, in a scene that makes it work, and the next one you choose takes its place. *Add to build* keeps it.
+- **The bar** (bottom): you, your items and your abilities. Abilities are `1`–`4` and active items `Z` `X` `C` `V`. The other keys are light and heavy melee `Q` `E`, parry `F`, shooting `R`, dash-jump `Space`, moving `WASD` and pause `P`.
+- **A character**: click one in the arena, or your own picture on the bar. Set hero, level (1 to 36), distance, items and ability upgrades, and have them shoot, melee or use any ability, once or all the time. *Fine-tune* has starting health, headshots, accuracy, movement, target, parry and dash.
+- **Scene** (top): a still target, a group, a close and a long-range duel, a gun carry or spirit burst on you, crowd control, a melee brawler, an enemy who heals, a teammate to save, a 3 v 3 and stealth. Add or remove enemies and teammates here. Once you pick a scene or change an enemy, choosing items leaves the scene alone; *Let the item pick the scene* turns that back on.
+- **More** (top): *Compare* plays the scene with and without the item, and can try every item in the shop and sort them. *Stats* lists every number and which item, buff, level or shop bonus it comes from. *Log* lists what happened. Speed, language and the list of keys are here too.
+
+## Where the data comes from
+
+Heroes, abilities and items, with every value, scaling and both languages, are in [`tools/dlmod/trainer/data.json`](../tools/dlmod/trainer/data.json), written from [deadlock-api](https://api.deadlock-api.com/docs) for one client build. The daily *Game update* workflow refreshes it with the HUD's catalog:
+
+```sh
+python tools/update_trainer_data.py 6965
+node --test test/trainer.test.mjs
+```
+
+When Deadlock is installed, dlmod also reads the game itself: heroes appear with their own model, animations and skin, including the mods you have on, and if your game is another build than the bundled data, the base values of items and abilities come from your game. Unpacking a hero's skin takes a while the first time; the hero is grey until then. Without the game, the heroes are online copies of the shop's models, with their aiming, running and swinging posed by the page.
+
+The page loads three.js and its two fonts from jsDelivr, and pictures and the online models from deadlock-api's file server. Without a connection the 3D view is missing and everything else works.
+
+## How exact it is
+
+The simulation runs 20 times a second. These follow the game's formulas, and the tests check them:
+
+- Bullet damage is `(base × (1 + weapon damage)) + flat`, then falloff, bullet resist and the headshot multiplier.
+- Resists multiply with each other; resist reductions are taken off at the end. Cooldown reductions, healing reductions and slows multiply.
+- Fire rate bonuses add up, and slows cannot go below −50%. Heavy and light melee get half of the weapon damage bonus.
+- A shop section's bonus depends on the souls spent there. Street Brawl items have no price and do not count.
+- Build-up per shot is `T / (1 + T) / BuildUpPerShot`, with `T` the time between shots.
+
+The rest is an approximation, so use the trainer to learn what items do and to compare them, not to settle a fight to the last point:
+
+- Items and abilities follow rules written from their descriptions and values. Projectile travel, cast points and hitboxes are simplified, and movement is on a flat floor.
+- An estimate is marked **Estimate** in the item's details, and a part that is not played is marked **Not fully simulated**. That is the case for Stamina Mastery, Veil Walker, Electric Slippers, Eternal Gift, Golden Goose Egg and Trophy Collector. Three abilities only count as used: Sinclair's Audience Participation, Victor's Shocking Reanimation and Vyper's Slither.
+- An item newer than the rules counts with its stats alone, and says so.
+- Melee takes 0.7 s (light) or 1.5 s (heavy) and reaches 3 m or 6 m. A parry lasts 0.6 s, stuns for 2.75 s and comes back after 5 s. Combat lasts 5 s after the last hit.
+- The arena draws effects schematically: the item's icon, rings, beams, barriers and zones where they land. They are not the game's particle effects.
+
+## For developers
+
+Everything is plain JavaScript in [`tools/dlmod/trainer`](../tools/dlmod/trainer), embedded in dlmod: `engine.mjs` (the simulation), `items.mjs` and `abilities.mjs` (what each one does), `probe.mjs` (what the item card says), `scenarios.mjs`, `text.mjs` (both languages), `view.mjs` (the arena) and `app.mjs` (the page). To give a new item its rules, add it to `items.mjs` under its class name; the tests list items and abilities that have none.

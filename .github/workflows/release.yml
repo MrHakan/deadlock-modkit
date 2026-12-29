@@ -45,7 +45,7 @@ jobs:
 
       - name: Run tests
         run: |
-          node --test test/intelligence.test.js test/olde.test.js
+          node --test test/intelligence.test.js test/olde.test.js test/trainer.test.mjs
           python -m unittest discover -s test -v
           (cd tools/dlmod && go vet ./... && go test ./...)
 

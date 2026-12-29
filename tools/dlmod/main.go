@@ -58,6 +58,8 @@ Usage:
                                dlmod extract models/heroes_staging/haze
   dlmod studio                 open the model studio in your browser: drop a .glb, .gltf or .obj
                                on a hero, check the fit and the rig, install
+  dlmod trainer                open the item trainer in your browser: put items on any hero, at any level, against
+                               enemies who do what you tell them, and see what each item does; the game is not needed
   dlmod model <hero> <file> [-keep gun] [-move gun=X,Y,Z] [-scale 1] [-yaw 0] [-zup] [-steady] [-no-arm-ik] [-usual-pose]
   dlmod image <game image> <picture> [...]  put pictures over game images (panorama/images/...vtex_c)
   dlmod text KEY=VALUE [...]           change lines of the English hero text (KEY= restores one)
@@ -235,7 +237,7 @@ var commands = map[string]bool{
 	"install": true, "list": true, "status": true, "on": true, "enable": true, "off": true,
 	"disable": true, "remove": true, "move": true, "updates": true, "merge": true, "split": true, "check": true, "fix": true, "upgrade": true, "attach": true, "accessory": true, "accessories": true, "animation": true, "animations": true, "painting": true, "uninstall": true, "patch": true, "repair": true,
 	"unpatch": true, "play": true, "help": true, "update": true, "profile": true, "profiles": true,
-	"search": true, "get": true, "extract": true, "model": true, "image": true, "prop": true, "effects": true, "paint": true, "skin": true, "text": true, "select": true, "icons": true, "meshy": true, "apply": true, "studio": true, "pack": true, "unpack": true, "deps": true,
+	"search": true, "get": true, "extract": true, "model": true, "image": true, "prop": true, "effects": true, "paint": true, "skin": true, "text": true, "select": true, "icons": true, "meshy": true, "apply": true, "studio": true, "trainer": true, "pack": true, "unpack": true, "deps": true,
 }
 
 // palette holds escape sequences; every field is empty when colours are off (NO_COLOR, old consoles).
@@ -389,6 +391,17 @@ func run(ui *UI, args []string, opts options) int {
 		return 0
 	}
 	game, err := findGame(opts.game)
+	if len(args) > 0 && args[0] == "trainer" { // works with the game running, and without it
+		found := &game
+		if err != nil {
+			found = nil
+		}
+		if err := runTrainer(ui, found); err != nil {
+			ui.say("Error: %v", err)
+			return 1
+		}
+		return 0
+	}
 	for err != nil && ui.interactive && opts.game == "" && (len(args) == 0 || !commands[args[0]]) {
 		ui.say("%v", err)
 		folder := ui.ask("Paste the Deadlock folder (Steam > Deadlock > Manage > Browse local files), or press Enter to quit: ")

@@ -27,8 +27,8 @@ jobs:
           go-version: "1.24"
           cache: false # dlmod has no dependencies to cache
 
-      - name: HUD engine, observer and HUD tests, Olde chat tests
-        run: node --test test/intelligence.test.js test/olde.test.js
+      - name: HUD engine, observer and HUD tests, Olde chat tests, item trainer tests
+        run: node --test test/intelligence.test.js test/olde.test.js test/trainer.test.mjs
 
       - name: Build, catalog and match-data tests
         run: python -m unittest discover -s test -v

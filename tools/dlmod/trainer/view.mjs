@@ -1,0 +1,421 @@
+// The arena in 3D. The simulation's x and y are metres on the floor; here y is up, as in three.js.
+// Heroes are the game's own models: read from the installed game through dlmod when it serves this
+// page (with the player's mods and the game's clips), else the web copies of the shop's models,
+// posed here. The effects are drawn schematically.
+
+let THREE, loader, cloneRigged, OrbitControls;
+const CLIPS = { idle: ["weapon_idle", "out_of_combat_idle", "idle"], run: ["weapon_run_n", "run_n", "weapon_walk_n"], shoot: ["weapon_shoot"], melee: ["melee_quick_1", "melee_hit"], jump: ["jump"] };
+const TEAM = { me: 0xfff8ea, ally: 0x1f56b8, enemy: 0xb01e1a };
+const KIND = { bullet: "#fff8ea", spirit: "#dcc4ff", melee: "#ffc98a", pure: "#ffffff", heal: "#a9f0a0" };
+
+export async function load3D() {
+  THREE = await import("three");
+  ({ OrbitControls } = await import("three/addons/controls/OrbitControls.js"));
+  const { GLTFLoader } = await import("three/addons/loaders/GLTFLoader.js");
+  const { MeshoptDecoder } = await import("three/addons/libs/meshopt_decoder.module.js");
+  ({ clone: cloneRigged } = await import("three/addons/utils/SkeletonUtils.js"));
+  loader = new GLTFLoader();
+  loader.setMeshoptDecoder(MeshoptDecoder);
+}
+
+// --- models ---
+const webModels = new Map();
+function webModel(url) {
+  if (!webModels.has(url)) webModels.set(url, loader.loadAsync(url).catch(e => { webModels.delete(url); throw e; }));
+  return webModels.get(url);
+}
+
+const V = () => new THREE.Vector3(), Q = () => new THREE.Quaternion();
+
+// WebModel is the shop's model with its one idle clip; arms and legs are posed over it.
+class WebModel {
+  constructor(gltf) {
+    this.object = cloneRigged(gltf.scene);
+    this.materials = [];
+    const own = new Map();
+    this.object.traverse(o => {
+      if (!o.isMesh) return;
+      o.frustumCulled = false;
+      if (/outline|teeth/i.test(o.material.name)) { o.visible = o.material.name.includes("teeth"); return; }
+      if (!own.has(o.material)) { const m = o.material.clone(); m.metalness = Math.min(m.metalness, 0.3); own.set(o.material, m); this.materials.push(m); }
+      o.material = own.get(o.material);
+    });
+    this.mixer = new THREE.AnimationMixer(this.object);
+    if (gltf.animations[0]) this.mixer.clipAction(gltf.animations[0]).play();
+    this.mixer.update(0.05);
+    this.bone = name => this.object.getObjectByName(name);
+    this.arms = ["R", "L"].map(s => [this.bone("arm_upper_" + s), this.bone("arm_lower_" + s), this.bone("hand_" + s)]);
+    this.legs = ["R", "L"].map(s => [this.bone("leg_upper_" + s), this.bone("leg_lower_" + s), this.bone("ankle_" + s) || this.bone("foot_" + s)]);
+    this.w = { aim: 0, run: 0, cast: 0, swing: 0 };
+    this.phase = 0;
+  }
+  // turn points a bone at its child in a direction, as far as weight says.
+  turn(bone, child, dir, weight) {
+    if (!bone || !child || weight < 0.01) return;
+    const a = bone.getWorldPosition(V()), b = child.getWorldPosition(V()).sub(a).normalize();
+    const turn = Q().slerp(Q().setFromUnitVectors(b, dir), weight), parent = bone.parent.getWorldQuaternion(Q());
+    bone.quaternion.copy(parent.clone().invert().multiply(turn.multiply(bone.getWorldQuaternion(Q()))));
+    bone.updateWorldMatrix(false, true);
+  }
+  update(dt, s) {
+    if (!s.frozen) this.mixer.update(dt);
+    this.object.updateWorldMatrix(true, true);
+    const w = this.w, ease = (k, to, speed = 10) => { w[k] += (to - w[k]) * Math.min(1, dt * speed); };
+    ease("aim", s.shooting ? 1 : 0); ease("run", s.moving ? 1 : 0); ease("cast", s.casting ? 1 : 0, 14); ease("swing", s.melee >= 0 ? 1 : 0, 18);
+    const yaw = s.yaw, fwd = V().set(Math.sin(yaw), 0, Math.cos(yaw)), side = V().set(Math.cos(yaw), 0, -Math.sin(yaw)); // side is their left
+    const mix = (f, l, u) => V().addScaledVector(fwd, f).addScaledVector(side, l).addScaledVector(V().set(0, 1, 0), u).normalize();
+    const [right, left] = this.arms;
+    if (w.aim > 0.01) {
+      this.turn(right[0], right[1], mix(1, -0.05, -0.35), w.aim); this.turn(right[1], right[2], mix(1, 0.08, 0.05), w.aim);
+      this.turn(left[0], left[1], mix(1, -0.1, -0.45), w.aim * 0.8); this.turn(left[1], left[2], mix(1, -0.45, 0.05), w.aim * 0.8);
+    }
+    if (w.cast > 0.01) { this.turn(left[0], left[1], mix(1, 0.15, 0.5), w.cast); this.turn(left[1], left[2], mix(1, 0, 0.6), w.cast); }
+    if (w.swing > 0.01) { const k = Math.max(0, s.melee), a = -1.2 + 3 * k; this.turn(right[0], right[1], mix(Math.sin(a) * 1.2 + 0.2, -Math.cos(a), 0.3 - 0.5 * k), w.swing); this.turn(right[1], right[2], mix(1, 0.6 * k, 0), w.swing * 0.8); }
+    if (w.run > 0.01) {
+      this.phase += dt * 9;
+      this.legs.forEach((leg, i) => { const a = Math.sin(this.phase + i * Math.PI) * 0.75, dir = s.back ? -1 : 1; this.turn(leg[0], leg[1], mix(a * dir, 0, -1), w.run); this.turn(leg[1], leg[2], mix(a * dir - 0.5, 0, -1), w.run); });
+    }
+  }
+}
+
+const decode = (b64, Kind) => new Kind(Uint8Array.from(atob(b64), c => c.charCodeAt(0)).buffer);
+function mul(a, b) {
+  const o = new Array(12);
+  for (let r = 0; r < 3; r++) for (let c = 0; c < 4; c++) o[r * 4 + c] = a[r * 4] * b[c] + a[r * 4 + 1] * b[4 + c] + a[r * 4 + 2] * b[8 + c] + (c === 3 ? a[r * 4 + 3] : 0);
+  return o;
+}
+function inverse(m) { // rotation and uniform scale
+  const s2 = m[0] * m[0] + m[4] * m[4] + m[8] * m[8] || 1, q = [m[0], m[4], m[8], 0, m[1], m[5], m[9], 0, m[2], m[6], m[10], 0].map(x => x / s2);
+  for (let r = 0; r < 3; r++) q[r * 4 + 3] = -(q[r * 4] * m[3] + q[r * 4 + 1] * m[7] + q[r * 4 + 2] * m[11]);
+  return q;
+}
+
+// GameModel is the hero as the installed game has them, playing the game's clips. dlmod reads both
+// (studio_tune.go, studio_clips.go); every frame of a clip is each bone's skinning matrix.
+class GameModel {
+  static async read(api, id) {
+    const r = await api("stage/hero", { hero: id }), sk = r.skeleton;
+    const list = await api("clips", { hero: id }).catch(() => ({ clips: [], suggest: {} }));
+    // The first time, dlmod unpacks the hero's skin, which takes a while: the hero stands grey until then.
+    const textures = api("skin", { hero: id }).then(s => s.textures).catch(() => []);
+    return { id, api, r, sk, list, textures, clips: new Map(), at: Object.fromEntries(sk.names.map((n, i) => [n, i])), inv: sk.names.map((_, i) => inverse(sk.world.slice(i * 12, i * 12 + 12))) };
+  }
+  constructor(d) {
+    this.d = d;
+    const n = d.sk.names.length;
+    this.rest = new Float32Array(n * 16);
+    for (let i = 0; i < n; i++) this.rest[i * 16] = this.rest[i * 16 + 5] = this.rest[i * 16 + 10] = this.rest[i * 16 + 15] = 1;
+    this.pose = this.rest;
+    const skeleton = new THREE.Skeleton(Array.from({ length: n }, () => new THREE.Bone()), Array.from({ length: n }, () => new THREE.Matrix4()));
+    const own = this;
+    skeleton.update = function () { this.boneMatrices.set(own.pose); if (this.boneTexture) this.boneTexture.needsUpdate = true; };
+    const body = new THREE.Group();
+    body.rotation.x = -Math.PI / 2; body.scale.setScalar(0.0254); // the game: inches, z up, facing +x
+    this.object = new THREE.Group(); this.object.rotation.y = -Math.PI / 2; this.object.add(body);
+    this.materials = [];
+    for (const p of d.r.parts) {
+      const g = p.geometry ||= (() => {
+        const g = new THREE.BufferGeometry();
+        g.setAttribute("position", new THREE.BufferAttribute(decode(p.positions, Float32Array), 3)); g.setAttribute("uv", new THREE.BufferAttribute(decode(p.uvs, Float32Array), 2));
+        g.setIndex(new THREE.BufferAttribute(decode(p.indices, Uint32Array), 1)); g.computeVertexNormals();
+        g.setAttribute("skinIndex", new THREE.BufferAttribute(decode(p.bones, Uint16Array), 4)); g.setAttribute("skinWeight", new THREE.BufferAttribute(decode(p.weights, Float32Array), 4));
+        return g;
+      })();
+      const m = new THREE.MeshStandardMaterial({ color: 0x8a8780, roughness: 0.8 });
+      d.textures.then(list => {
+        const pic = list.find(x => x.channel === "color" && x.materials.includes(p.material));
+        if (!pic) return;
+        m.map = pic.texture ||= new THREE.TextureLoader().load(d.api.url("skin/picture", { hero: d.id, file: pic.file, which: "yours", size: 1024 }));
+        m.map.flipY = false; m.map.colorSpace = THREE.SRGBColorSpace; m.color.setHex(0xffffff); m.needsUpdate = true;
+      });
+      const mesh = new THREE.SkinnedMesh(g, m);
+      mesh.bind(skeleton, new THREE.Matrix4()); mesh.frustumCulled = false;
+      body.add(mesh); this.materials.push(m);
+    }
+    this.playing = ""; this.t = 0;
+    for (const k of ["idle", "run", "shoot", "melee"]) this.clip(this.named(k));
+  }
+  named(kind, slot) {
+    const have = this.d.list.clips;
+    if (kind === "cast") return have.find(c => new RegExp(`(ability|cast)_?0?${slot + 1}(?!\\d)`, "i").test(c) && !/idle|loop|end/i.test(c)) || have.find(c => new RegExp(`(ability|cast)_?0?${slot + 1}(?!\\d)`, "i").test(c)) || "";
+    return CLIPS[kind].find(c => have.includes(c)) || "";
+  }
+  clip(name) {
+    const d = this.d;
+    if (!name) return null;
+    if (!d.clips.has(name)) {
+      d.clips.set(name, null);
+      const mask = d.list.suggest?.[name] || "", over = mask ? this.named("idle") : "";
+      d.api("clip", { hero: d.id, clip: name, over, mask, ik: true, inUse: true, edit: null }).then(r => {
+        const m = decode(r.matrices, Float32Array), n = d.sk.names.length, nb = r.bones.length, at = r.bones.map(b => d.at[b] ?? -1), frames = [];
+        for (let f = 0; f < r.frames; f++) {
+          const skin = new Array(n).fill(null), out = new Float32Array(n * 16);
+          for (let k = 0; k < nb; k++) if (at[k] >= 0 && r.parents[k] >= 0) skin[at[k]] = mul(Array.from(m.subarray((f * nb + k) * 12, (f * nb + k + 1) * 12)), d.inv[at[k]]);
+          for (let i = 0; i < n; i++) {
+            if (!skin[i]) skin[i] = (d.sk.parents[i] >= 0 && skin[d.sk.parents[i]]) || [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0];
+            const a = skin[i], o = i * 16;
+            for (let c = 0; c < 4; c++) for (let row = 0; row < 3; row++) out[o + c * 4 + row] = a[row * 4 + c];
+            out[o + 15] = 1;
+          }
+          frames.push(out);
+        }
+        d.clips.set(name, { frames, duration: Math.max(r.duration, 1e-3) });
+      }).catch(() => {});
+    }
+    return d.clips.get(name);
+  }
+  update(dt, s) {
+    if (s.frozen) return;
+    const want = s.casting ? this.named("cast", s.slot) : s.melee >= 0 ? this.named("melee") : s.shooting ? this.named("shoot") : s.moving ? this.named("run") : this.named("idle");
+    const name = this.clip(want) ? want : this.clip(this.named("idle")) ? this.named("idle") : "";
+    if (name !== this.playing) { this.playing = name; this.t = 0; }
+    this.t += dt;
+    const c = name && this.clip(name);
+    this.pose = c ? c.frames[Math.floor((this.t % c.duration) / c.duration * c.frames.length) % c.frames.length] : this.rest;
+  }
+}
+
+class Figure { // stands in until, or in case, no model loads
+  constructor(color) {
+    this.object = new THREE.Group();
+    const m = new THREE.MeshStandardMaterial({ color, roughness: 0.7 });
+    const add = (g, x, y, z) => { const o = new THREE.Mesh(g, m); o.position.set(x, y, z); this.object.add(o); return o; };
+    add(new THREE.CapsuleGeometry(0.34, 1, 6, 14), 0, 1, 0); add(new THREE.SphereGeometry(0.24, 16, 12), 0, 2, 0);
+    this.gun = add(new THREE.BoxGeometry(0.09, 0.12, 0.7), -0.36, 1.35, 0.4);
+    this.materials = [m];
+  }
+  update(dt, s) { this.gun.rotation.x = s.shooting ? 0 : 0.9; }
+}
+
+// --- the arena ---
+export class View {
+  constructor(el, options) {
+    this.el = el; this.o = options; this.actors = new Map(); this.fx = []; this.zones = new Map(); this.icons = new Map(); this.sums = new Map(); this.pov = null; this.focus = null; this.clock = 0; this.pad = { left: 0, right: 0, bottom: 0 };
+    const r = this.renderer = new THREE.WebGLRenderer({ antialias: true });
+    r.setPixelRatio(Math.min(devicePixelRatio, 2)); r.outputColorSpace = THREE.SRGBColorSpace; r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFSoftShadowMap;
+    el.prepend(r.domElement);
+    const scene = this.scene = new THREE.Scene(); this.color = new THREE.Color(options.floor()); scene.background = this.color; scene.fog = new THREE.Fog(this.color, 45, 120); scene.fog.color = this.color;
+    this.camera = new THREE.PerspectiveCamera(36, 1, 0.1, 400);
+    this.sky = new THREE.HemisphereLight(0xffffff, 0x888888, 2.6); scene.add(this.sky);
+    const sun = new THREE.DirectionalLight(0xfff1dc, 2.4); sun.position.set(-12, 22, 14); sun.castShadow = true;
+    sun.shadow.mapSize.set(2048, 2048); Object.assign(sun.shadow.camera, { left: -30, right: 30, top: 30, bottom: -30, far: 70 }); scene.add(sun);
+    // One seamless sheet of the item's color: floor and sky are the background, only shadows and range arcs show on it.
+    const floor = new THREE.Mesh(new THREE.CircleGeometry(75, 72), new THREE.ShadowMaterial({ color: 0x1b1513, opacity: 0.3 }));
+    floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; scene.add(floor);
+    this.arcs = new THREE.Group(); this.arcs.rotation.x = -Math.PI / 2; this.arcs.position.y = 0.01; scene.add(this.arcs); // every 5 m from you
+    for (let m = 5; m <= 40; m += 5) this.arcs.add(new THREE.Mesh(new THREE.RingGeometry(m - 0.025, m + 0.025, 128), new THREE.MeshBasicMaterial({ color: 0x1b1513, transparent: true, opacity: m % 10 ? 0.1 : 0.2, depthWrite: false })));
+    this.controls = new OrbitControls(this.camera, r.domElement);
+    Object.assign(this.controls, { enableDamping: true, maxPolarAngle: 1.52, minDistance: 3, maxDistance: 70 }); this.controls.target.set(4, 1, 0);
+    this.numbers = document.createElement("div"); this.numbers.className = "numbers"; el.append(this.numbers);
+    const size = () => { const b = el.getBoundingClientRect(); if (!b.width || !b.height) return; r.setSize(b.width, b.height); this.camera.aspect = b.width / b.height; this.inset(this.pad); };
+    this.controls.addEventListener("start", () => { this.goal = null; this.held = true; });
+    new ResizeObserver(size).observe(el); size();
+  }
+
+  reset(units) {
+    for (const f of this.fx.splice(0)) this.scene.remove(f.obj);
+    for (const z of this.zones.values()) this.scene.remove(z.obj);
+    this.zones.clear(); this.numbers.innerHTML = ""; this.sums.clear();
+    const keep = new Set(units.map(u => u.id));
+    for (const [id, a] of this.actors) { const u = units.find(u => u.id === id); if (!keep.has(id) || a.hero !== u.hero.cls || a.role !== u.role) { this.scene.remove(a.root); this.actors.delete(id); } }
+    for (const u of units) {
+      let a = this.actors.get(u.id);
+      if (!a) this.actors.set(u.id, a = this.actor(u));
+      Object.assign(a, { melee: null, cast: null, x: u.x, z: u.y, px: u.x, pz: u.y, shot: -9, y: 0, fall: 0, scale: 1 });
+    }
+  }
+  // inset says how much of the picture's edges lies under the page: the camera keeps clear of it.
+  inset(pad) {
+    const moved = ["left", "right", "bottom"].some(k => pad[k] !== this.pad[k]); this.pad = pad;
+    const { clientWidth: w, clientHeight: h } = this.renderer.domElement;
+    if (w && h) this.camera.setViewOffset(w, h, (pad.right - pad.left) / 2, pad.bottom / 2, w, h);
+    if (moved && this.shot && !this.held) this.frame(...this.shot);
+  }
+  // frame steps back until all of them fit, with room for the names over them; id is who the card is about.
+  frame(units, id) {
+    this.shot = [units, id]; this.held = false; this.middle = null;
+    const box = new THREE.Box3(), spots = units.flatMap(u => [V().set(u.x, 0, u.y), V().set(u.x, 3.1, u.y)]); for (const p of spots) box.expandByPoint(p);
+    const el = this.renderer.domElement, w = el.clientWidth, h = el.clientHeight, one = units.length > 1 && units.find(u => u.id === id), target = box.getCenter(V());
+    if (one) target.lerp(V().set(one.x, target.y, one.y), 0.15);
+    const eye = this.camera.clone(), top = w > 820 ? 90 : 62;
+    const fits = (away, d) => {
+      eye.position.copy(target).addScaledVector(away, d); eye.lookAt(target); eye.updateMatrixWorld();
+      return spots.every(p => { const q = p.clone().project(eye), x = (q.x + 1) / 2 * w, y = (1 - q.y) / 2 * h; return q.z < 1 && x > this.pad.left + 76 && x < w - this.pad.right - 76 && y > top && y < h - this.pad.bottom - 24; });
+    };
+    // Of a few sides to look from, the one that keeps them furthest apart.
+    let best = null;
+    for (const [x, z] of [[-0.45, 0.84], [-0.72, 0.62], [-0.15, 0.94], [-0.72, -0.62]]) {
+      const away = V().set(x, 0.32, z).normalize(); let d = 8; while (d < 90 && !fits(away, d)) d *= 1.05;
+      const at = units.map(u => V().set(u.x, 1, u.y).project(eye)); let apart = 9;
+      at.forEach((p, i) => at.slice(i + 1).forEach(q => { apart = Math.min(apart, Math.hypot((p.x - q.x) * w / h, p.y - q.y)); }));
+      if (!best || apart > best.apart * 1.25) best = { apart, at: V().copy(target).addScaledVector(away, d) };
+    }
+    this.goal = { target, at: best.at };
+    if (!this.placed || matchMedia("(prefers-reduced-motion: reduce)").matches) { this.placed = true; this.controls.target.copy(target); this.camera.position.copy(this.goal.at); this.goal = null; }
+  }
+
+  actor(u) {
+    const root = new THREE.Group(), lean = new THREE.Group(), color = TEAM[u.role]; root.add(lean); this.scene.add(root);
+    const ring = new THREE.Mesh(new THREE.RingGeometry(0.62, 0.74, 40), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.85 })); ring.rotation.x = -Math.PI / 2; ring.position.y = 0.03; root.add(ring);
+    const shell = new THREE.Mesh(new THREE.SphereGeometry(1, 28, 18), new THREE.MeshBasicMaterial({ color: 0xd8c08a, transparent: true, opacity: 0, depthWrite: false })); shell.scale.set(0.95, 1.4, 0.95); shell.position.y = 1.25; root.add(shell);
+    const a = { root, lean, ring, shell, hero: u.hero.cls, role: u.role, yaw: 0 };
+    const put = (model, from) => {
+      if (this.actors.get(u.id) !== a && this.actors.has(u.id)) return;
+      lean.clear(); lean.add(model.object); a.model = model; a.from = from;
+      model.object.traverse(o => { if (o.isMesh) o.castShadow = true; });
+      this.o.loaded?.();
+    };
+    put(new Figure(color), "figure");
+    this.model(u.hero).then(([m, from]) => put(m, from)).catch(() => this.o.loaded?.());
+    return a;
+  }
+  async model(hero) {
+    const id = hero.cls.slice(5);
+    if (this.o.game?.heroes.has(id)) {
+      try { return [new GameModel(await (this.gameModels ||= new Map()).get(id) || await this.gameModels.set(id, GameModel.read(this.o.game.api, id)).get(id)), "game"]; }
+      catch { this.gameModels.delete(id); }
+    }
+    return [new WebModel(await webModel(this.o.assets + hero.model)), "web"];
+  }
+
+  // --- effects ---
+  add(obj, dur, update) { this.scene.add(obj); this.fx.push({ obj, t: 0, dur, update }); update?.(0); return obj; }
+  chest(id, up = 1.45) { const a = this.actors.get(id); return a ? V().set(a.root.position.x, a.root.position.y + up * a.scale, a.root.position.z) : V(); }
+  line(from, to, color, dur, width = 0.03) {
+    const len = from.distanceTo(to), m = new THREE.Mesh(new THREE.CylinderGeometry(width, width, len, 6, 1, true), new THREE.MeshBasicMaterial({ color, transparent: true, depthWrite: false }));
+    m.position.copy(from).lerp(to, 0.5); m.quaternion.setFromUnitVectors(V().set(0, 1, 0), to.clone().sub(from).normalize());
+    this.add(m, dur, k => { m.material.opacity = 0.85 * (1 - k); });
+  }
+  ring(x, z, radius, color, dur = 0.7) {
+    const m = new THREE.Mesh(new THREE.RingGeometry(0.93, 1, 72), new THREE.MeshBasicMaterial({ color, transparent: true, side: THREE.DoubleSide, depthWrite: false })), d = new THREE.Mesh(new THREE.CircleGeometry(1, 72), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.2, depthWrite: false }));
+    const g = new THREE.Group(); g.add(m, d); g.rotation.x = -Math.PI / 2; g.position.set(x, 0.06, z);
+    this.add(g, dur, k => { const s = radius * (0.15 + 0.85 * Math.min(1, k * 2.2)); g.scale.set(s, s, 1); m.material.opacity = 1 - k; d.material.opacity = 0.28 * (1 - k); });
+  }
+  icon(img, id, size = 0.62) { // an item's or ability's picture pops up over a unit
+    if (!img) return;
+    const key = id + img, now = this.clock;
+    if ((this.icons.get(key) || 0) > now) return;
+    this.icons.set(key, now + 1.2);
+    const tex = (this.textures ||= new Map()).get(img) || this.textures.set(img, new THREE.TextureLoader().setCrossOrigin("anonymous").load(this.o.assets + img, x => { x.colorSpace = THREE.SRGBColorSpace; })).get(img);
+    const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false })), side = Math.random() * 0.4;
+    s.renderOrder = 5;
+    this.add(s, 1.1, k => { const p = this.chest(id, 1.5 + k * 0.7); s.position.set(p.x, p.y, p.z).addScaledVector(V().setFromMatrixColumn(this.camera.matrixWorld, 0), 1 + side); s.scale.setScalar(size * Math.min(1, k * 8 + 0.3) * Math.min(1, this.camera.position.distanceTo(s.position) / 11)); s.material.opacity = k > 0.6 ? (1 - k) / 0.4 : 1; });
+  }
+  number(id, kind, amount, crit) {
+    const key = id + kind, row = this.sums.get(key), now = this.clock;
+    if (row && now - row.at < 0.6) { row.v += amount; if (crit) row.el.className = "crit"; row.el.textContent = (kind === "heal" ? "+" : "") + Math.round(row.v); return; }
+    const el = document.createElement("span"); el.style.color = KIND[kind]; if (crit) el.className = "crit";
+    el.textContent = (kind === "heal" ? "+" : "") + Math.round(amount); this.numbers.append(el);
+    this.sums.set(key, { v: amount, at: now, el });
+    const side = { bullet: -46, spirit: 46, melee: 0, pure: 0, heal: -70 }[kind];
+    this.fx.push({ t: 0, dur: 1.15, update: k => { const p = this.project(this.chest(id, 1.7)); el.style.opacity = !p.on ? 0 : k > 0.6 ? (1 - k) / 0.4 : 1; el.style.transform = `translate(${p.x + side}px, ${p.y + 14 - k * 74}px) translate(-50%,-50%)`; }, end: () => el.remove() });
+  }
+  project(v) {
+    const p = v.clone().project(this.camera), b = this.renderer.domElement;
+    return { x: (p.x + 1) / 2 * b.clientWidth, y: (1 - p.y) / 2 * b.clientHeight, on: p.z < 1 && Math.abs(p.x) < 1.05 && Math.abs(p.y) < 1.1 };
+  }
+  shown(id) { return !this.pov || this.actors.get(id)?.visible !== false; }
+
+  event(e, sim) {
+    const from = e.from && this.actors.get(e.from), to = e.to && this.actors.get(e.to);
+    const img = e.src && this.o.picture(e.src), kind = e.src && this.o.kind(e.src);
+    if (e.type === "shot" && from) {
+      from.shot = sim.time;
+      if (this.shown(e.from) || this.shown(e.to)) { const a = this.chest(e.from, 1.5), b = this.chest(e.to, e.crit ? 1.95 : 1.35); if (e.miss) b.add(V().set(0.7, 0.5, 0.7)); this.line(a, b, e.crit ? 0xffffff : 0xfff8ea, 0.09, 0.02); }
+    } else if (e.type === "melee" && from) from.melee = { t: 0, dur: e.heavy ? 0.6 : 0.35 };
+    else if (e.type === "cast" && from) {
+      from.cast = { t: 0, slot: e.slot, dur: 0.55 }; this.icon(img, e.from, e.ult ? 1 : 0.75);
+      const color = new THREE.Color(...(this.o.color(e.src) || [255, 248, 234]).map(c => c / 255));
+      this.ring(from.root.position.x, from.root.position.z, e.ult ? 2.6 : 1.4, color, 0.5);
+      if (to && to !== from && this.shown(e.from)) { const m = new THREE.Mesh(new THREE.SphereGeometry(e.ult ? 0.3 : 0.17, 14, 10), new THREE.MeshBasicMaterial({ color, transparent: true })), a = this.chest(e.from, 1.5); this.add(m, 0.4, k => m.position.copy(a).lerp(this.chest(e.to), Math.min(1, k * 1.1))); }
+    } else if (e.type === "use") { this.icon(img, e.from, 0.95); if (to && to !== from) this.line(this.chest(e.from), this.chest(e.to), 0xfff8ea, 0.45, 0.04); }
+    else if (e.type === "damage" && to && e.amount >= 0.5) {
+      const eyes = this.pov || (this.actors.size > 3 && "me"), mine = !eyes || eyes === e.from || eyes === e.to; // in a crowd only your own numbers
+      if (mine && this.shown(e.to)) this.number(e.to, e.kind, e.amount, e.crit);
+      if (e.src === this.focus && !e.dot) this.icon(img, e.to);
+    } else if (e.type === "heal" && to && e.amount >= 1) { if (this.actors.size < 4 || e.to === "me" || e.from === "me") this.number(e.to, "heal", e.amount); if (e.src === this.focus) this.icon(img, e.to); }
+    else if (e.type === "effect" && to && !e.quiet && e.src === this.focus) this.icon(img, e.to);
+    else if (e.type === "barrier" && to) { this.icon(e.src === this.focus && img, e.to); this.ring(to.root.position.x, to.root.position.z, 1.6, 0xd8c08a, 0.5); }
+    else if ((e.type === "proc" || e.type === "strike") && to) { if (e.src === this.focus) this.icon(img, e.to); if (e.type === "strike") { const p = this.chest(e.to, 0); this.line(p.clone().setY(16), p, 0xbfd8ff, 0.4, 0.09); } }
+    else if (e.type === "area") { const at = this.actors.get(e.at); if (at) this.ring(at.root.position.x, at.root.position.z, Math.min(e.radius, 60), e.good ? 0xe9ffe0 : 0x4a2391); }
+    else if (e.type === "beam" && this.actors.get(e.at) && to) this.line(this.chest(e.at), this.chest(e.to), e.good ? 0xe9ffe0 : 0xffffff, 0.35, 0.05);
+    else if (e.type === "parry" && from) this.ring(from.root.position.x, from.root.position.z, 2, 0xffffff, 0.45);
+    else if (e.type === "parryup" && from) this.ring(from.root.position.x, from.root.position.z, 1, 0xffffff, 0.3);
+    else if (e.type === "zone") {
+      const g = new THREE.Group(), color = 0x4a2391;
+      const disc = new THREE.Mesh(new THREE.CircleGeometry(e.radius, 72), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.16, depthWrite: false })), edge = new THREE.Mesh(new THREE.RingGeometry(e.radius - 0.08, e.radius, 90), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.8, depthWrite: false }));
+      g.add(disc, edge); g.rotation.x = -Math.PI / 2; g.position.set(e.x || 0, 0.05, e.y || 0); this.scene.add(g);
+      this.zones.set(e, { obj: g, until: sim.time + e.dur, on: e.on });
+    }
+  }
+
+  // draw shows the simulation as it stands; k is how far it is to the next step.
+  draw(sim, dt, running) {
+    if (running) this.clock += dt;
+    this.color.lerp((this.want ||= new THREE.Color()).set(this.o.floor()), 1 - Math.exp(-dt * 6)); this.sky.groundColor.copy(this.color);
+    const viewer = this.pov && sim.unit(this.pov);
+    for (const u of sim.units) {
+      const a = this.actors.get(u.id);
+      if (!a) continue;
+      const smooth = 1 - Math.exp(-dt * 14), target = sim.targetOf(u);
+      a.x += (u.x - a.x) * smooth; a.z += (u.y - a.z) * smooth;
+      const vx = (a.x - a.px) / Math.max(dt, 1e-3), vz = (a.z - a.pz) / Math.max(dt, 1e-3); a.px = a.x; a.pz = a.z;
+      const facing = target || (Math.hypot(vx, vz) > 0.5 ? { x: u.x + vx, y: u.y + vz } : null);
+      if (facing && u.alive) { const yaw = Math.atan2(facing.x - u.x, facing.y - u.y); a.yaw += Math.atan2(Math.sin(yaw - a.yaw), Math.cos(yaw - a.yaw)) * smooth; }
+      const status = s => u.has(s), stuck = ["stun", "sleep", "petrify", "freeze", "lift"].some(status), up = status("airborne") ? 2.4 : status("lift") ? 1.6 : status("void") ? 0.7 : 0;
+      a.y += (up - a.y) * Math.min(1, dt * 6); a.fall += ((u.alive ? status("sleep") ? 0.8 : 0 : 1) - a.fall) * Math.min(1, dt * 6);
+      let grow = 1; for (const e of u.effects) if (e.grow) grow *= e.grow;
+      a.scale += (grow - a.scale) * Math.min(1, dt * 5);
+      a.root.position.set(a.x, a.y, a.z); a.lean.scale.setScalar(a.scale); a.lean.rotation.set(0, a.yaw, 0);
+      a.lean.rotateX(-a.fall * 1.45); if (status("stun")) a.lean.rotateZ(Math.sin(performance.now() / 160) * 0.09);
+      if (running) for (const k of ["melee", "cast"]) if (a[k] && (a[k].t += dt) > a[k].dur) a[k] = null;
+      const moving = Math.hypot(vx, vz) > 0.8, back = moving && vx * Math.sin(a.yaw) + vz * Math.cos(a.yaw) < 0;
+      a.model.update(running ? dt : 0, { yaw: a.yaw, moving: moving && !up, back, shooting: u.alive && sim.time - a.shot < 0.35, melee: a.melee ? a.melee.t / a.melee.dur : -1, casting: !!a.cast, slot: a.cast?.slot, frozen: status("freeze") || status("petrify") || !u.alive });
+      // Who sees whom: through somebody's eyes a stealthed enemy is gone, or an outline up close.
+      let alpha = u.alive ? 1 : 0.45, tint = null;
+      const hidden = u.effects.find(e => e.status === "stealth");
+      a.visible = true;
+      if (hidden) {
+        const foe = viewer && viewer.team !== u.team;
+        if (foe && sim.hidden(u, viewer)) a.visible = false;
+        alpha = foe ? 0.35 : 0.4; tint = foe ? 0xffffff : 0x9fd0ff;
+      }
+      if (status("void") || status("untargetable")) { alpha = Math.min(alpha, 0.55); tint = 0x7a5cff; }
+      if (status("freeze")) tint = 0x8fd3ff; else if (status("petrify")) tint = 0x9a9a92; else if (status("bulletproof")) tint = 0xc9d4e4; else if (status("curse")) tint = 0xb14be0; else if (status("deathproof")) tint = 0xff5a4a; else if (status("unstoppable")) tint = 0xffc84a;
+      const dark = viewer && viewer.effects.find(e => e.dark);
+      if (dark && u !== viewer && Math.hypot(u.x - viewer.x, u.y - viewer.y) > dark.dark) a.visible = false;
+      a.root.visible = a.visible;
+      for (const m of a.model.materials) { m.userData.solid ??= !m.transparent; m.transparent = alpha < 1 || !m.userData.solid; m.opacity = alpha; if (m.emissive) { m.emissive.setHex(tint || 0); m.emissiveIntensity = tint ? 0.45 : 0; } }
+      const barrier = u.barrier(); a.shell.material.opacity += ((barrier > 0 ? 0.2 : 0) - a.shell.material.opacity) * Math.min(1, dt * 8); a.shell.visible = a.shell.material.opacity > 0.01; a.shell.scale.set(0.95 * a.scale, 1.4 * a.scale, 0.95 * a.scale);
+      a.ring.position.y = 0.03 - a.y;
+    }
+    for (const [key, z] of this.zones) {
+      if (sim.time >= z.until) { this.scene.remove(z.obj); this.zones.delete(key); continue; }
+      const a = z.on && this.actors.get(z.on); if (a) z.obj.position.set(a.root.position.x, 0.05, a.root.position.z);
+    }
+    if (running) for (const f of [...this.fx]) { f.t += dt; const k = Math.min(1, f.t / f.dur); f.update?.(k); if (k >= 1) { this.fx.splice(this.fx.indexOf(f), 1); if (f.obj) this.scene.remove(f.obj); f.end?.(); } }
+    if (viewer) {
+      const a = this.actors.get(viewer.id), f = V().set(Math.sin(a.yaw), 0, Math.cos(a.yaw)), right = V().set(-f.z, 0, f.x);
+      const want = V().copy(a.root.position).addScaledVector(f, -6.6).addScaledVector(right, 2.6).add(V().set(0, 3.3, 0));
+      this.camera.position.lerp(want, 1 - Math.exp(-dt * 7)); this.controls.target.copy(a.root.position).addScaledVector(f, 7).add(V().set(0, 2.1, 0)); this.camera.lookAt(this.controls.target);
+      const dark = viewer.effects.find(e => e.dark); this.scene.fog.near = dark ? 3 : 45; this.scene.fog.far = dark ? dark.dark + 4 : 120;
+    } else { this.scene.fog.near = 45; this.scene.fog.far = 120; this.follow(dt); this.glide(dt); this.controls.update(); }
+    this.controls.enabled = !viewer;
+    this.renderer.render(this.scene, this.camera);
+  }
+  glide(dt) { // to where frame wants the camera, unless a hand takes it first
+    const g = this.goal; if (!g) return;
+    const k = 1 - Math.exp(-dt * 6); this.controls.target.lerp(g.target, k); this.camera.position.lerp(g.at, k);
+    if (this.camera.position.distanceTo(g.at) < 0.02) this.goal = null;
+  }
+  // follow keeps the fight in view as it moves, without taking the camera out of anybody's hand.
+  follow(dt) {
+    const c = V(); for (const a of this.actors.values()) c.add(a.root.position); c.divideScalar(this.actors.size || 1).setY(0);
+    const go = c.clone().sub(this.middle ||= c.clone()).multiplyScalar(1 - Math.exp(-dt * 3));
+    this.middle.add(go); this.camera.position.add(go); this.controls.target.add(go); if (this.goal) { this.goal.at.add(go); this.goal.target.add(go); }
+    const me = this.actors.get("me"); if (me) this.arcs.position.set(me.root.position.x, 0.01, me.root.position.z);
+  }
+  // ahead is the direction "forward" on the floor, for moving with the keys.
+  ahead() { const d = V(); this.camera.getWorldDirection(d); const n = Math.hypot(d.x, d.z) || 1; return [d.x / n, d.z / n]; }
+  sources() { return new Set([...this.actors.values()].map(a => a.from)); }
+}
