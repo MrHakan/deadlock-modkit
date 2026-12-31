@@ -71,6 +71,7 @@ jobs:
       - name: Build dlmod
         working-directory: tools/dlmod
         run: |
+          go run ./winres -version "${VERSION}" # the version in the .exe's properties
           flags="-s -w -X main.version=${VERSION}"
           GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "$flags" -o ../../dist/dlmod-windows-amd64.exe .
           GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags "$flags" -o ../../dist/dlmod-linux-amd64 .

@@ -1,4 +1,4 @@
-# Deadlock Modkit
+# <img src="tools/dlmod/trainer/icon.svg" width="40" height="40" align="top" alt=""> Deadlock Modkit
 
 [![Downloads](https://img.shields.io/github/downloads/MrHakan/deadlock-modkit/total?style=for-the-badge&logo=github&label=downloads&color=8b5cf6)](https://github.com/MrHakan/deadlock-modkit/releases)
 [![Latest release](https://img.shields.io/github/v/release/MrHakan/deadlock-modkit?style=for-the-badge&include_prereleases&label=release&color=1f2937)](https://github.com/MrHakan/deadlock-modkit/releases/latest)
@@ -90,6 +90,8 @@ The Olde chat mod rewrites your chat messages as you send them: *gg wp* becomes 
 3. Start Deadlock.
 
 Double-click dlmod to see every mod, switch them on and off, browse mods online (`b`) and replace sounds (`s`). After a game update, press `r` (or start the game with `dlmod play`) to make the game load mods again, then `c` to check which mods still work and repair the ones that can be. `[` `]` change which mod wins when two change the same file, and `g` looks for new files of your mods on GameBanana. `dlmod deps`, or the studio's **Setup** tab, checks what dlmod uses besides itself (curl, tar or 7-Zip for archives, a Meshy key, VoiceStudio) and says where to get what is missing. Everything else is in [the dlmod guide](docs/dlmod.md).
+
+When it opens, the program looks on GitHub for a newer version of itself and says so; `v` installs it and starts it again. Versions before v0.7.2 do not have this, so download the new one by hand once.
 
 ## Install the Counter Intelligence HUD
 

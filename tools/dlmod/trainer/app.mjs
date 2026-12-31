@@ -250,10 +250,20 @@ function updateBar() {
 function renderTools() {
   const s = SCENARIOS.find(s => s.id === state.scenario);
   $("tools").innerHTML = `<button data-act="open" data-k="scene" aria-expanded="${drawer === "scene"}">${t("scenario")}: <b>${esc(pick(s.name))}</b></button><button data-act="play" id="play"></button><button data-act="restart">${t("restart")}</button>${sound ? `<button data-act="mute" class="icon" aria-pressed="${!state.muted}" aria-label="${t("sound")}" title="${t("sound")} (M)"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="full" d="M4 9.5v5h3.5L12 19V5L7.5 9.5z"/>${state.muted ? `<path d="m16 9.5 5 5m0-5-5 5"/>` : `<path d="M15.5 9a4.2 4.2 0 0 1 0 6M18 6.5a7.8 7.8 0 0 1 0 11"/>`}</svg>${sound.asleep && !state.muted ? `<span>${t("wakeSound")}</span>` : ""}</button>` : ""}<button data-act="open" data-k="more" aria-expanded="${drawer === "more"}">${t("more")}</button>`;
-  document.documentElement.lang = language(); document.title = "dlmod: " + t("title");
+  document.documentElement.lang = language(); document.title = "Deadlock Modkit: " + t("title");
   renderPlay();
 }
 const renderPlay = () => setText($("play"), t(running ? "pause" : "play"));
+
+// --- the program's version, and a newer one ---
+let about = null, news = "";
+function renderNews() {
+  const el = $("news");
+  el.hidden = !news; if (!news) return;
+  const words = { out: t("newVersion", about.latest), busy: t("updating"), done: t("updated", about.latest) }[news] ?? news;
+  el.innerHTML = `<span class="grow">${esc(words)}</span>${news === "out" ? `<button data-act="update">${t("update")}</button>` : ""}${news === "busy" ? "" : `<button class="link" data-act="later">${t("close")}</button>`}`;
+}
+if (TOKEN) api("about").then(a => { about = a; if (a.latest) news = "out"; renderNews(); renderDrawer(); }).catch(() => {});
 
 // --- the drawer: one thing at a time, over the right side ---
 const drawers = {
@@ -275,7 +285,8 @@ const drawers = {
       ${field(t("lang"), `<div class="pips">${[["tr", "Türkçe"], ["en", "English"]].map(([k, n]) => `<button data-act="lang" data-v="${k}" lang="${k}" aria-pressed="${k === language()}">${n}</button>`).join("")}</div>`)}
       <h3>${t("keysTitle")}</h3><dl class="keys">${[["1–4", "abilities"], ["Z X C V", "keyItems"], ["B", "shop"], ["R", "fire"], ["Q", "lightM"], ["E", "heavyM"], ["F", "parry"], [t("space"), "dash"], ["W A S D", "move"], ["P", "pause"], ["M", "mute"]].map(([k, n]) => `<dt><kbd>${k}</kbd></dt><dd>${t(n)}</dd>`).join("")}</dl>
       <p class="dim">${esc(sourceNote())} ${t("schematic")}</p>
-      <button data-act="reset">${t("reset")}</button>`;
+      <button data-act="reset">${t("reset")}</button>
+      <p class="app"><img src="icon.svg" width="28" height="28" alt=""> Deadlock Modkit ${esc(about?.version ?? "")}</p>`;
   } },
   compare: { title: () => t("tabCompare"), back: "more", body: compareBody }, stats: { title: () => t("statsOf", unitName(state.selected)), back: "more", body: statsBody }, log: { title: () => t("tabLog"), back: "more", body: logBody },
 };
@@ -459,7 +470,7 @@ function updateNotes() {
   if (key === noteKey) return; noteKey = key;
   $("notes").innerHTML = `${viewer ? `<div class="eyes">${esc(t("through", unitName(viewer.id)))}<button class="link" data-act="pov" data-id="">${t("arena")}</button></div>` : ""}${rows.map(([c, s]) => `<div class="${c}">${esc(s)}</div>`).join("")}${no3d ? `<div>${esc(no3d)}</div>` : ""}`;
 }
-function renderAll() { renderTools(); renderCard(); renderBar(); renderDrawer(); if ($("shop").open) renderShop(); }
+function renderAll() { renderTools(); renderNews(); renderCard(); renderBar(); renderDrawer(); if ($("shop").open) renderShop(); }
 
 // --- acting ---
 let whyUntil = 0;
@@ -484,6 +495,7 @@ const clicks = {
   mute(d, el) { if (el && sound.asleep && !state.muted) return; state.muted = !state.muted; if (!state.muted && !state.volume) state.volume = 0.6; loud(); renderTools(); renderDrawer(); },
   lang(d) { state.lang = d.v; setLanguage(d.v); $("shop").innerHTML = ""; save(); renderAll(); }, speed(d) { state.speed = +d.v; save(); renderDrawer(); },
   open(d) { const again = drawer === d.k && !d.k.startsWith("details"); if (d.k === "stats" && drawer !== "unit") state.selected = "me"; drawer = again ? "" : d.k; if (drawer === "compare") compare(); renderTools(); renderDrawer(); if (drawer) $("drawer").querySelector("header button:last-child").focus({ preventScroll: true }); },
+  async update() { news = "busy"; renderNews(); try { await api("selfupdate"); news = "done"; } catch (e) { news = e.message; } renderNews(); }, later() { news = ""; renderNews(); },
   close() { drawer = ""; state.selected = "me"; renderTools(); renderDrawer(); },
   unit(d) { const again = drawer === "unit" && state.selected === d.id; state.selected = again ? "me" : d.id; drawer = again ? "" : "unit"; save(); renderTools(); renderDrawer(); },
   scene(d) { state.auto = false; scenario(d.id); if (state.pov === null && state.face === "sees") state.face = "enemy"; running = true; rebuild(true); },

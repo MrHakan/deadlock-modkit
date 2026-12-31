@@ -1,6 +1,6 @@
-# dlmod
+# <img src="../tools/dlmod/trainer/icon.svg" width="36" height="36" align="top" alt=""> dlmod
 
-`dlmod` is an 8 MB program in [`tools/dlmod`](../tools/dlmod). It uses only Go's standard library and has no installer or background service. It finds Deadlock through Steam, copies mods into `game/citadel/addons` under free `pakNN_dir.vpk` names, and edits `gameinfo.gi` so the game loads that folder. It works with any VPK mod and installs `.zip`, `.rar` and `.7z` downloads. It goes online only when you browse or download mods or update the HUD (and, when you use them, for the character creator and a VoiceStudio of your own), through the `curl` that comes with Windows 10 and later, which keeps dlmod half the size it would be with its own HTTPS code. `.rar` and `.7z` archives are opened with the `tar.exe` that also comes with Windows (or 7-Zip, if installed). `dlmod deps`, or the studio's Setup tab, checks for each of these and says where to get what is missing.
+`dlmod` is the program of Deadlock Modkit, which is the name its window, its pages and Windows show. It is a 12 MB program in [`tools/dlmod`](../tools/dlmod). It uses only Go's standard library and has no installer or background service. It finds Deadlock through Steam, copies mods into `game/citadel/addons` under free `pakNN_dir.vpk` names, and edits `gameinfo.gi` so the game loads that folder. It works with any VPK mod and installs `.zip`, `.rar` and `.7z` downloads. It goes online to look for its own updates when it opens, and otherwise only when you browse or download mods or update the HUD (and, when you use them, for the character creator and a VoiceStudio of your own), through the `curl` that comes with Windows 10 and later, which keeps dlmod half the size it would be with its own HTTPS code. `.rar` and `.7z` archives are opened with the `tar.exe` that also comes with Windows (or 7-Zip, if installed). `dlmod deps`, or the studio's Setup tab, checks for each of these and says where to get what is missing.
 
 It also builds mods of its own: [custom characters](custom-characters.md) (models, hero select screens, cards, icons, ability models, effects, text) and custom sounds, including a hero's voice lines said in another voice.
 
@@ -24,6 +24,7 @@ The selected mod, *Big Numbers HUD*, changes the same file as the Counter Intell
 | `c` | Check the mods against the installed game build, then offer to repair them and update older hero models |
 | `d` | Delete the selected mod, after a confirmation |
 | `f` | Profiles: switch to a saved set of mods, save the mods that are on now, or delete a profile |
+| `v` | Update dlmod itself (see [Updating dlmod](#updating-dlmod)) |
 | `u` | Download the Counter Intelligence HUD for your game build and replace the old one (asks first) |
 | `r` | Repair `gameinfo.gi` after a game update |
 | `x` | Undo dlmod's `gameinfo.gi` change; mods stay installed but stop loading |
@@ -144,6 +145,16 @@ A clip's events, such as its sounds and effects, and its sync marks are placed i
 
 This follows [Deadlock Playground](https://github.com/juliancz-a/deadlock-playground)'s animation editor, which writes clips in the game's compressed layout itself. dlmod reads and writes the same layout. Every clip of an animation mod compiled with Valve's tools comes back from dlmod with the same pose data, bit for bit. It has not yet been tried in a running game.
 
+## Updating dlmod
+
+The version is in the first line of the window, in the studio, under *More* in the item trainer, in the `.exe`'s properties and in `dlmod version`.
+
+Each time it opens, dlmod asks GitHub in the background whether a newer release is out. If so, the window shows **NEW VERSION**, and the studio and the trainer show a notice. Nothing is replaced until you say so: press `v` in the window, **Update** on a page, or run `dlmod selfupdate`. dlmod then downloads the new program, checks it against the SHA-256 GitHub publishes, starts it once to see that it works, and puts it in the old one's place under the same file name. If any of that fails, the program you have stays. `v` starts the new version by itself; after an update from a page or a command, close dlmod and open it again.
+
+On Windows a file named like `dlmod-windows-amd64.exe.old1` can stay next to the program until dlmod is opened again, since Windows does not delete a program that is running. dlmod must be in a folder you may write to, so not in *Program Files*.
+
+Offline, the check is silent. `DLMOD_NO_UPDATE_CHECK=1` in the environment turns it off. Test builds are told only about releases that come after them, and a dlmod you built yourself does not look at all.
+
 ## Commands
 
 | Command | What it does |
@@ -163,6 +174,8 @@ This follows [Deadlock Playground](https://github.com/juliancz-a/deadlock-playgr
 | `dlmod patch` / `dlmod unpatch` | Add or remove dlmod's `gameinfo.gi` lines. `unpatch` restores Valve's file exactly. |
 | `dlmod play` | Patch if needed, then start Deadlock through Steam. |
 | `dlmod play <hero>` | The same, straight into the Hero Sandbox as that hero, to check a character (Steam asks before it uses the launch options). |
+| `dlmod selfupdate` | Update dlmod itself. |
+| `dlmod version` | Show the version. |
 | `dlmod update` | Download the Counter Intelligence HUD built for the installed game build from the project's [GitHub releases](https://github.com/MrHakan/deadlock-modkit/releases), check it against the SHA-256 GitHub publishes for it (or a `.sha256` file next to it; a file with neither is refused), and install it in place of the old version. |
 | `dlmod deps` | Check what dlmod uses besides itself: the game, Steam, curl, tar and 7-Zip for archives, a Meshy key for the character creator and VoiceStudio for voice lines. Each says what it is for, whether it was found (and which version) and, when missing, where to get it. |
 | `dlmod search <words> [-hero H] [-category C]` | Search the online catalog, for example `dlmod search -hero wraith` or `dlmod search catgirl`. |

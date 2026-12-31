@@ -13,13 +13,14 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/MrHakan/deadlock-modkit/tools/dlmod/source2"
 )
 
 var version = "dev"
 
-const usage = `dlmod - installs Deadlock mods without a mod manager
+const usage = appName + ` (dlmod) - installs Deadlock mods without a mod manager
 
 Usage:
   dlmod                        open the full-screen menu
@@ -47,6 +48,8 @@ Usage:
   dlmod play                   patch if needed, then start Deadlock through Steam
   dlmod play <hero>            the same, straight into the Hero Sandbox as that hero, to check a character
   dlmod update                 download the Counter Intelligence HUD for your game build (GitHub)
+  dlmod selfupdate             download the newest dlmod from GitHub and put it in this one's place
+  dlmod version                show the version
   dlmod deps                   check what dlmod uses (curl, tar, 7-Zip, VoiceStudio...) and where to get what is missing
   dlmod search <words> [-hero H] [-category C]
                                search the online mod catalog (deadlockmods.app, from GameBanana)
@@ -99,8 +102,10 @@ Usage:
   dlmod profile use <name>     switch on exactly the mods in a profile
   dlmod profile delete <name>  forget a profile
 
-Only "update", "search", "get" and "updates" (and b and g in the full-screen view), the studio's character
-creator and VoiceStudio use the network, through the curl that comes with Windows 10 and later.
+When it is opened, dlmod asks GitHub whether a newer version is out (set DLMOD_NO_UPDATE_CHECK=1 to
+stop that); it changes nothing by itself. Otherwise only "selfupdate", "update", "search", "get" and
+"updates" (and v, u, b and g in the full-screen view), the studio's character creator, the trainer's
+page and VoiceStudio use the network, through the curl that comes with Windows 10 and later.
 .rar and .7z archives are opened with Windows' tar.exe or 7-Zip. "dlmod deps" checks for them.
 
 <mod> is the number shown by "dlmod list", a slot such as pak03, or part of the name.
@@ -224,7 +229,7 @@ func parseArgs(argv []string) ([]string, options, error) {
 		case "h", "help":
 			opts.help = true
 		case "v", "version":
-			fmt.Println("dlmod", version)
+			fmt.Println(versionLine())
 			os.Exit(0)
 		default:
 			return nil, opts, fmt.Errorf("unknown option %s", arg)
@@ -233,7 +238,10 @@ func parseArgs(argv []string) ([]string, options, error) {
 	return rest, opts, nil
 }
 
+func versionLine() string { return appName + " " + version + " (dlmod)" }
+
 var commands = map[string]bool{
+	"selfupdate": true, "version": true,
 	"install": true, "list": true, "status": true, "on": true, "enable": true, "off": true,
 	"disable": true, "remove": true, "move": true, "updates": true, "merge": true, "split": true, "check": true, "fix": true, "upgrade": true, "attach": true, "accessory": true, "accessories": true, "animation": true, "animations": true, "painting": true, "uninstall": true, "patch": true, "repair": true,
 	"unpatch": true, "play": true, "help": true, "update": true, "profile": true, "profiles": true,
@@ -367,6 +375,7 @@ func (u *UI) endProgress() {
 }
 
 func main() {
+	removeOldPrograms()
 	args, opts, err := parseArgs(os.Args[1:])
 	ui := newUI()
 	code := 0
@@ -380,6 +389,9 @@ func main() {
 	// went wrong, would close before the message can be read.
 	dragged := len(args) > 0 && !commands[args[0]]
 	if runtime.GOOS == "windows" && ui.interactive && !ui.eof && (dragged || (len(args) == 0 && code != 0)) {
+		if latest := launch().wait(2 * time.Second); latest != nil {
+			ui.say("\n%s Open dlmod and press v to update.", updateNotice(latest))
+		}
 		ui.ask("\nPress Enter to close.")
 	}
 	os.Exit(code)
@@ -389,6 +401,20 @@ func run(ui *UI, args []string, opts options) int {
 	if opts.help || (len(args) > 0 && args[0] == "help") {
 		fmt.Fprint(ui.out, usage)
 		return 0
+	}
+	if len(args) > 0 && args[0] == "version" {
+		ui.say("%s", versionLine())
+		return 0
+	}
+	if len(args) > 0 && args[0] == "selfupdate" { // works without the game
+		if err := selfUpdate(ui); err != nil {
+			ui.say("Error: %v", err)
+			return 1
+		}
+		return 0
+	}
+	if len(args) == 0 || !commands[args[0]] || args[0] == "studio" || args[0] == "trainer" {
+		launch() // opened, rather than run for one command: look for a newer version meanwhile
 	}
 	game, err := findGame(opts.game)
 	if len(args) > 0 && args[0] == "trainer" { // works with the game running, and without it
@@ -417,6 +443,13 @@ func run(ui *UI, args []string, opts options) int {
 	if len(args) == 0 {
 		if ui.interactive && !opts.plain {
 			if err := runTUI(game); err == nil {
+				return 0
+			} else if errors.Is(err, errRestart) {
+				ui.say("Updated to %s.", updatedTo)
+				if err := restartProgram(programPath, os.Args[1:]); err != nil {
+					ui.say("Open dlmod again to use it (it did not start by itself: %v).", err)
+					return 1
+				}
 				return 0
 			} else if !errors.Is(err, errNoTUI) {
 				ui.say("Error: %v", err)
@@ -796,13 +829,21 @@ func menu(ui *UI, game Game) int {
 			ui.say("Error: %v", err)
 			return 1
 		}
-		ui.say("")
+		ui.say("\n%s", ui.p.paint(ui.p.bold+ui.p.cyan, versionLine()))
 		if err := showStatus(ui, game, store); err != nil {
 			ui.say("Error: %v", err)
 		}
+		var latest *release
+		if ui.interactive {
+			latest = launch().wait(2 * time.Second)
+		}
 		ui.say("\n  1  Install a mod (.zip or .vpk)\n  2  Switch a mod on or off\n  3  Remove a mod\n" +
 			"  4  Repair after a game update (patch gameinfo.gi)\n  5  Start Deadlock\n" +
-			"  6  Download the Counter Intelligence HUD for this game build\n  0  Exit")
+			"  6  Download the Counter Intelligence HUD for this game build")
+		if latest != nil {
+			ui.say("%s", ui.p.paint(ui.p.yellow, "  7  "+updateNotice(latest)+" Update now"))
+		}
+		ui.say("  0  Exit")
 		choice := ui.ask("\nChoose: ")
 		if ui.eof {
 			return 0
@@ -852,6 +893,13 @@ func menu(ui *UI, game Game) int {
 			failure = execute(ui, game, "play", nil, options{})
 		case "6":
 			failure = execute(ui, game, "update", nil, options{})
+		case "7":
+			if latest != nil {
+				if failure = installRelease(latest, ui); failure == nil {
+					ui.say("Updated to %s. Open dlmod again to use it.", latest.Tag)
+					return 0
+				}
+			}
 		case "0", "q", "exit":
 			return 0
 		}

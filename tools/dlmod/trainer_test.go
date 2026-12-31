@@ -31,8 +31,12 @@ func TestTrainerWithoutTheGame(t *testing.T) {
 		t.Fatal(err)
 	}
 	go serve()
+	url, token, _ := strings.Cut(url, "?t=")
 	if own || !strings.HasSuffix(url, "/trainer/") {
-		t.Fatalf("without a game there is no studio behind it: %s", url)
+		t.Fatalf("without a game it is the trainer alone: %s", url)
+	}
+	if _, kind, _ := getPage(t, strings.TrimSuffix(url, "trainer/")+"api/heroes?t="+token); kind == "application/json" {
+		t.Error("without a game there is no studio behind it")
 	}
 	files, _ := fs.Glob(trainerFiles, "trainer/*")
 	if len(files) < 8 {

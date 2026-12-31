@@ -17,7 +17,7 @@ import (
 // lends it the game's own hero models, skins and animations; without the game it uses the online
 // copies that deadlock-api keeps. docs/trainer.md describes it.
 
-//go:embed trainer/index.html trainer/trainer.css trainer/data.json trainer/sounds.json trainer/*.mjs
+//go:embed trainer/index.html trainer/trainer.css trainer/data.json trainer/sounds.json trainer/icon.svg trainer/*.mjs
 var trainerFiles embed.FS
 
 // Content types are set here: Windows takes them from the registry, where scripts can be anything,
@@ -25,6 +25,7 @@ var trainerFiles embed.FS
 var trainerTypes = map[string]string{
 	".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8",
 	".mjs": "text/javascript; charset=utf-8", ".json": "application/json",
+	".svg": "image/svg+xml",
 }
 
 // trainerPage serves the trainer's files under /trainer/. They hold nothing private, so they need
@@ -98,11 +99,19 @@ func startTrainer(game *Game) (url string, serve func() error, own bool, err err
 	if err != nil {
 		return "", nil, false, err
 	}
+	token, err := newToken()
+	if err != nil {
+		return "", nil, false, err
+	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/trainer/", trainerPage)
+	s := &studio{token: token} // without a game, for the version and the update alone
+	api := s.api(mux)
+	api("about", s.about)
+	api("selfupdate", s.updateProgram)
 	mux.Handle("/", http.RedirectHandler("/trainer/", http.StatusFound))
 	server := &http.Server{Handler: mux, ReadHeaderTimeout: 10 * time.Second}
-	return fmt.Sprintf("http://%s/trainer/", listener.Addr()), func() error { return server.Serve(listener) }, false, nil
+	return fmt.Sprintf("http://%s/trainer/?t=%s", listener.Addr(), token), func() error { return server.Serve(listener) }, false, nil
 }
 
 // trainerURL is the trainer's address in the studio at url.
@@ -120,6 +129,7 @@ func runTrainer(ui *UI, game *Game) error {
 		ui.say("Deadlock's files could not be read here, so heroes come from online copies; everything else is the same.")
 	}
 	ui.say("It opens in your browser and does not need the game to run. Leave this window open while you use it, and press Ctrl+C to stop.")
+	go announceUpdate(ui)
 	if os.Getenv("DLMOD_NO_BROWSER") == "" {
 		if err := openInPlayer(url); err != nil {
 			ui.say("Open the address above in your browser.")

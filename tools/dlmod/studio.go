@@ -114,6 +114,7 @@ func runStudio(ui *UI, game Game, preload ...string) error {
 	}
 	ui.say("The model studio is at %s", url)
 	ui.say("It opens in your browser; leave this window open while you use it, and press Ctrl+C to stop.")
+	go announceUpdate(ui)
 	if os.Getenv("DLMOD_NO_BROWSER") != "" { // headless use and tests
 		return serve()
 	}
@@ -131,11 +132,11 @@ func startStudio(game Game, preload ...string) (url string, serve func() error, 
 	if err != nil {
 		return "", nil, "", err
 	}
-	secret := make([]byte, 16)
-	if _, err := rand.Read(secret); err != nil {
+	token, err := newToken()
+	if err != nil {
 		return "", nil, "", err
 	}
-	s := &studio{game: game, index: index, token: hex.EncodeToString(secret)}
+	s := &studio{game: game, index: index, token: token}
 	if len(preload) > 0 {
 		mesh, err := source2.LoadMeshFile(preload[0])
 		if err != nil {
@@ -152,20 +153,17 @@ func startStudio(game Game, preload ...string) (url string, serve func() error, 
 	return fmt.Sprintf("http://%s/?t=%s", listener.Addr(), s.token), func() error { return server.Serve(listener) }, loaded, nil
 }
 
-func (s *studio) routes() http.Handler {
-	mux := http.NewServeMux()
-	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/" || r.URL.Query().Get("t") != s.token {
-			http.Error(w, "Open the address dlmod printed.", http.StatusForbidden)
-			return
-		}
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		io.WriteString(w, strings.ReplaceAll(studioPage, "{{TOKEN}}", s.token))
-	})
-	api := func(name string, handler func(r *http.Request) (any, error)) {
+func newToken() (string, error) {
+	secret := make([]byte, 16)
+	_, err := rand.Read(secret)
+	return hex.EncodeToString(secret), err
+}
+
+// api returns the function that adds the page's calls to mux. Only this page may make them: other
+// sites the browser has open cannot read the token, and the server listens on this computer alone.
+func (s *studio) api(mux *http.ServeMux) func(string, func(*http.Request) (any, error)) {
+	return func(name string, handler func(r *http.Request) (any, error)) {
 		mux.HandleFunc("/api/"+name, func(w http.ResponseWriter, r *http.Request) {
-			// Only this page may use the studio: other sites the browser has open cannot read the
-			// token, and the server listens on this computer alone.
 			if r.Header.Get("X-Studio") != s.token && r.URL.Query().Get("t") != s.token {
 				http.Error(w, "forbidden", http.StatusForbidden)
 				return
@@ -191,8 +189,23 @@ func (s *studio) routes() http.Handler {
 			json.NewEncoder(w).Encode(result)
 		})
 	}
+}
+
+func (s *studio) routes() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/" || r.URL.Query().Get("t") != s.token {
+			http.Error(w, "Open the address dlmod printed.", http.StatusForbidden)
+			return
+		}
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		io.WriteString(w, strings.ReplaceAll(studioPage, "{{TOKEN}}", s.token))
+	})
+	api := s.api(mux)
 	mux.HandleFunc("/trainer/", trainerPage)
 	api("trainer", s.trainerGame)
+	api("about", s.about)
+	api("selfupdate", s.updateProgram)
 	api("heroes", s.heroes)
 	api("hero", s.loadHero)
 	api("upload", s.upload)
