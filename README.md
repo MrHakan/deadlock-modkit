@@ -158,6 +158,7 @@ python tools/update_catalog.py 6965
 python tools/update_counter_stats.py
 python tools/patch_notes.py
 python tools/update_trainer_data.py 6965
+python tools/update_trainer_sounds.py 6965
 node --test test/intelligence.test.js test/olde.test.js test/trainer.test.mjs
 python -m unittest discover -s test -v
 ```

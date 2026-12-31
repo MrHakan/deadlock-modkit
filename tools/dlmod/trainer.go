@@ -17,7 +17,7 @@ import (
 // lends it the game's own hero models, skins and animations; without the game it uses the online
 // copies that deadlock-api keeps. docs/trainer.md describes it.
 
-//go:embed trainer/index.html trainer/trainer.css trainer/data.json trainer/*.mjs
+//go:embed trainer/index.html trainer/trainer.css trainer/data.json trainer/sounds.json trainer/*.mjs
 var trainerFiles embed.FS
 
 // Content types are set here: Windows takes them from the registry, where scripts can be anything,

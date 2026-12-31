@@ -8,11 +8,14 @@ import { ABILITIES } from "../tools/dlmod/trainer/abilities.mjs";
 import { STATUS, Sim, imbuable, imbueSlot, investment, itemRules, itemState } from "../tools/dlmod/trainer/engine.mjs";
 import { ITEMS } from "../tools/dlmod/trainer/items.mjs";
 import { facts, imbueDiff, score, statDiff, withItem } from "../tools/dlmod/trainer/probe.mjs";
+import { moves } from "../tools/dlmod/trainer/moves.mjs";
 import { SCENARIOS } from "../tools/dlmod/trainer/scenarios.mjs";
+import { Mixer } from "../tools/dlmod/trainer/sound.mjs";
 import { STATES, TEXT } from "../tools/dlmod/trainer/text.mjs";
+import { loose, upper } from "../tools/dlmod/trainer/view.mjs";
 
 const read = name => fs.readFileSync(new URL("../tools/dlmod/trainer/" + name, import.meta.url), "utf8");
-const data = JSON.parse(read("data.json"));
+const data = JSON.parse(read("data.json")), book = JSON.parse(read("sounds.json"));
 const item = cls => data.items.find(i => i.cls === "upgrade_" + cls);
 const near = (a, b, slack = 1e-6) => assert.ok(Math.abs(a - b) <= slack * Math.max(1, Math.abs(b)), `${a} is not ${b}`);
 const fight = (me = {}, foe = {}, more = {}, options = {}) => new Sim(data, {
@@ -156,4 +159,52 @@ test("the scenarios and the page's words", () => {
 // game is drawn in inches, lying down in the middle of the arena (issue 25).
 test("the installed game's heroes keep their size and place", () => {
   assert.match(read("view.mjs"), /mesh\.bindMode = THREE\.DetachedBindMode; mesh\.bind\(/);
+});
+
+// The lists are the clips these heroes have in the game (build 6965), less those that play no part here.
+const CLIPS = JSON.parse(fs.readFileSync(new URL("hero-clips.json", import.meta.url), "utf8"));
+const movesOf = id => moves(CLIPS[id], data.heroes.find(h => h.cls === "hero_" + id).abilities.map(a => [a, data.abilities[a].name[0], ...(book.sources[a]?.acts || [])]));
+test("heroes play their own clips", () => {
+  for (const id of Object.keys(CLIPS)) {
+    const m = movesOf(id);
+    for (const [k, name] of Object.entries(m)) for (const n of [name].flat()) assert.ok(CLIPS[id].includes(n), `${id} ${k}: ${n}`);
+    assert.equal(m.run.length, 8); assert.equal(m.cast.length, 4);
+    assert.match(m.run[2], /run_e$/); assert.match(m.run[4], /run_s$/);
+  }
+  const haze = movesOf("haze");
+  assert.equal(haze.idle, "weapon_stand_idle"); assert.equal(haze.shoot, "shoot_idle_r");
+  assert.equal(haze.cast[0], "ability_sleep_dagger"); assert.equal(haze.cast[3], "ability_bullet_flurry"); // named Bullet Dance on the screen
+  assert.equal(movesOf("tengu").idle, "weapon_idle"); // a hero whose clips have the older names
+  assert.equal(movesOf("vampirebat").idle, "vampirebat_weapon_stand_idle");
+  assert.equal(moves(["ability_goo_ball"], [["x"], ["x"], ["x"], ["x"]]).idle, "", "no clip, no name");
+});
+
+// A body with a gun that hangs from the root, as most heroes' do, and a scrap of coat that hangs from nothing.
+test("the upper body shoots with the gun, and the coat follows the legs", () => {
+  const rows = [["root_motion", -1, 0, 0], ["pelvis", 0, 0, 40], ["spine_0", 1, 0, 45], ["spine_1", 2, 0, 55], ["arm_upper_R", 3, 8, 60], ["leg_upper_R", 1, 5, 38], ["leg_lower_R", 5, 5, 20], ["ankle_R", 6, 5, 4], ["weaponPivot", 0, 9, 50], ["weapon", 8, 9, 50], ["leg_R_IKTARGET", 0, 5, 4], ["$cloth_m0p1", -1, 6, 21]];
+  const sk = { names: rows.map(r => r[0]), parents: rows.map(r => r[1]), world: rows.flatMap(([, , y, z]) => [1, 0, 0, 0, 0, 1, 0, y, 0, 0, 1, z]) };
+  assert.deepEqual(sk.names.filter((_, i) => upper(sk).bones[i]), ["spine_0", "spine_1", "arm_upper_R", "weaponPivot", "weapon"]);
+  assert.equal(sk.names[upper(sk).hips], "pelvis");
+  const [[bone, near], ...rest] = loose(sk, new Set(rows.map((_, i) => i).filter(i => i < 11)));
+  assert.equal(rest.length, 0); assert.equal(sk.names[bone], "$cloth_m0p1");
+  assert.match(sk.names[near[0][0]], /^leg_/); assert.ok(Math.abs(near.reduce((s, [, w]) => s + w, 0) - 1) < 1e-9);
+});
+
+test("everything that is heard has a file", t => {
+  const known = name => { assert.ok(book.events[name], name); const [db, files] = book.events[name]; assert.ok(files.length && Number.isFinite(db), name); };
+  for (const h of data.heroes) for (const k of ["shot", "light", "heavy", "lightHit", "heavyHit"]) known(book.guns[h.cls]?.[k]);
+  for (const s of Object.values(book.sources)) for (const k of ["cast", "hit"]) if (s[k]) known(s[k]);
+  for (const k of ["hit", "crit", "kill", "dash", "parry", "parryup", "barrier", "heal"]) known(book.page[k]);
+  for (const cls of [...Object.keys(data.abilities), ...data.items.filter(i => itemRules(i)?.active).map(i => i.cls)]) if (!book.sources[cls]?.cast && !book.sources[cls]?.hit) t.diagnostic(`${cls} is silent`);
+});
+
+test("a fight is heard", () => {
+  const heard = [], mixer = new Mixer(book, (name, gain) => { assert.ok(book.events[name], name); assert.ok(gain > 0 && gain <= 1.2); heard.push(name); });
+  const sim = fight({ items: ["upgrade_metal_skin"], order: { shoot: true, headshots: 0.3, cast: [true, false, false, false], use: true, melee: "light" } }, { x: 1.5, order: { shoot: true } });
+  let shots = 0;
+  for (let i = 0; i < 400; i++) { sim.step(); for (const e of sim.events.splice(0)) { if (e.type === "shot" && e.from === "me") shots++; mixer.event(e, sim); } }
+  const times = name => heard.filter(n => n === name).length;
+  assert.ok(shots > 10); assert.equal(times("Haze.Wpn.Fire.Main"), shots, "every shot");
+  for (const name of [book.sources.upgrade_metal_skin.cast, book.sources[data.heroes.find(h => h.cls === "hero_haze").abilities[0]].cast, book.guns.hero_haze.light, book.page.crit, book.guns.hero_inferno.shot]) assert.ok(times(name), name);
+  assert.ok(mixer.names([{ hero: "hero_haze", abilities: [], items: ["upgrade_metal_skin"] }]).includes(book.sources.upgrade_metal_skin.cast));
 });

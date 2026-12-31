@@ -61,6 +61,8 @@ type studio struct {
 	workIndex *source2.VPKIndex
 	sessions  map[string]*creatorSession
 
+	animations map[string]*heroAnimation // the heroes whose clips were asked for (studio_clips.go)
+
 	// The Sounds tab's AI voice lines (studio_voices.go).
 	voice voiceWork
 

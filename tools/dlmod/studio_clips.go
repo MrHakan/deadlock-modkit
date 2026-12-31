@@ -38,28 +38,73 @@ func heroSkeleton(index *source2.VPKIndex, hero string) (string, error) {
 	return "", fmt.Errorf("%s's model names no animation skeleton", heroDisplayName(hero))
 }
 
-// heroClipFolder finds the folder of a hero's clips: of the folders of clips under the
-// skeleton's own (above its dmx/ folder, if it has one), the one with the most. Heroes keep them
-// in clips/, clip/ or dmx/animation/ag2/.
+// heroClipFolder finds the folder of a hero's clips: of the folders of clips made for the skeleton,
+// the one with the most. Heroes keep them in clips/, clip/ or dmx/animation/ag2/ under the
+// skeleton's own folder (above its dmx/ folder, if it has one), but some in another version's
+// folder: Lash's skeleton is in heroes_wip/lash, their clips in heroes_staging/lash_v2.
 func heroClipFolder(index *source2.VPKIndex, skeleton string) string {
 	base := path.Dir(skeleton) + "/"
 	if i := strings.Index(skeleton, "dmx/"); i > 0 {
 		base = skeleton[:i]
 	}
-	counts := map[string]int{}
+	counts, sample := map[string]int{}, map[string]string{}
 	for name := range index.Files {
-		if strings.HasPrefix(name, base) && strings.HasSuffix(name, ".vnmclip_c") {
-			counts[path.Dir(name)+"/"]++
+		if strings.HasPrefix(name, "models/") && strings.HasSuffix(name, ".vnmclip_c") {
+			folder := path.Dir(name) + "/"
+			counts[folder]++
+			if first := sample[folder]; first == "" || name < first {
+				sample[folder] = name
+			}
 		}
 	}
-	best := ""
+	var near, far []string
 	for folder, n := range counts {
-		if n > counts[best] || (n == counts[best] && folder < best) {
+		if strings.HasPrefix(folder, base) {
+			near = append(near, folder)
+		} else if n >= wholeClipSet {
+			far = append(far, folder)
+		}
+	}
+	most := func(list []string) {
+		sort.Slice(list, func(a, b int) bool {
+			if counts[list[a]] != counts[list[b]] {
+				return counts[list[a]] > counts[list[b]]
+			}
+			return list[a] < list[b]
+		})
+	}
+	most(near)
+	most(far)
+	made := func(folder string) bool { // for this skeleton
+		raw, err := index.Read(sample[folder])
+		if err != nil {
+			return false
+		}
+		clip, err := source2.LoadClip(raw)
+		return err == nil && clip.Skeleton == skeleton
+	}
+	best := ""
+	for _, folder := range near {
+		if made(folder) {
 			best = folder
+			break
+		}
+	}
+	if best == "" && len(near) > 0 {
+		best = near[0]
+	}
+	if counts[best] < wholeClipSet {
+		for _, folder := range far {
+			if made(folder) {
+				return folder
+			}
 		}
 	}
 	return best
 }
+
+// wholeClipSet is fewer clips than any hero has who can move and fight; most have about 200.
+const wholeClipSet = 40
 
 // clipName is a clip's name in its folder; derived non-additive copies are left out.
 func clipName(file, folder string) (string, bool) {
@@ -134,10 +179,18 @@ type heroAnimation struct {
 	index    *source2.VPKIndex
 }
 
+// heroAnimation reads a hero's skeleton and finds their clips, once per studio: the trainer asks
+// for a dozen clips of each hero at a time.
 func (s *studio) heroAnimation(hero string) (*heroAnimation, error) {
 	index, err := s.workspaceIndex()
 	if err != nil {
 		return nil, err
+	}
+	s.mu.Lock()
+	known := s.animations[hero]
+	s.mu.Unlock()
+	if known != nil {
+		return known, nil
 	}
 	skeletonPath, err := heroSkeleton(index, hero)
 	if err != nil {
@@ -155,7 +208,14 @@ func (s *studio) heroAnimation(hero string) (*heroAnimation, error) {
 	if folder == "" {
 		return nil, fmt.Errorf("no animation clips were found for %s", heroDisplayName(hero))
 	}
-	return &heroAnimation{skeleton, folder, index}, nil
+	h := &heroAnimation{skeleton, folder, index}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.animations == nil {
+		s.animations = map[string]*heroAnimation{}
+	}
+	s.animations[hero] = h
+	return h, nil
 }
 
 // clip loads one of the hero's clips; for an additive clip, its non-additive copy.
@@ -230,8 +290,8 @@ func (s *studio) clipList(r *http.Request) (any, error) {
 		"clips":   clips,
 		"masks":   masks,
 		"suggest": suggest,
-		"play":    firstOf(clips, "weapon_run_n", "run_n", "weapon_walk_n", "weapon_idle", "out_of_combat_idle"),
-		"base":    firstOf(clips, "weapon_idle", "out_of_combat_idle", "idle", "weapon_run_n"),
+		"play":    firstOf(clips, append([]string{"weapon_run_n", "run_n", "weapon_walk_n"}, idleClips...)...),
+		"base":    firstOf(clips, append(idleClips[:len(idleClips):len(idleClips)], "weapon_run_n")...),
 		"folder":  h.folder,
 	}, nil
 }

@@ -4,6 +4,7 @@
 import { Sim, TICK, distance, imbuable, imbueSlot, index, itemRules, itemState, scaled } from "./engine.mjs";
 import { SHOWN, facts, imbueDiff, ranking, score, statDiff, withItem, withoutItem } from "./probe.mjs";
 import { SCENARIOS } from "./scenarios.mjs";
+import { Sound } from "./sound.mjs";
 import { STATES, STATS, language, num, pick, secs, setLanguage, statName, statValue, t } from "./text.mjs";
 import { View, load3D } from "./view.mjs";
 
@@ -12,7 +13,7 @@ const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;",
 const TOKEN = new URLSearchParams(location.search).get("t") || "";
 const SAVED = "dlmod-trainer-2";
 
-const data = await fetch("data.json").then(r => r.json());
+const [data, book] = await Promise.all(["data.json", "sounds.json"].map(f => fetch(f).then(r => r.json())));
 const ix = index(data);
 
 // With a token, dlmod's studio serves this page and can read the installed game.
@@ -49,7 +50,7 @@ function useValues(values) {
 const person = (id, role, hero, more = {}) => ({ id, role, hero, level: 20, tiers: [1, 1, 1, 1], items: [], imbue: {}, x: 0, y: 0, hpPct: 1, ...more, order: { shoot: false, headshots: 0.1, accuracy: 1, melee: "", cast: [false, false, false, false], use: false, move: "hold", target: null, parry: false, dash: false, ...(more.order || {}) } });
 // item is the one on show and trying says it is only being tried: the next one picked replaces it.
 // face is whose side of it the card tells; auto lets the item choose the scene that shows it best.
-const fresh = () => ({ scenario: "dummy", auto: true, immortal: true, units: [person("me", "me", "hero_haze", { items: ["upgrade_toxic_bullets"] })], selected: "me", item: "upgrade_toxic_bullets", trying: "upgrade_toxic_bullets", face: "enemy", shelf: "weapon", imbueSlot: 0, lang: "", speed: 1, pov: null, seconds: 15, sort: "dps", most: 9999, log: "items" });
+const fresh = () => ({ scenario: "dummy", auto: true, immortal: true, units: [person("me", "me", "hero_haze", { items: ["upgrade_toxic_bullets"] })], selected: "me", item: "upgrade_toxic_bullets", trying: "upgrade_toxic_bullets", face: "enemy", shelf: "weapon", imbueSlot: 0, lang: "", speed: 1, volume: 0.6, muted: false, pov: null, seconds: 15, sort: "dps", most: 9999, log: "items" });
 let state = fresh();
 try {
   const old = JSON.parse(localStorage.getItem(SAVED));
@@ -62,7 +63,7 @@ try {
 const save = () => { try { localStorage.setItem(SAVED, JSON.stringify(state)); } catch { /* private window */ } };
 setLanguage(state.lang || (navigator.language || "").slice(0, 2));
 
-let sim, view = null, running = true, left = 0, log = [], no3d = "", ranks = null, compared = null, job = 0, seen = new Map(), drawer = "";
+let sim, view = null, sound = null, running = true, left = 0, log = [], no3d = "", ranks = null, compared = null, job = 0, seen = new Map(), drawer = "";
 const who = id => state.units.find(u => u.id === id);
 const selected = () => who(state.selected) || state.units[0], mine = () => state.units[0];
 const heroName = u => pick(ix.heroes.get(u.hero.cls || u.hero).name);
@@ -96,9 +97,11 @@ function rebuild(aim) {
   save();
   sim = new Sim(data, state, { explain: true });
   left = 0; log = []; ranks = null; compared = null; job++;
+  sound?.prepare(cast());
   if (view) { view.pov = state.pov; view.focus = state.item; view.reset(sim.units); if (aim) view.frame(sim.units, faced()); }
   renderAll();
 }
+const cast = () => state.units.map(u => ({ hero: u.hero, abilities: ix.heroes.get(u.hero).abilities, items: u.items }));
 const change = run => { run(); if (selected() !== mine()) state.auto = false; rebuild(); }; // a changed enemy stays: no item picks another scene over it
 function put(u, cls, slot = 0) { if (!u.items.includes(cls)) { u.items.push(cls); if (ix.items.get(cls).imbue) u.imbue[cls] ??= slot; } }
 function take(u, cls) { u.items = u.items.filter(c => c !== cls); delete u.imbue[cls]; if (u === mine() && state.trying === cls) state.trying = null; }
@@ -246,7 +249,7 @@ function updateBar() {
 }
 function renderTools() {
   const s = SCENARIOS.find(s => s.id === state.scenario);
-  $("tools").innerHTML = `<button data-act="open" data-k="scene" aria-expanded="${drawer === "scene"}">${t("scenario")}: <b>${esc(pick(s.name))}</b></button><button data-act="play" id="play"></button><button data-act="restart">${t("restart")}</button><button data-act="open" data-k="more" aria-expanded="${drawer === "more"}">${t("more")}</button>`;
+  $("tools").innerHTML = `<button data-act="open" data-k="scene" aria-expanded="${drawer === "scene"}">${t("scenario")}: <b>${esc(pick(s.name))}</b></button><button data-act="play" id="play"></button><button data-act="restart">${t("restart")}</button>${sound ? `<button data-act="mute" class="icon" aria-pressed="${!state.muted}" aria-label="${t("sound")}" title="${t("sound")} (M)"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="full" d="M4 9.5v5h3.5L12 19V5L7.5 9.5z"/>${state.muted ? `<path d="m16 9.5 5 5m0-5-5 5"/>` : `<path d="M15.5 9a4.2 4.2 0 0 1 0 6M18 6.5a7.8 7.8 0 0 1 0 11"/>`}</svg>${sound.asleep && !state.muted ? `<span>${t("wakeSound")}</span>` : ""}</button>` : ""}<button data-act="open" data-k="more" aria-expanded="${drawer === "more"}">${t("more")}</button>`;
   document.documentElement.lang = language(); document.title = "dlmod: " + t("title");
   renderPlay();
 }
@@ -268,8 +271,9 @@ const drawers = {
   more: { title: () => t("more"), body() {
     return `<nav class="menu"><button data-act="open" data-k="compare"><b>${t("tabCompare")}</b><span>${t("compareAbout")}</span></button><button data-act="open" data-k="stats"><b>${t("tabStats")}</b><span>${t("statsAbout")}</span></button><button data-act="open" data-k="log"><b>${t("tabLog")}</b><span>${t("logAbout")}</span></button>${game ? `<a href="/?t=${encodeURIComponent(TOKEN)}"><b>${t("studio")}</b></a>` : ""}</nav>
       ${field(t("speed"), `<div class="pips">${[0.25, 0.5, 1, 2].map(v => `<button data-act="speed" data-v="${v}" aria-pressed="${v === state.speed}">${num(v)}×</button>`).join("")}</div>`)}
+      ${sound ? field(t("sound"), slider("volume", 0, 1, 0.05, state.muted ? 0 : state.volume, t("sound")), Math.round((state.muted ? 0 : state.volume) * 100) + "%") : ""}
       ${field(t("lang"), `<div class="pips">${[["tr", "Türkçe"], ["en", "English"]].map(([k, n]) => `<button data-act="lang" data-v="${k}" lang="${k}" aria-pressed="${k === language()}">${n}</button>`).join("")}</div>`)}
-      <h3>${t("keysTitle")}</h3><dl class="keys">${[["1–4", "abilities"], ["Z X C V", "keyItems"], ["B", "shop"], ["R", "fire"], ["Q", "lightM"], ["E", "heavyM"], ["F", "parry"], [t("space"), "dash"], ["W A S D", "move"], ["P", "pause"]].map(([k, n]) => `<dt><kbd>${k}</kbd></dt><dd>${t(n)}</dd>`).join("")}</dl>
+      <h3>${t("keysTitle")}</h3><dl class="keys">${[["1–4", "abilities"], ["Z X C V", "keyItems"], ["B", "shop"], ["R", "fire"], ["Q", "lightM"], ["E", "heavyM"], ["F", "parry"], [t("space"), "dash"], ["W A S D", "move"], ["P", "pause"], ["M", "mute"]].map(([k, n]) => `<dt><kbd>${k}</kbd></dt><dd>${t(n)}</dd>`).join("")}</dl>
       <p class="dim">${esc(sourceNote())} ${t("schematic")}</p>
       <button data-act="reset">${t("reset")}</button>`;
   } },
@@ -471,9 +475,13 @@ function order(key, value, u = selected()) { u.order[key] = value; sim.unit(u.id
 const actor = el => el?.closest("#drawer") ? state.selected : "me";
 const refocus = () => view?.frame(sim.units, faced());
 
+// loud sets the sound as the state has it, and fetches the sounds a silent page skipped.
+function loud() { sound?.set(state.muted ? 0 : state.volume); if (!state.muted) sound?.prepare(cast()); save(); }
+
 const clicks = {
   play() { running = !running; renderPlay(); }, restart() { running = true; rebuild(); },
-  reset() { state = { ...fresh(), lang: state.lang }; drawer = ""; choose(state.item); },
+  reset() { state = { ...fresh(), lang: state.lang, volume: state.volume, muted: state.muted }; drawer = ""; choose(state.item); },
+  mute(d, el) { if (el && sound.asleep && !state.muted) return; state.muted = !state.muted; if (!state.muted && !state.volume) state.volume = 0.6; loud(); renderTools(); renderDrawer(); },
   lang(d) { state.lang = d.v; setLanguage(d.v); $("shop").innerHTML = ""; save(); renderAll(); }, speed(d) { state.speed = +d.v; save(); renderDrawer(); },
   open(d) { const again = drawer === d.k && !d.k.startsWith("details"); if (d.k === "stats" && drawer !== "unit") state.selected = "me"; drawer = again ? "" : d.k; if (drawer === "compare") compare(); renderTools(); renderDrawer(); if (drawer) $("drawer").querySelector("header button:last-child").focus({ preventScroll: true }); },
   close() { drawer = ""; state.selected = "me"; renderTools(); renderDrawer(); },
@@ -501,6 +509,7 @@ const changes = {
   level: v => change(() => { selected().level = +v; }), hpPct: v => change(() => { selected().hpPct = +v; }), immortal: (v, el) => change(() => { state.immortal = el.checked; }),
   distance: v => { change(() => { const u = selected(), me = mine(), far = distance(u, me) || 1, x = far > 0.1 ? (u.x - me.x) / far : 1, y = far > 0.1 ? (u.y - me.y) / far : 0; u.x = me.x + x * v; u.y = me.y + y * v; }); if (!state.pov) refocus(); },
   imbue: (v, el) => change(() => { selected().imbue[el.dataset.cls] = +v; }), headshots: v => order("headshots", +v), accuracy: v => order("accuracy", +v), move: v => order("move", v), target: v => order("target", v || null),
+  volume: v => { state.volume = +v; state.muted = !+v; loud(); renderTools(); },
   seconds: v => { state.seconds = +v; compared = null; ranks = null; job++; compare(); renderDrawer(); }, sort: v => { state.sort = v; renderDrawer(); }, most: v => { state.most = +v; ranks = null; job++; renderDrawer(); },
 };
 document.addEventListener("change", e => {
@@ -511,7 +520,8 @@ document.addEventListener("change", e => {
 document.addEventListener("input", e => {
   if (e.target.id === "find") { find = e.target.value; renderShop(); return; }
   const out = e.target.type === "range" && e.target.parentElement.querySelector("output"), v = +e.target.value, a = e.target.dataset.act;
-  if (out) out.textContent = ["hpPct", "headshots", "accuracy"].includes(a) ? Math.round(v * 100) + "%" : a === "distance" ? num(v, 1) + " m" : v;
+  if (a === "volume") sound?.set(v);
+  if (out) out.textContent = ["hpPct", "headshots", "accuracy", "volume"].includes(a) ? Math.round(v * 100) + "%" : a === "distance" ? num(v, 1) + " m" : v;
 });
 const held = new Set();
 addEventListener("keydown", e => {
@@ -522,7 +532,7 @@ addEventListener("keydown", e => {
   const acts = { q: "lightm", e: "heavym", f: "parry", " ": "dash" }, use = document.querySelector(`#bar [data-key="${CSS.escape(k)}"]`);
   if (k.length === 1 && k >= "1" && k <= "4") act("cast", +k - 1);
   else if (k === " " && button) return;
-  else if (acts[k]) { e.preventDefault(); act(acts[k]); } else if (k === "r") order("shoot", !mine().order.shoot, mine()); else if (k === "p") clicks.play(); else if (k === "b") { e.preventDefault(); clicks.shop({}); } else if (k === "escape" && drawer) clicks.close(); else if (use) act("use", use.dataset.cls);
+  else if (acts[k]) { e.preventDefault(); act(acts[k]); } else if (k === "r") order("shoot", !mine().order.shoot, mine()); else if (k === "p") clicks.play(); else if (k === "m" && sound) clicks.mute(); else if (k === "b") { e.preventDefault(); clicks.shop({}); } else if (k === "escape" && drawer) clicks.close(); else if (use) act("use", use.dataset.cls);
 });
 addEventListener("keyup", e => held.delete(e.key.toLowerCase())); addEventListener("blur", () => held.clear());
 function walk(dt) {
@@ -548,7 +558,7 @@ function frame(now) {
   requestAnimationFrame(frame);
   const real = Math.min(0.1, (now - last) / 1000), dt = real * state.speed; last = now;
   if (running) { left += dt; while (left >= TICK) { left -= TICK; walk(TICK); sim.step(); } }
-  for (const e of sim.events.splice(0)) { view?.event(e, sim); if (e.type !== "shot" && !e.quiet) log.push(e); }
+  for (const e of sim.events.splice(0)) { view?.event(e, sim); sound?.mixer.event(e, sim); if (e.type !== "shot" && !e.quiet) log.push(e); }
   if (log.length > 3000) log.splice(0, 1500);
   view?.draw(sim, dt, running);
   updatePlates();
@@ -558,11 +568,12 @@ function frame(now) {
     if (running && (drawer === "stats" || drawer === "log") && (frame.n = (frame.n || 0) + 1) % 4 === 0 && !$("drawer").matches(":active")) renderDrawer();
   }
 }
+try { sound = new Sound(book, { game, assets: data.assets, volume: state.muted ? 0 : state.volume }); sound.context.onstatechange = renderTools; } catch (e) { console.warn(e); } // a browser without sound still trains
 if (state.units.length === 1 && state.item) choose(state.item); else rebuild();
 requestAnimationFrame(frame);
 try {
   await load3D();
-  view = new View($("arena"), { assets: data.assets, game, picture: image, kind: kindOf, color: () => null, floor: () => getComputedStyle(document.body).getPropertyValue("--floor").trim() });
+  view = new View($("arena"), { assets: data.assets, game, hints: hero => ix.heroes.get(hero).abilities.map(c => [c, ix.abilities[c].name[0], ...(book.sources[c]?.acts || [])]), picture: image, kind: kindOf, color: () => null, floor: () => getComputedStyle(document.body).getPropertyValue("--floor").trim() });
   view.pov = state.pov; view.focus = state.item; view.inset(insets()); view.reset(sim.units); view.frame(sim.units, faced());
 } catch (e) { console.warn(e); no3d = t("no3d"); view = null; }
-window.trainer = { get sim() { return sim; }, get state() { return state; }, get view() { return view; }, data }; // for tests and the curious
+window.trainer = { get sim() { return sim; }, get state() { return state; }, get view() { return view; }, get sound() { return sound; }, data }; // for tests and the curious
