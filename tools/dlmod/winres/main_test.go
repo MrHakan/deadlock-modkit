@@ -83,9 +83,12 @@ func TestFilesAreCurrent(t *testing.T) {
 	want, got := leaves(t, resourceObject("dev")), leaves(t, object)
 	for id, data := range want {
 		same := bytes.Equal(data, got[id])
-		if one, err := png.Decode(bytes.NewReader(data)); err == nil { // Go versions compress differently
+		// Go versions compress PNGs differently, so their pixels count, not their bytes or length.
+		if one, err := png.Decode(bytes.NewReader(data)); err == nil {
 			other, err := png.Decode(bytes.NewReader(got[id]))
 			same = err == nil && reflect.DeepEqual(one, other)
+		} else if id[0] == typeIconGroup {
+			same = len(data) == len(got[id])
 		}
 		if !same || len(got) != len(want) {
 			t.Fatal("rsrc_windows_amd64.syso is old; run in tools/dlmod: go run ./winres")
