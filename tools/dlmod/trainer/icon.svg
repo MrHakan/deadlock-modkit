@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" role="img" aria-label="Deadlock Modkit">
+<polygon points="128.00,232.00 37.93,180.00 37.93,76.00 128.00,24.00 218.07,76.00 218.07,180.00" fill="#15161b" stroke="#15161b" stroke-width="40" stroke-linejoin="round"/>
+<polygon points="128.00,222.00 46.59,175.00 46.59,81.00 128.00,34.00 209.41,81.00 209.41,175.00" fill="#c47f1d" stroke="#c47f1d" stroke-width="40" stroke-linejoin="round"/>
+<circle cx="128" cy="128" r="83" fill="#f6bd45"/>
+<path d="M117 108L103 176H153L139 108Z" fill="#15161b"/>
+<circle cx="128" cy="108" r="29" fill="#15161b"/>
+</svg>

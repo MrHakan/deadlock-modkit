@@ -3,8 +3,9 @@
 // page (with the player's mods and the game's clips), else the web copies of the shop's models,
 // posed here. The effects are drawn schematically.
 
+import { moves } from "./moves.mjs";
+
 let THREE, loader, cloneRigged, OrbitControls;
-const CLIPS = { idle: ["weapon_idle", "out_of_combat_idle", "idle"], run: ["weapon_run_n", "run_n", "weapon_walk_n"], shoot: ["weapon_shoot"], melee: ["melee_quick_1", "melee_hit"], jump: ["jump"] };
 const TEAM = { me: 0xfff8ea, ally: 0x1f56b8, enemy: 0xb01e1a };
 const KIND = { bullet: "#fff8ea", spirit: "#dcc4ff", melee: "#ffc98a", pure: "#ffffff", heal: "#a9f0a0" };
 
@@ -90,22 +91,82 @@ function inverse(m) { // rotation and uniform scale
   return q;
 }
 
+const FADE = 0.13; // seconds from one clip to the next
+const LONGEST = 1.7; // of a clip of something done once
+const ACTS = { cast: 3, light: 2, heavy: 2, parry: 2, use: 1, reload: 1 }; // which goes over which
+
+// loadClip asks dlmod for a clip once; every frame of it is each bone's skinning matrix.
+function loadClip(d, name) {
+  if (!d.clips.has(name)) {
+    const entry = { clip: null }; d.clips.set(name, entry);
+    entry.wait = d.api("clip", { hero: d.id, clip: name, over: "", mask: "", ik: true, inUse: true, edit: null }).then(r => {
+      const m = decode(r.matrices, Float32Array), n = d.sk.names.length, nb = r.bones.length, at = r.bones.map(b => d.at[b] ?? -1), frames = [];
+      d.driven ||= new Set(at.filter((b, k) => b >= 0 && r.parents[k] >= 0));
+      const many = Math.min(r.frames, 60); // a long idle does with every other frame
+      for (let n0 = 0; n0 < many; n0++) {
+        const f = many < 2 ? 0 : Math.round(n0 * (r.frames - 1) / (many - 1));
+        const skin = new Array(n).fill(null), out = new Float32Array(n * 16);
+        for (let k = 0; k < nb; k++) if (at[k] >= 0 && r.parents[k] >= 0) skin[at[k]] = mul(Array.from(m.subarray((f * nb + k) * 12, (f * nb + k + 1) * 12)), d.inv[at[k]]);
+        for (let i = 0; i < n; i++) {
+          if (!skin[i]) skin[i] = (d.sk.parents[i] >= 0 && skin[d.sk.parents[i]]) || [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0];
+          const a = skin[i], o = i * 16;
+          for (let c = 0; c < 4; c++) for (let row = 0; row < 3; row++) out[o + c * 4 + row] = a[row * 4 + c];
+          out[o + 15] = 1;
+        }
+        frames.push(out);
+      }
+      if (frames.length) entry.clip = { frames, duration: Math.max(r.duration, 1e-3) };
+    }).catch(e => { d.error ||= `${name}: ${e.message}`; });
+  }
+  return d.clips.get(name);
+}
+// upper tells the bones above the hips, which shoot and cast while the legs run. Most guns, and
+// what else a hero holds, hang from the root and not from the hand.
+export function upper(sk) {
+  const spine = sk.names.findIndex(n => /(^|_)spine_?0?$/i.test(n)), hips = spine < 0 ? -1 : sk.parents[spine];
+  const chain = i => { const out = []; for (; i >= 0; i = sk.parents[i]) out.push(i); return out; }, below = new Set(chain(hips));
+  return { hips, bones: sk.names.map((name, i) => {
+    if (hips < 0 || below.has(i)) return false;
+    const up = chain(i);
+    return up.includes(spine) || up.some(b => below.has(b)) && !up.some(b => b === hips || sk.names[b] === "pelvis" || !below.has(b) && /^(leg|foot|attach|\$)/i.test(sk.names[b]));
+  }) };
+}
+// loose finds the bones no clip moves and that hang from none it does: the cloth of coats and
+// skirts, which the game simulates. Here each goes along with the parts of the body nearest to it.
+const LIMBS = [["pelvis", "spine_0"], ["spine_0", "spine_1"], ["spine_1", "spine_2"], ["spine_2", "spine_3"], ["spine_3", "neck_0"], ["neck_0", "head"], ["head", "head"], ...["L", "R"].flatMap(s => [["clavicle_" + s, "arm_upper_" + s], ["arm_upper_" + s, "arm_lower_" + s], ["arm_lower_" + s, "hand_" + s], ["leg_upper_" + s, "leg_lower_" + s], ["leg_lower_" + s, "ankle_" + s]])];
+export function loose(sk, driven) {
+  const at = new Map(sk.names.map((n, i) => [n, i])), spot = i => [3, 7, 11].map(k => sk.world[i * 12 + k]);
+  const limbs = LIMBS.filter(([a, b]) => driven.has(at.get(a)) && at.has(b)).map(([a, b]) => [at.get(a), spot(at.get(a)), spot(at.get(b))]);
+  const far = (p, a, b) => { const ab = b.map((v, k) => v - a[k]), n = ab.reduce((s, v) => s + v * v, 0), t = n ? Math.min(1, Math.max(0, ab.reduce((s, v, k) => s + v * (p[k] - a[k]), 0) / n)) : 0; return Math.hypot(...p.map((v, k) => v - a[k] - ab[k] * t)); };
+  const out = [];
+  if (limbs.length) for (let i = 0; i < sk.names.length; i++) {
+    let up = i; while (up >= 0 && !driven.has(up)) up = sk.parents[up];
+    if (up >= 0) continue;
+    const near = limbs.map(([b, from, to]) => [b, 1 / (far(spot(i), from, to) ** 2 + 0.1)]).sort((x, y) => y[1] - x[1]).slice(0, 3), sum = near.reduce((s, x) => s + x[1], 0);
+    out.push([i, near.map(([b, w]) => [b, w / sum])]);
+  }
+  return out;
+}
+
 // GameModel is the hero as the installed game has them, playing the game's clips. dlmod reads both
-// (studio_tune.go, studio_clips.go); every frame of a clip is each bone's skinning matrix.
+// (studio_tune.go, studio_clips.go).
 class GameModel {
-  static async read(api, id) {
-    const r = await api("stage/hero", { hero: id }), sk = r.skeleton;
-    const list = await api("clips", { hero: id }).catch(e => ({ clips: [], suggest: {}, error: e.message }));
+  static async read(api, id, hints) {
+    const r = await api("stage/hero", { hero: id }), sk = r.skeleton, list = await api("clips", { hero: id }), found = moves(list.clips, hints);
+    const d = { id, api, r, sk, moves: found, masked: list.suggest || {}, clips: new Map(), error: "", at: Object.fromEntries(sk.names.map((n, i) => [n, i])), inv: sk.names.map((_, i) => inverse(sk.world.slice(i * 12, i * 12 + 12))) };
+    d.upper = upper(sk);
+    // Without a clip to stand in, the hero would be the lifeless model: the online one is better.
+    if (!found.idle) throw new Error(`no idle among the ${list.clips.length} clips in ${list.folder}`);
+    if (await loadClip(d, found.idle).wait, !loadClip(d, found.idle).clip) throw new Error(d.error);
+    d.loose = loose(sk, d.driven);
     // The first time, dlmod unpacks the hero's skin, which takes a while: the hero stands grey until then.
-    const textures = api("skin", { hero: id }).then(s => s.textures).catch(() => []);
-    return { id, api, r, sk, list, textures, clips: new Map(), at: Object.fromEntries(sk.names.map((n, i) => [n, i])), inv: sk.names.map((_, i) => inverse(sk.world.slice(i * 12, i * 12 + 12))) };
+    d.textures = api("skin", { hero: id }).then(s => s.textures).catch(() => []);
+    return d;
   }
   constructor(d) {
     this.d = d;
     const n = d.sk.names.length;
-    this.rest = new Float32Array(n * 16);
-    for (let i = 0; i < n; i++) this.rest[i * 16] = this.rest[i * 16 + 5] = this.rest[i * 16 + 10] = this.rest[i * 16 + 15] = 1;
-    this.pose = this.rest;
+    this.pose = this.clip(d.moves.idle).frames[0];
     const skeleton = new THREE.Skeleton(Array.from({ length: n }, () => new THREE.Bone()), Array.from({ length: n }, () => new THREE.Matrix4()));
     const own = this;
     skeleton.update = function () { this.boneMatrices.set(own.pose); if (this.boneTexture) this.boneTexture.needsUpdate = true; };
@@ -134,46 +195,58 @@ class GameModel {
       mesh.bindMode = THREE.DetachedBindMode; mesh.bind(skeleton, new THREE.Matrix4()); mesh.frustumCulled = false;
       body.add(mesh); this.materials.push(m);
     }
-    this.playing = ""; this.t = 0;
-    for (const k of ["idle", "run", "shoot", "melee"]) this.clip(this.named(k));
+    this.base = { name: d.moves.idle, t: 0 }; this.act = null; this.shootT = 0; this.key = ""; this.fade = 0;
+    this.out = new Float32Array(n * 16); this.from = new Float32Array(n * 16); this.top = new Float32Array(n * 16);
+    const m = d.moves; for (const name of [m.shoot, m.run[0], ...m.cast, m.light, m.heavy, m.reload, ...m.run, m.parry, m.use]) this.clip(name);
   }
-  named(kind, slot) {
-    const have = this.d.list.clips;
-    if (kind === "cast") return have.find(c => new RegExp(`(ability|cast)_?0?${slot + 1}(?!\\d)`, "i").test(c) && !/idle|loop|end/i.test(c)) || have.find(c => new RegExp(`(ability|cast)_?0?${slot + 1}(?!\\d)`, "i").test(c)) || "";
-    return CLIPS[kind].find(c => have.includes(c)) || "";
+  clip(name) { return name ? loadClip(this.d, name).clip : null; }
+  // begin plays what is done once: a cast, a melee, a parry, an item or a reload, which takes dur.
+  begin(kind, slot, dur) {
+    const m = this.d.moves, name = kind === "cast" ? m.cast[slot] : m[kind];
+    if (!name || (this.act && ACTS[this.act.kind] > ACTS[kind] && this.act.t < 0.5)) return;
+    this.clip(name); this.act = { kind, name, t: 0, dur };
   }
-  clip(name) {
-    const d = this.d;
-    if (!name) return null;
-    if (!d.clips.has(name)) {
-      d.clips.set(name, null);
-      const mask = d.list.suggest?.[name] || "", over = mask ? this.named("idle") : "";
-      d.api("clip", { hero: d.id, clip: name, over, mask, ik: true, inUse: true, edit: null }).then(r => {
-        const m = decode(r.matrices, Float32Array), n = d.sk.names.length, nb = r.bones.length, at = r.bones.map(b => d.at[b] ?? -1), frames = [];
-        for (let f = 0; f < r.frames; f++) {
-          const skin = new Array(n).fill(null), out = new Float32Array(n * 16);
-          for (let k = 0; k < nb; k++) if (at[k] >= 0 && r.parents[k] >= 0) skin[at[k]] = mul(Array.from(m.subarray((f * nb + k) * 12, (f * nb + k + 1) * 12)), d.inv[at[k]]);
-          for (let i = 0; i < n; i++) {
-            if (!skin[i]) skin[i] = (d.sk.parents[i] >= 0 && skin[d.sk.parents[i]]) || [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0];
-            const a = skin[i], o = i * 16;
-            for (let c = 0; c < 4; c++) for (let row = 0; row < 3; row++) out[o + c * 4 + row] = a[row * 4 + c];
-            out[o + 15] = 1;
-          }
-          frames.push(out);
-        }
-        d.clips.set(name, { frames, duration: Math.max(r.duration, 1e-3) });
-      }).catch(e => { d.list.error ||= e.message; });
-    }
-    return d.clips.get(name);
+  stop() { this.act = null; }
+  shows(state) { return !!this.clip(this.d.moves[state]); }
+  // sample writes the clip as it is at t into out, between its frames.
+  sample(clip, t, loop, out) {
+    const last = clip.frames.length - 1, x = loop ? (t % clip.duration) / clip.duration * last : Math.min(1, t / clip.duration) * last, f = Math.min(last, Math.floor(x)), k = x - f, a = clip.frames[f], b = clip.frames[Math.min(last, f + 1)];
+    for (let i = 0; i < out.length; i++) out[i] = a[i] + (b[i] - a[i]) * k;
   }
   update(dt, s) {
-    if (s.frozen) return;
-    const want = s.casting ? this.named("cast", s.slot) : s.melee >= 0 ? this.named("melee") : s.shooting ? this.named("shoot") : s.moving ? this.named("run") : this.named("idle");
-    const name = this.clip(want) ? want : this.clip(this.named("idle")) ? this.named("idle") : "";
-    if (name !== this.playing) { this.playing = name; this.t = 0; }
-    this.t += dt;
-    const c = name && this.clip(name);
-    this.pose = c ? c.frames[Math.floor((this.t % c.duration) / c.duration * c.frames.length) % c.frames.length] : this.rest;
+    if (s.frozen || !dt) return;
+    const m = this.d.moves, held = s.state && this.clip(m[s.state]) ? m[s.state] : "";
+    let base = held || m.idle;
+    if (!held && s.moving) { const way = m.run[((Math.round(s.way / (Math.PI / 4)) % 8) + 8) % 8]; base = this.clip(way) ? way : this.clip(m.run[0]) ? m.run[0] : base; }
+    if (base !== this.base.name) this.base = { name: base, t: m.run.includes(base) && m.run.includes(this.base.name) ? this.base.t : 0 };
+    this.base.t += dt;
+    if (held) this.act = null;
+    // Over it goes what they do: something done once, or shooting, held a moment after the last shot.
+    let over = null, t = 0;
+    if (this.act) {
+      const a = this.act, c = this.clip(a.name), whole = a.dur || Math.min(c?.duration || 0.5, LONGEST), done = a.kind === "reload" && s.since < 0.1;
+      a.t += dt;
+      if (a.t > whole || done) this.act = null; else if (c) { over = c; t = a.dur ? a.t / a.dur * c.duration : a.t; }
+    }
+    const shoot = !held && !over && s.since < 0.9 && this.clip(m.shoot);
+    if (shoot) { if (s.shot !== this.shot && this.shootT >= shoot.duration) this.shootT = 0; this.shot = s.shot; over = shoot; t = this.shootT; this.shootT += dt; } else this.shootT = 9;
+    const overName = over && (this.act?.name || m.shoot), key = `${base}|${overName}`;
+    if (key !== this.key || (this.act && this.act !== this.was)) { if (this.key) { this.from.set(this.pose); this.fade = FADE; } this.key = key; }
+    this.was = this.act;
+    const out = this.out, under = this.clip(base);
+    if (!under) return;
+    if (over && !s.moving && !this.d.masked[overName]) this.sample(over, t, false, out);
+    else {
+      this.sample(under, this.base.t, true, out);
+      if (over) { // the legs stay with what is under; the upper body moves along with the hips
+        const { bones, hips } = this.d.upper; this.sample(over, t, false, this.top);
+        const p = [0, 1, 2].map(r => { const i = hips * 16, w = this.d.sk.world, h = hips * 12, x = w[h + 3], y = w[h + 7], z = w[h + 11], at = q => q[i + r] * x + q[i + 4 + r] * y + q[i + 8 + r] * z + q[i + 12 + r]; return at(out) - at(this.top); });
+        for (let b = 0; b < bones.length; b++) if (bones[b]) { const i = b * 16; for (let c = 0; c < 12; c++) out[i + c] = this.top[i + c]; for (let r = 0; r < 3; r++) out[i + 12 + r] = this.top[i + 12 + r] + p[r]; }
+      }
+    }
+    for (const [i, near] of this.d.loose) for (let c = 0; c < 16; c++) { let v = 0; for (const [b, w] of near) v += out[b * 16 + c] * w; out[i * 16 + c] = v; }
+    if (this.fade > 0) { this.fade -= dt; const k = Math.max(0, this.fade / FADE); for (let i = 0; i < out.length; i++) out[i] += (this.from[i] - out[i]) * k; }
+    this.pose = out; this.playing = overName || base;
   }
 }
 
@@ -223,6 +296,7 @@ export class View {
     for (const u of units) {
       let a = this.actors.get(u.id);
       if (!a) this.actors.set(u.id, a = this.actor(u));
+      a.model?.stop?.();
       Object.assign(a, { melee: null, cast: null, x: u.x, z: u.y, px: u.x, pz: u.y, shot: -9, y: 0, fall: 0, scale: 1 });
     }
   }
@@ -274,8 +348,8 @@ export class View {
   async model(hero) {
     const id = hero.cls.slice(5);
     if (this.o.game?.heroes.has(id)) {
-      try { return [new GameModel(await (this.gameModels ||= new Map()).get(id) || await this.gameModels.set(id, GameModel.read(this.o.game.api, id)).get(id)), "game"]; }
-      catch { this.gameModels.delete(id); }
+      try { return [new GameModel(await (this.gameModels ||= new Map()).get(id) || await this.gameModels.set(id, GameModel.read(this.o.game.api, id, this.o.hints(hero.cls))).get(id)), "game"]; }
+      catch (e) { this.gameModels.delete(id); (this.failed ||= new Map()).set(hero.cls, e.message); }
     }
     return [new WebModel(await webModel(this.o.assets + hero.model)), "web"];
   }
@@ -324,13 +398,14 @@ export class View {
     if (e.type === "shot" && from) {
       from.shot = sim.time;
       if (this.shown(e.from) || this.shown(e.to)) { const a = this.chest(e.from, 1.5), b = this.chest(e.to, e.crit ? 1.95 : 1.35); if (e.miss) b.add(V().set(0.7, 0.5, 0.7)); this.line(a, b, e.crit ? 0xffffff : 0xfff8ea, 0.09, 0.02); }
-    } else if (e.type === "melee" && from) from.melee = { t: 0, dur: e.heavy ? 0.6 : 0.35 };
+    } else if (e.type === "melee" && from) { from.melee = { t: 0, dur: e.heavy ? 0.6 : 0.35 }; from.model.begin?.(e.heavy ? "heavy" : "light"); }
     else if (e.type === "cast" && from) {
-      from.cast = { t: 0, slot: e.slot, dur: 0.55 }; this.icon(img, e.from, e.ult ? 1 : 0.75);
+      from.cast = { t: 0, slot: e.slot, dur: 0.55 }; from.model.begin?.("cast", e.slot); this.icon(img, e.from, e.ult ? 1 : 0.75);
       const color = new THREE.Color(...(this.o.color(e.src) || [255, 248, 234]).map(c => c / 255));
       this.ring(from.root.position.x, from.root.position.z, e.ult ? 2.6 : 1.4, color, 0.5);
       if (to && to !== from && this.shown(e.from)) { const m = new THREE.Mesh(new THREE.SphereGeometry(e.ult ? 0.3 : 0.17, 14, 10), new THREE.MeshBasicMaterial({ color, transparent: true })), a = this.chest(e.from, 1.5); this.add(m, 0.4, k => m.position.copy(a).lerp(this.chest(e.to), Math.min(1, k * 1.1))); }
-    } else if (e.type === "use") { this.icon(img, e.from, 0.95); if (to && to !== from) this.line(this.chest(e.from), this.chest(e.to), 0xfff8ea, 0.45, 0.04); }
+    } else if (e.type === "reload") from?.model.begin?.("reload", 0, e.dur);
+    else if (e.type === "use") { from?.model.begin?.("use"); this.icon(img, e.from, 0.95); if (to && to !== from) this.line(this.chest(e.from), this.chest(e.to), 0xfff8ea, 0.45, 0.04); }
     else if (e.type === "damage" && to && e.amount >= 0.5) {
       const eyes = this.pov || (this.actors.size > 3 && "me"), mine = !eyes || eyes === e.from || eyes === e.to; // in a crowd only your own numbers
       if (mine && this.shown(e.to)) this.number(e.to, e.kind, e.amount, e.crit);
@@ -342,7 +417,7 @@ export class View {
     else if (e.type === "area") { const at = this.actors.get(e.at); if (at) this.ring(at.root.position.x, at.root.position.z, Math.min(e.radius, 60), e.good ? 0xe9ffe0 : 0x4a2391); }
     else if (e.type === "beam" && this.actors.get(e.at) && to) this.line(this.chest(e.at), this.chest(e.to), e.good ? 0xe9ffe0 : 0xffffff, 0.35, 0.05);
     else if (e.type === "parry" && from) this.ring(from.root.position.x, from.root.position.z, 2, 0xffffff, 0.45);
-    else if (e.type === "parryup" && from) this.ring(from.root.position.x, from.root.position.z, 1, 0xffffff, 0.3);
+    else if (e.type === "parryup" && from) { from.model.begin?.("parry"); this.ring(from.root.position.x, from.root.position.z, 1, 0xffffff, 0.3); }
     else if (e.type === "zone") {
       const g = new THREE.Group(), color = 0x4a2391;
       const disc = new THREE.Mesh(new THREE.CircleGeometry(e.radius, 72), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.16, depthWrite: false })), edge = new THREE.Mesh(new THREE.RingGeometry(e.radius - 0.08, e.radius, 90), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.8, depthWrite: false }));
@@ -364,15 +439,16 @@ export class View {
       const vx = (a.x - a.px) / Math.max(dt, 1e-3), vz = (a.z - a.pz) / Math.max(dt, 1e-3); a.px = a.x; a.pz = a.z;
       const facing = target || (Math.hypot(vx, vz) > 0.5 ? { x: u.x + vx, y: u.y + vz } : null);
       if (facing && u.alive) { const yaw = Math.atan2(facing.x - u.x, facing.y - u.y); a.yaw += Math.atan2(Math.sin(yaw - a.yaw), Math.cos(yaw - a.yaw)) * smooth; }
-      const status = s => u.has(s), stuck = ["stun", "sleep", "petrify", "freeze", "lift"].some(status), up = status("airborne") ? 2.4 : status("lift") ? 1.6 : status("void") ? 0.7 : 0;
-      a.y += (up - a.y) * Math.min(1, dt * 6); a.fall += ((u.alive ? status("sleep") ? 0.8 : 0 : 1) - a.fall) * Math.min(1, dt * 6);
+      const status = s => u.has(s), held = u.alive && ["sleep", "lift", "stun"].find(status), acted = held && a.model.shows?.(held), up = status("airborne") ? 2.4 : status("lift") ? 1.6 : status("void") ? 0.7 : 0;
+      a.y += (up - a.y) * Math.min(1, dt * 6); a.fall += ((u.alive ? status("sleep") && !acted ? 0.8 : 0 : 1) - a.fall) * Math.min(1, dt * 6);
       let grow = 1; for (const e of u.effects) if (e.grow) grow *= e.grow;
       a.scale += (grow - a.scale) * Math.min(1, dt * 5);
       a.root.position.set(a.x, a.y, a.z); a.lean.scale.setScalar(a.scale); a.lean.rotation.set(0, a.yaw, 0);
-      a.lean.rotateX(-a.fall * 1.45); if (status("stun")) a.lean.rotateZ(Math.sin(performance.now() / 160) * 0.09);
+      a.lean.rotateX(-a.fall * 1.45); if (status("stun") && !acted) a.lean.rotateZ(Math.sin(performance.now() / 160) * 0.09);
       if (running) for (const k of ["melee", "cast"]) if (a[k] && (a[k].t += dt) > a[k].dur) a[k] = null;
       const moving = Math.hypot(vx, vz) > 0.8, back = moving && vx * Math.sin(a.yaw) + vz * Math.cos(a.yaw) < 0;
-      a.model.update(running ? dt : 0, { yaw: a.yaw, moving: moving && !up, back, shooting: u.alive && sim.time - a.shot < 0.35, melee: a.melee ? a.melee.t / a.melee.dur : -1, casting: !!a.cast, slot: a.cast?.slot, frozen: status("freeze") || status("petrify") || !u.alive });
+      const side = vx * Math.cos(a.yaw) - vz * Math.sin(a.yaw), ahead = vx * Math.sin(a.yaw) + vz * Math.cos(a.yaw); // side is their left
+      a.model.update(running ? dt : 0, { yaw: a.yaw, state: held, way: Math.atan2(-side, ahead), since: u.alive ? sim.time - a.shot : 9, shot: a.shot, moving: moving && !up, back, shooting: u.alive && sim.time - a.shot < 0.35, melee: a.melee ? a.melee.t / a.melee.dur : -1, casting: !!a.cast, slot: a.cast?.slot, frozen: status("freeze") || status("petrify") || !u.alive });
       // Who sees whom: through somebody's eyes a stealthed enemy is gone, or an outline up close.
       let alpha = u.alive ? 1 : 0.45, tint = null;
       const hidden = u.effects.find(e => e.status === "stealth");
@@ -419,7 +495,7 @@ export class View {
   }
   // ahead is the direction "forward" on the floor, for moving with the keys.
   ahead() { const d = V(); this.camera.getWorldDirection(d); const n = Math.hypot(d.x, d.z) || 1; return [d.x / n, d.z / n]; }
-  // stuck is why a hero of the installed game stands still, if the clips could not be read.
-  stuck() { return [...this.actors.values()].map(a => a.model?.d?.list.error).find(Boolean) || ""; }
+  // stuck is why a hero of the installed game does not move as in the game, if the clips could not be read.
+  stuck() { return [...this.actors.values()].map(a => a.model?.d?.error || (a.from === "web" && this.failed?.get(a.hero))).find(Boolean) || ""; }
   sources() { return new Set([...this.actors.values()].map(a => a.from)); }
 }

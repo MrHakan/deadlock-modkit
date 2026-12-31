@@ -118,11 +118,23 @@ func (s *studio) soundList(r *http.Request) (any, error) {
 	return map[string]any{"sounds": out, "replacedTotal": len(project.Replaced)}, nil
 }
 
-// soundAudio sends a sound to play in the page: the game's own, or the one replacing it.
+// soundAudio sends a sound to play in the page: the game's own, the one replacing it (which=yours),
+// or the one the game plays with the mods that are on (which=inuse).
 func (s *studio) soundAudio(r *http.Request) (any, error) {
 	name := r.URL.Query().Get("path")
 	var compiled []byte
-	if r.URL.Query().Get("which") == "yours" {
+	if r.URL.Query().Get("which") == "inuse" {
+		store, files, err := s.store()
+		if err != nil {
+			return nil, err
+		}
+		if !strings.HasPrefix(name, "sounds/") || !strings.HasSuffix(name, ".vsnd_c") {
+			return nil, fmt.Errorf("%s is not a sound", name)
+		}
+		if compiled, _, err = store.fileInUse(files, name, func(string) bool { return false }); err != nil {
+			return nil, err
+		}
+	} else if r.URL.Query().Get("which") == "yours" {
 		project, err := loadSoundProject(s.game)
 		if err != nil {
 			return nil, err

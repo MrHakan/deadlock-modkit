@@ -3,7 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Model Studio</title>
+<title>Deadlock Modkit: Hero Studio</title>
+<link rel="icon" href="/trainer/icon.svg" type="image/svg+xml">
 <style>
 :root {
   --bg: #121317; --panel: #1b1d23; --line: #2c2f38; --text: #e6e2d8; --dim: #8d8a82;
@@ -15,7 +16,10 @@ html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
 .app { display: grid; grid-template-columns: 340px 1fr; height: 100%; }
 aside { background: var(--panel); border-right: 1px solid var(--line); overflow-y: auto; padding: 16px; }
 h1 { font-size: 15px; margin: 0 0 2px; letter-spacing: .02em; }
-h1 span { color: var(--accent); }
+.brand { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; } .brand h1 { color: var(--accent); }
+.brand span { font-size: 12px; } .sub a { color: var(--accent); }
+.news { border: 1px solid var(--accent); border-radius: 8px; padding: 9px 11px; margin-bottom: 14px; }
+.news p { margin: 0 0 7px; } .news a { color: var(--accent); }
 .sub { color: var(--dim); font-size: 12px; margin-bottom: 14px; }
 section { border-top: 1px solid var(--line); padding: 12px 0; }
 section h2 { font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: var(--dim); margin: 0 0 8px; font-weight: 600; }
@@ -325,8 +329,10 @@ input[type=search], input[type=text], input[type=password] { font: inherit; colo
 <body>
 <div class="app">
 <aside>
-  <h1>Deadlock Modkit · <span>Hero Studio</span></h1>
+  <div class="brand"><img src="/trainer/icon.svg" width="38" height="38" alt=""><div><h1>Hero Studio</h1><span>Deadlock Modkit <span id="version"></span></span></div></div>
   <div class="sub">Change a hero's model, voice and sounds. Everything installs as dlmod mods you can switch off. <a id="trainerLink" href="/trainer/?t={{TOKEN}}">Item Trainer</a>: try items on any hero without the game.</div>
+
+  <div class="news" id="news" role="status" hidden><p></p><button class="primary">Update</button></div>
 
   <section>
     <h2>Hero</h2>
@@ -813,6 +819,23 @@ function decodeFloats(b64) { const bin = Uint8Array.from(atob(b64), c => c.charC
 function decodeIndices(b64) { const bin = Uint8Array.from(atob(b64), c => c.charCodeAt(0)); return new Uint32Array(bin.buffer); }
 function busy(text) { $("busy").textContent = text || "Working…"; $("busy").classList.toggle("on", !!text); }
 function log(text, kind) { const line = document.createElement("div"); if (kind) line.className = kind; line.textContent = text; $("log").append(line); $("log").scrollTop = 1e9; }
+
+// --- the program's version, and a newer one ---
+api("about").then(about => {
+  $("version").textContent = about.version;
+  if (!about.latest) return;
+  const news = $("news"), text = news.querySelector("p"), button = news.querySelector("button");
+  const link = document.createElement("a");
+  link.href = about.notes; link.target = "_blank"; link.rel = "noopener noreferrer"; link.textContent = "What is new";
+  text.append(`${about.name} ${about.latest} is out. `, link);
+  button.textContent = `Update to ${about.latest}`;
+  button.onclick = async () => {
+    button.disabled = true; button.textContent = "Updating…";
+    try { await api("selfupdate"); text.textContent = `Updated to ${about.latest}. Close dlmod's window and open it again to use it.`; button.remove(); }
+    catch (e) { text.textContent = e.message; button.disabled = false; button.textContent = "Try again"; }
+  };
+  news.hidden = false;
+}).catch(() => {});
 
 // --- 3D view ---
 let THREE, scene, camera, renderer, controls, heroGroup, modelGroup;

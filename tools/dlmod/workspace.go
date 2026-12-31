@@ -268,7 +268,10 @@ func pairIcons(abilities []abilityInfo, icons []assetFile, hero string) {
 }
 
 // keyClipNames are the clips worth knowing about when animating a replacement character.
-var keyClipNames = []string{"weapon_idle", "out_of_combat_idle", "weapon_run_n", "weapon_crouch_idle", "melee_quick_1", "melee_hit", "reload_stand_idle", "weapon_shoot", "jump", "slide"}
+var keyClipNames = []string{"weapon_stand_idle", "weapon_idle", "out_of_combat_stand_idle", "out_of_combat_idle", "weapon_run_n", "weapon_crouch_idle", "melee_quick_1", "melee_hit", "reload_idle", "reload_stand_idle", "shoot_idle", "weapon_shoot", "jump_ground", "jump", "slide_loop", "slide"}
+
+// idleClips are the names the clip of a hero standing with their weapon has had, the current one first.
+var idleClips = []string{"weapon_stand_idle", "weapon_idle", "out_of_combat_stand_idle", "out_of_combat_idle", "idle"}
 
 // gatherHero collects everything a workspace needs about one hero.
 func gatherHero(game Game, index *source2.VPKIndex, hero string) (*heroAssets, error) {

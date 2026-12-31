@@ -285,8 +285,10 @@ type tui struct {
 	previewDone chan previewResult
 	loadImage   func(string) (image.Image, error) // tests replace the download
 	imageAt     imageArea
-	under       int    // the mode a question or the help screen covers
-	studioURL   string // the model studio, once m started it
+	under       int      // the mode a question or the help screen covers
+	studioURL   string   // the model studio, once m started it
+	latest      *release // a newer dlmod, once the check at the start found one
+	restart     bool     // dlmod was updated and must start again
 
 	keys  <-chan []byte
 	out   *bufio.Writer
@@ -325,9 +327,10 @@ func runTUI(game Game) error {
 	go readInput(os.Stdin, keys)
 	t := &tui{game: game, keys: keys, out: bufio.NewWriterSize(os.Stdout, 32<<10), p: newPalette(os.Getenv("NO_COLOR") == ""),
 		size: terminalSize}
-	t.out.WriteString("\x1b[?1049h\x1b[?25l\x1b[?2004h") // alternate screen, hidden cursor, bracketed paste
+	// Alternate screen, hidden cursor, bracketed paste; the window's title is put back at the end.
+	t.out.WriteString("\x1b[?1049h\x1b[?25l\x1b[?2004h\x1b[22;0t\x1b]0;" + appName + " " + version + "\x07")
 	defer func() {
-		t.out.WriteString("\x1b[?2004l\x1b[?25h\x1b[?1049l")
+		t.out.WriteString("\x1b[23;0t\x1b[?2004l\x1b[?25h\x1b[?1049l")
 		t.out.Flush()
 	}()
 	t.previewDone = make(chan previewResult, 4)
@@ -336,6 +339,7 @@ func runTUI(game Game) error {
 		t.note(toneWarn, fmt.Sprintf("Deadlock was updated (build %d). Press c to check your mods against it.", t.build))
 	}
 	t.render()
+	checked := launch().done
 	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()
 	for {
@@ -345,8 +349,13 @@ func runTUI(game Game) error {
 				data = t.gather(data)
 			}
 			if !ok || t.handle(data) {
+				if t.restart {
+					return errRestart
+				}
 				return nil
 			}
+		case <-checked:
+			t.latest, checked = launch().latest, nil
 		case result := <-t.previewDone:
 			t.receivePreview(result)
 		case <-ticker.C:
@@ -564,6 +573,8 @@ func (t *tui) press(k key) bool {
 			t.repair()
 		case 'u':
 			t.update()
+		case 'v':
+			return t.updateProgram()
 		case 'x':
 			t.unpatch()
 		case 'f':
@@ -807,6 +818,47 @@ func (t *tui) update() {
 		}
 		return ensurePatched(t, t.game)
 	})
+}
+
+// errRestart ends the full-screen view after an update of dlmod itself.
+var errRestart = errors.New("restart")
+
+// updateProgram puts the newest dlmod in this one's place, and reports whether dlmod should close
+// to start again as it.
+func (t *tui) updateProgram() bool {
+	t.notes = nil
+	if t.latest == nil {
+		if !versionPattern.MatchString(version) {
+			t.note(toneInfo, "This dlmod was built from source and does not update itself.")
+			return false
+		}
+		t.busy = "Asking GitHub for the newest version…"
+		t.render()
+		latest, err := newerRelease()
+		t.busy = ""
+		if err != nil {
+			t.note(toneBad, err.Error())
+			return false
+		}
+		if latest == nil {
+			t.note(toneGood, fmt.Sprintf("%s %s is the newest version.", appName, version))
+			return false
+		}
+		t.latest = latest
+	}
+	if t.studioURL != "" && !t.confirm("Updating restarts dlmod, which stops the studio and the trainer in your browser. Update now?", true) {
+		return false
+	}
+	t.busy = "Updating to " + t.latest.Tag + "…"
+	t.render()
+	err := installRelease(t.latest, t)
+	t.busy = ""
+	if err != nil {
+		t.note(toneBad, err.Error())
+		return false
+	}
+	t.restart = true
+	return true
 }
 
 // profiles lists the saved profiles: Enter switches to one, d deletes it, and the last option
@@ -1183,7 +1235,7 @@ func (t *tui) lines() []string {
 
 func (t *tui) drawHeader(c *canvas, compact bool) {
 	p := t.p
-	title := " dlmod " + version + " "
+	title := " " + appName + " " + version + " "
 	right := ""
 	if t.build > 0 {
 		right = fmt.Sprintf("Deadlock build %d ", t.build)
@@ -1207,6 +1259,9 @@ func (t *tui) drawHeader(c *canvas, compact bool) {
 	}
 	if t.running {
 		c.line(seg{" GAME RUNNING ", p.infoBadge}, seg{"  Close Deadlock to install, switch or delete mods.", p.dim})
+	}
+	if t.latest != nil && !t.showingBrowser() && t.mode != modeSounds {
+		c.line(seg{" NEW VERSION ", p.infoBadge}, seg{"  " + t.latest.Tag + " is out. Press v to update; dlmod restarts by itself.", p.bold})
 	}
 	if !compact {
 		c.blank()
@@ -1524,6 +1579,7 @@ func (t *tui) drawHelp(c *canvas) {
 		{"f", "profiles: switch between saved sets of mods, or save the current one"},
 		{"g  G", "ask GameBanana for new files of your downloaded mods (↑ marks them); G installs the selected mod's"},
 		{"u", "download the Counter Intelligence HUD for your game build"},
+		{"v", "update " + appName + " itself (this is " + version + ")"},
 		{"r", "repair gameinfo.gi after a game update"},
 		{"c", "check your mods against the game after an update; repair them and bring older hero models up to date"},
 		{"x", "undo dlmod's gameinfo.gi change; mods stay installed but stop loading"},

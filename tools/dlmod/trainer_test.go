@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"io/fs"
 	"net/http"
@@ -30,8 +31,12 @@ func TestTrainerWithoutTheGame(t *testing.T) {
 		t.Fatal(err)
 	}
 	go serve()
+	url, token, _ := strings.Cut(url, "?t=")
 	if own || !strings.HasSuffix(url, "/trainer/") {
-		t.Fatalf("without a game there is no studio behind it: %s", url)
+		t.Fatalf("without a game it is the trainer alone: %s", url)
+	}
+	if _, kind, _ := getPage(t, strings.TrimSuffix(url, "trainer/")+"api/heroes?t="+token); kind == "application/json" {
+		t.Error("without a game there is no studio behind it")
 	}
 	files, _ := fs.Glob(trainerFiles, "trainer/*")
 	if len(files) < 8 {
@@ -111,5 +116,63 @@ func TestTrainerFromTheFullScreenView(t *testing.T) {
 	}
 	if code, _, _ := getPage(t, opened[0]); code != 200 {
 		t.Fatalf("the trainer answers: %d", code)
+	}
+}
+
+// The trainer plays the clips made for the hero's skeleton, which can be in another folder, and
+// the sounds the game plays with the mods that are on.
+func TestTrainerClipsAndSounds(t *testing.T) {
+	game := newFakeGame(t)
+	own, _, err := source2.CompileSound(testWAV(t, 10))
+	if err != nil {
+		t.Fatal(err)
+	}
+	modded, _, _ := source2.CompileSound(testWAV(t, 40))
+	const shot, other = "sounds/weapons/wraith/shot.vsnd_c", "sounds/weapons/wraith/other.vsnd_c"
+	files := map[string][]byte{
+		heroModels["wraith"] + "_c": source2.SampleHero(), "models/sample/sample.vnmskel_c": source2.SampleSkeleton(),
+		shot: own, other: own, "models/sample/dmx/pose.vnmclip_c": source2.SampleClip(false),
+	}
+	for i := 0; i < wholeClipSet+5; i++ {
+		files[fmt.Sprintf("models/another/clips/c%02d.vnmclip_c", i)] = []byte("another skeleton's")
+		if i < wholeClipSet {
+			files[fmt.Sprintf("models/sample_v2/clips/c%02d.vnmclip_c", i)] = source2.SampleClip(false)
+		}
+	}
+	files["models/sample_v2/clips/weapon_stand_idle.vnmclip_c"] = source2.SampleClip(false)
+	game.setGameFiles("6999", files)
+	store, _ := openStore(game.Game)
+	if err := store.install(quietUI(""), game.write("downloads/shot.vpk", source2.WriteVPK(map[string][]byte{shot: modded})), "Loud shot"); err != nil {
+		t.Fatal(err)
+	}
+	url, serve, _, err := startTrainer(&game.Game)
+	if err != nil {
+		t.Fatal(err)
+	}
+	go serve()
+	base, token, _ := strings.Cut(url, "/trainer/?t=")
+	request, _ := http.NewRequest("POST", base+"/api/clips", strings.NewReader(`{"hero":"wraith"}`))
+	request.Header.Set("X-Studio", token)
+	request.Header.Set("Content-Type", "application/json")
+	response, err := http.DefaultClient.Do(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer response.Body.Close()
+	var list struct{ Folder, Base string }
+	if json.NewDecoder(response.Body).Decode(&list); list.Folder != "models/sample_v2/clips/" || list.Base != "weapon_stand_idle" {
+		t.Errorf("the clips made for the skeleton: %+v", list)
+	}
+	sound := func(name string) (int, int) {
+		code, _, body := getPage(t, base+"/api/sound?which=inuse&path="+name+"&t="+token)
+		return code, len(body)
+	}
+	_, long := sound(shot)
+	code, short := sound(other)
+	if code != 200 || long <= short {
+		t.Errorf("a sound mod's file is played in place of the game's: %d bytes, the game's %d", long, short)
+	}
+	if code, _ := sound("cfg/secret.txt"); code == 200 {
+		t.Error("only sounds are read")
 	}
 }

@@ -40,7 +40,7 @@ func rigCheckClips(clips []string, masks []string) []checkClip {
 		return fallback
 	}
 	run := firstOf(clips, "weapon_run_n", "run_n", "weapon_walk_n")
-	idle := firstOf(clips, "weapon_idle", "out_of_combat_idle", "idle")
+	idle := firstOf(clips, idleClips...)
 	var out []checkClip
 	add := func(clip, over string) {
 		if clip == "" {
@@ -55,7 +55,7 @@ func rigCheckClips(clips []string, masks []string) []checkClip {
 	add(run, "")
 	add(idle, "")
 	add(either(firstOf(clips, "melee_quick_1", "melee_hit"), prefixed("melee_")), either(run, idle))
-	add(prefixed("reload_stand", "reload_"), either(idle, run))
+	add(prefixed("reload_stand", "reload_idle", "reload_"), either(idle, run))
 	add(prefixed("ability_"), either(idle, run))
 	add(either(firstOf(clips, "jump", "jump_start", "weapon_jump"), prefixed("jump")), "")
 	return out
@@ -96,7 +96,7 @@ func (h *heroAnimation) framesOf(c checkClip, limit int) ([]map[string][12]float
 func (h *heroAnimation) usualPose() (map[string][12]float64, error) {
 	clips := heroClips(h.index, h.folder)
 	var poses [][]source2.BonePose
-	for _, name := range []string{firstOf(clips, "weapon_run_n", "run_n"), firstOf(clips, "weapon_idle", "out_of_combat_idle", "idle")} {
+	for _, name := range []string{firstOf(clips, "weapon_run_n", "run_n"), firstOf(clips, idleClips...)} {
 		if name == "" {
 			continue
 		}

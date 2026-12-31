@@ -58,5 +58,17 @@ jobs:
       - name: Build dlmod for Windows and Linux
         working-directory: tools/dlmod
         run: |
-          GOOS=windows GOARCH=amd64 go build -trimpath -o /dev/null .
+          version="$(basename "$(ls ../../release-notes/v*.md | sort -V | tail -1)" .md)-test"
+          go run ./winres -version "$version"
+          GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "-s -w -X main.version=$version" -o "../../dist/dlmod-$version.exe" .
           GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -o /dev/null .
+
+      # To try a pull request: Checks > CI > Artifacts, or the run's page.
+      - name: Keep the Windows test build for two weeks
+        if: github.event_name == 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: dlmod-windows-test
+          path: dist/dlmod-v*-test.exe
+          if-no-files-found: error
+          retention-days: 14

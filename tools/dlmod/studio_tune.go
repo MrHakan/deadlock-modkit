@@ -478,8 +478,8 @@ func (s *studio) animationList(r *http.Request) (any, error) {
 		"described": described,
 		"bones":     bones,
 		"core":      core,
-		"play":      firstOf(set.clips, "weapon_run_n", "run_n", "weapon_walk_n", "weapon_idle", "out_of_combat_idle"),
-		"idle":      firstOf(set.clips, "weapon_idle", "out_of_combat_idle", "idle"),
+		"play":      firstOf(set.clips, append([]string{"weapon_run_n", "run_n", "weapon_walk_n"}, idleClips...)...),
+		"idle":      firstOf(set.clips, idleClips...),
 		"mod":       animationModName(request.Hero),
 	}, nil
 }

@@ -20,7 +20,8 @@ import (
 	"unicode/utf16"
 )
 
-// dlmod only goes online for "dlmod update", browsing mods, the character creator and VoiceStudio.
+// dlmod only goes online to look for its own updates (selfupdate.go), for "dlmod update", browsing
+// mods, the character creator and VoiceStudio.
 // "dlmod update" downloads the Counter Intelligence HUD built for the installed game build from the
 // project's GitHub releases. Everything else works offline.
 //
@@ -107,11 +108,16 @@ type statusError struct {
 
 func (e *statusError) Error() string { return "download failed: " + e.Detail }
 
+var errGitHubLimit = errors.New("GitHub is limiting requests from this address right now (60 an hour without an account); try again later")
+
 var curlStatus = regexp.MustCompile(`returned error: (\d{3})`)
 
 // fetch streams an address into w through curl. Redirects are followed over HTTPS only (and
 // over HTTP between local test servers).
-func fetch(address string, w io.Writer) error {
+func fetch(address string, w io.Writer) error { return fetchWithin(300, address, w) }
+
+// fetchWithin is fetch with a limit on how many seconds it may take.
+func fetchWithin(seconds int, address string, w io.Writer) error {
 	if err := allowedURL(address); err != nil {
 		return err
 	}
@@ -120,14 +126,14 @@ func fetch(address string, w io.Writer) error {
 		protocols = "=http,https"
 	}
 	command := exec.Command("curl", "--fail", "--silent", "--show-error", "--location",
-		"--proto", protocols, "--proto-redir", protocols, "--max-time", "300",
+		"--proto", protocols, "--proto-redir", protocols, "--max-time", strconv.Itoa(seconds),
 		"--user-agent", "dlmod/"+version, "--url", address)
 	var problems bytes.Buffer
 	command.Stdout, command.Stderr = w, &problems
 	if err := command.Run(); err != nil {
 		if errors.Is(err, exec.ErrNotFound) {
-			return errors.New("curl was not found; it comes with Windows 10 and later. Download the HUD from " +
-				projectURL + "/releases instead and drag it onto dlmod")
+			return errors.New("curl was not found; it comes with Windows 10 and later. Everything dlmod downloads " +
+				"from GitHub is at " + projectURL + "/releases too")
 		}
 		detail := strings.TrimSpace(problems.String())
 		if match := curlStatus.FindStringSubmatch(detail); match != nil {
@@ -306,7 +312,7 @@ func (s *Store) updateHUD(p prompter) error {
 				return fmt.Errorf("GitHub did not find the project's releases (%s). The project or its releases may not be public", projectURL)
 			}
 			if errors.As(err, &status) && (status.Status == 403 || status.Status == 429) {
-				return errors.New("GitHub is limiting requests from this address right now (60 an hour without an account); try again later")
+				return errGitHubLimit
 			}
 			return err
 		}
