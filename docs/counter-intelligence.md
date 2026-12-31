@@ -10,6 +10,45 @@ An experimental in-game HUD that suggests counter items against the enemy lineup
 - **Enemy counter-purchase alerts.** When an enemy buys an item from the counter list of a hero on your team, a banner names the buyer, the item, and the allies it counters. It stays up for 8 seconds and turns red when the item counters your own hero. Each enemy purchase alerts once per match.
 - **Counters against you.** Items enemies own that are on your own hero's counter list are listed in red under the panel title, for example *Countering you: Healbane (Haze)*.
 
+## Install
+
+Close Deadlock first, and use one install method only: two tools editing the same game fight over `gameinfo.gi`.
+
+Each HUD is built for one client build; its file name says which (`deadlock-counter-intelligence-6883-hud-en.zip`). Use the one for your game's build.
+
+**With dlmod.** Download the HUD ZIP and dlmod from [GitHub Releases](https://github.com/MrHakan/deadlock-modkit/releases), drag the ZIP onto dlmod, and start Deadlock. `u` in dlmod (or `dlmod update`) installs the HUD built for your game build later.
+
+**With Deadlock Mod Manager.** In Deadlock Mod Manager v2.3.0, open **Mods Library → Add Local Mod**, import the ZIP, enable it and launch Deadlock through Mod Manager.
+
+**By hand.**
+
+1. In Steam, right-click Deadlock and choose **Manage → Browse local files**, then open `game\citadel`.
+2. Back up `gameinfo.gi` and open it in Notepad. In the `SearchPaths` block, add the five marked lines and change nothing else:
+
+   ```
+   SearchPaths
+   {
+       Game_UILanguage     citadel_*LANGUAGE*
+       Game_LowViolence    citadel_lv
+       Game                citadel/addons      <- add
+       Mod                 citadel             <- add
+       Write               citadel             <- add
+       Game                citadel
+       Mod                 core                <- add
+       Write               core                <- add
+       Game                core
+   }
+   ```
+
+   Type only the paths, without the `<- add` notes. The `Game` line makes the game read mods before its own files. Without the `Mod` and `Write` lines, the game would treat `addons` as its settings folder and save keybinds there.
+3. Create a folder named `addons` (lowercase) in `game\citadel` if it does not exist.
+4. Extract `pak01_dir.vpk` from the ZIP into `addons`. If another mod already uses that name, rename this one to a free number between `pak02_dir.vpk` and `pak99_dir.vpk`. Files with other names, or in subfolders, do not load.
+5. Start Deadlock.
+
+After a game update or *Verify integrity*, redo step 2 on the new `gameinfo.gi` instead of copying back an old one, because Valve's other changes would be lost. To remove the mod, delete its VPK.
+
+The HUD replaces `panorama/layout/hud.vxml_c`, so do not combine it with another HUD mod. A HUD built for an older game build can stop Deadlock from starting after a large update; use the release built for the new build.
+
 ## Reference counter table
 
 `src/counters.json` holds two to seven counter items for every hero, with a short tag per item written from the in-game item description. For 42 heroes they started from the *Counter Eşyalar: kime karşı ne alınır?* series. Pocket and Rat King are not in the series. Their lists started from [Deadlock Item Builder's counter guides](https://deadlockitembuilder.com/counter/pocket) (`otherSources` in the file). On build 6962 every list was checked against match data since the 11-29-2026 update: picks that lowered the buyer's win rate by 0.3 points or more were replaced by the tagged item with the best measured gain, and tagged items worth 0.5 points or more were added, up to seven per hero. Vindicta and Vyper have shorter lists because no tagged item helps against them. Each item counts once for every enemy hero whose list includes it. Ties go to the item with the larger measured win-rate gain against the lineup, then to the item listed earlier, then to the cheaper item.
@@ -61,7 +100,7 @@ The recommendation engine, HUD state changes, and archive format are covered by 
 
 ## Catalog
 
-The catalog in `src/catalog.json` holds the shop items and heroes of one game build (the build is in the main README, which the daily workflow updates). The HUD displays English names; Turkish aliases help match item and hero names read from the game client, and ambiguous labels are skipped. When targeting a new build, refresh the catalog with `tools/update_catalog.py <build>` and use the stock HUD from that build.
+The catalog in `src/catalog.json` holds the shop items and heroes of one game build (`clientVersion` in the file, repeated in [README-forAI.md](../README-forAI.md); the daily workflow updates both). The HUD displays English names; Turkish aliases help match item and hero names read from the game client, and ambiguous labels are skipped. When targeting a new build, refresh the catalog with `tools/update_catalog.py <build>` and use the stock HUD from that build.
 
 ## Build the VPK
 

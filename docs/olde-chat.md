@@ -34,7 +34,7 @@ Close Deadlock first.
 
 **With dlmod.** Drag `deadlock-olde-chat-<build>.zip` from [GitHub Releases](https://github.com/MrHakan/deadlock-modkit/releases) onto dlmod, and start Deadlock. Switch it off again in `dlmod list`.
 
-**By hand.** Set up `gameinfo.gi` and the `addons` folder as in [the HUD's install steps](../README.md#install-the-counter-intelligence-hud), then extract `pak01_dir.vpk` from the ZIP into `game\citadel\addons`. If `pak01_dir.vpk` is already there (the HUD uses that name too), rename this one to a free number such as `pak02_dir.vpk`.
+**By hand.** Set up `gameinfo.gi` and the `addons` folder as in [the HUD's install steps](counter-intelligence.md#install), then extract `pak01_dir.vpk` from the ZIP into `game\citadel\addons`. If `pak01_dir.vpk` is already there (the HUD uses that name too), rename this one to a free number such as `pak02_dir.vpk`.
 
 It works together with the Counter Intelligence HUD: the HUD replaces the HUD layout, this mod replaces only the chat box layout (`panorama/layout/chat.vxml_c`). It does not work together with another mod that changes the chat box.
 
