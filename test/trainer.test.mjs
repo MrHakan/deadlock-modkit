@@ -259,7 +259,11 @@ test("everything that is heard has a file", t => {
   const known = name => { assert.ok(book.events[name], name); const [db, files] = book.events[name]; assert.ok(files.length && Number.isFinite(db), name); };
   for (const h of data.heroes) for (const k of ["shot", "light", "heavy", "lightHit", "heavyHit"]) known(book.guns[h.cls]?.[k]);
   for (const s of Object.values(book.sources)) for (const k of ["cast", "hit"]) if (s[k]) known(s[k]);
+  for (const s of Object.values(book.sources)) for (const [part, name] of Object.entries(s.lasts || {})) { assert.match(part, /^(channel|buff|debuff|zone|end)$/); known(name); }
   for (const k of ["hit", "crit", "kill", "dash", "parry", "parryup", "barrier", "heal"]) known(book.page[k]);
+  for (const h of data.heroes) { // everybody can cast, hurt and be chosen
+    const said = book.voices[h.cls]; for (const k of ["select", "pain_small", "pain_big", "pain_death", "use_power4"]) assert.ok(Array.isArray(said[k]) ? said[k].length : said[k] > 0, h.cls + " " + k);
+  }
   for (const cls of [...Object.keys(data.abilities), ...data.items.filter(i => itemRules(i)?.active).map(i => i.cls)]) if (!book.sources[cls]?.cast && !book.sources[cls]?.hit) t.diagnostic(`${cls} is silent`);
 });
 
@@ -272,6 +276,30 @@ test("a fight is heard", () => {
   assert.ok(shots > 10); assert.equal(times("Haze.Wpn.Fire.Main"), shots, "every shot");
   for (const name of [book.sources.upgrade_metal_skin.cast, book.sources[data.heroes.find(h => h.cls === "hero_haze").abilities[0]].cast, book.guns.hero_haze.light, book.page.crit, book.guns.hero_inferno.shot]) assert.ok(times(name), name);
   assert.ok(mixer.names([{ hero: "hero_haze", abilities: [], items: ["upgrade_metal_skin"] }]).includes(book.sources.upgrade_metal_skin.cast));
+});
+
+test("beams, buffs and debuffs are heard for as long as they last", () => {
+  const mixer = new Mixer(book, () => {}), bebop = book.guns.hero_bebop, beam = book.sources.citadel_ability_bebop_laser_beam.lasts;
+  const sim = fight({ hero: "hero_bebop", items: ["upgrade_metal_skin", "upgrade_toxic_bullets"], order: { shoot: true } }, { x: 8 }), heard = new Map(); let before = new Map();
+  const run = seconds => { for (let i = 0; i < seconds * 20; i++) { sim.step(); const now = mixer.lasting(sim); for (const [k, v] of now) { assert.ok(book.events[v.name] && v.gain > 0 && v.gain <= 1); heard.set(v.name, (heard.get(v.name) || 0) + 0.05); } before = now; } };
+  run(3);
+  assert.ok(heard.get(bebop.loop) > 2, "the gun"); assert.equal([...before.values()].find(v => v.name === bebop.loop)?.end, bebop.stop);
+  assert.ok(heard.get(book.sources.upgrade_toxic_bullets.lasts.debuff) > 0.5, "the bleeding");
+  assert.ok(!heard.has(beam.channel)); assert.equal(sim.cast(sim.unit("me"), 3), ""); run(1.5); assert.ok([...before.values()].some(v => v.name === beam.channel && v.end === beam.end), "the hyper beam");
+  sim.interrupt(sim.unit("me")); sim.unit("me").order.shoot = false; run(0.5); assert.ok(![...before.values()].some(v => [beam.channel, bebop.loop].includes(v.name)), "all over");
+});
+
+test("heroes talk", () => {
+  const said = [], mixer = new Mixer(book, () => {}, (hero, lines, who, rank, gain, delay) => { const line = lines.find(l => book.voices[hero][l]); assert.ok(gain > 0 && gain <= 1 && delay >= 0); if (line) said.push([who, line, rank]); });
+  const sim = fight({ items: ["upgrade_metal_skin"], order: { shoot: true, cast: [true, false, false, true], use: true } }, { x: 3, level: 1, order: { shoot: true } });
+  for (let i = 0; i < 800; i++) { sim.step(); for (const e of sim.events.splice(0)) mixer.event(e, sim); }
+  const has = (who, line) => said.filter(s => s[0] === who && s[1] === line).length;
+  for (const [who, line] of [["me", "use_power1"], ["me", "use_power4"], ["me", "use_metal_skin"], ["foe", "pain_death"]]) assert.ok(has(who, line), `${who} ${line}: ${JSON.stringify(said)}`);
+  assert.ok(said.some(([who, line]) => who === "me" && /^kill/.test(line)));
+  assert.ok(said.length < 60, "but not all the time");
+  const lines = mixer.lines([{ hero: "hero_haze", abilities: [], items: ["upgrade_metal_skin"] }, { hero: "hero_kelvin", abilities: [], items: [] }]).map(String);
+  for (const l of ["hero_haze,kill_kelvin", "hero_haze,use_metal_skin", "hero_kelvin,kill_haze"]) assert.ok(lines.includes(l), l);
+  assert.ok(!lines.includes("hero_haze,use_power3"), "what they have no words for");
 });
 
 test("items as they were before a patch", () => {

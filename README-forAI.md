@@ -89,7 +89,7 @@ python tools/update_catalog.py 6965
 python tools/update_counter_stats.py          # 90 API requests, a few minutes; --cache DIR keeps the answers
 python tools/patch_notes.py                   # downloads about 17 MB; --notes-only skips that
 python tools/update_trainer_data.py 6965
-python tools/update_trainer_sounds.py 6965
+python tools/update_trainer_sounds.py 6968
 ```
 
 Run without the game or a browser window:
