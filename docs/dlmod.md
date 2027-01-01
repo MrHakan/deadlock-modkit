@@ -188,7 +188,7 @@ Offline, the check is silent. `DLMOD_NO_UPDATE_CHECK=1` in the environment turns
 | `dlmod play <hero>` | The same, straight into the Hero Sandbox as that hero, to check a character (Steam asks before it uses the launch options). |
 | `dlmod selfupdate` | Update dlmod itself. |
 | `dlmod version` | Show the version. |
-| `dlmod update` | Download the Counter Intelligence HUD built for the installed game build from the project's [GitHub releases](https://github.com/MrHakan/deadlock-modkit/releases), check it against the SHA-256 GitHub publishes for it (or a `.sha256` file next to it; a file with neither is refused), and install it in place of the old version. |
+| `dlmod update` | Download the Counter Intelligence HUD built for the installed game build from the project's [GitHub releases](https://github.com/MrHakan/deadlock-modkit/releases), check it against the SHA-256 GitHub publishes for it (or a `.sha256` file next to it; a file with neither is refused), and install it in place of the old version, in the same language (English or Turkish). |
 | `dlmod deps` | Check what dlmod uses besides itself: the game, Steam, curl, tar and 7-Zip for archives, a Meshy key for the character creator and VoiceStudio for voice lines. Each says what it is for, whether it was found (and which version) and, when missing, where to get it. |
 | `dlmod search <words> [-hero H] [-category C]` | Search the online catalog, for example `dlmod search -hero wraith` or `dlmod search catgirl`. |
 | `dlmod get <id or GameBanana address>` | Download and install a mod, for example `dlmod get https://gamebanana.com/mods/634614`. |

@@ -39,9 +39,13 @@ var releasesURL = "https://api.github.com/repos/MrHakan/deadlock-modkit/releases
 const releasesPerPage, maxReleasePages = 100, 20
 
 var (
-	hudAssetName  = regexp.MustCompile(`^deadlock-counter-intelligence-(\d+)-hud-en\.zip$`)
+	hudAssetName  = regexp.MustCompile(`^deadlock-counter-intelligence-(\d+)-hud-(?:en|tr)\.zip$`)
 	chatAssetName = regexp.MustCompile(`^deadlock-olde-chat-(\d+)\.zip$`)
 )
+
+// installedHUD is the file an installed HUD came from, also when the browser saved it under a name
+// such as "...-hud-tr (1).zip".
+var installedHUD = regexp.MustCompile(`(?i)^deadlock-counter-intelligence-\d+-hud-(en|tr).*\.zip$`)
 
 // projectMod is a mod this project releases for each game build.
 type projectMod struct {
@@ -308,9 +312,40 @@ func releaseChecksum(found release, file releaseAsset) (string, error) {
 
 // updateHUD installs the HUD release for the installed game build, replacing an older version
 // in its slot. Installing the same version again changes nothing.
-func (s *Store) updateHUD(p prompter) error { return s.installProjectMod(p, projectMods[sharedHUD]) }
+func (s *Store) updateHUD(p prompter) error { return s.installProjectMod(p, sharedHUD) }
 
-func (s *Store) installProjectMod(p prompter, mod projectMod) error {
+// hudLanguage is the language of the installed HUD, which an update keeps, or else "en". Of two
+// HUDs, the one that is switched on counts.
+func (s *Store) hudLanguage() (string, error) {
+	entries, err := s.entries()
+	if err != nil {
+		return "", err
+	}
+	language := "en"
+	for _, entry := range entries {
+		if entry.Mod == nil {
+			continue
+		}
+		if match := installedHUD.FindStringSubmatch(entry.Mod.Source); match != nil {
+			language = strings.ToLower(match[1])
+			if entry.Enabled() {
+				break
+			}
+		}
+	}
+	return language, nil
+}
+
+// installProjectMod installs the release file of one of projectMods for the installed game build.
+func (s *Store) installProjectMod(p prompter, kind byte) error {
+	mod := projectMods[kind]
+	if kind == sharedHUD {
+		language, err := s.hudLanguage()
+		if err != nil {
+			return err
+		}
+		mod.asset = regexp.MustCompile(`^deadlock-counter-intelligence-(\d+)-hud-` + language + `\.zip$`)
+	}
 	build := s.game.Version()
 	if build == 0 {
 		return errors.New("the game build is unknown because game/citadel/steam.inf is missing")

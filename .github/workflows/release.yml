@@ -63,8 +63,11 @@ jobs:
 
       - name: Build
         run: |
-          python tools/build.py --hud-xml stock-hud.xml \
-            --output "dist/deadlock-counter-intelligence-${BUILD}-hud-en.zip"
+          # "dlmod update" finds the HUD by these names and keeps the installed one's language.
+          for language in en tr; do
+            python tools/build.py --hud-xml stock-hud.xml --language "$language" \
+              --output "dist/deadlock-counter-intelligence-${BUILD}-hud-${language}.zip"
+          done
           python tools/build_olde_chat.py --chat-xml stock-chat.xml \
             --output "dist/deadlock-olde-chat-${BUILD}.zip"
 
