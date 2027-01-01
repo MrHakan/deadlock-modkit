@@ -61,6 +61,12 @@ def text(html):
     return re.sub(r"\s+([.,;:])", r"\1", plain)
 
 
+def marks(html):
+    """The phrases a tooltip sets in bold, in their order; one it sets small starts with "~"."""
+    found = re.findall(r'<span class="(highlight|inline-attribute-label|diminish)[^"]*">(.*?)</span>', re.sub(r"<svg.*?</svg>", "", html or "", flags=re.S), flags=re.S)
+    return [("~" if kind == "diminish" else "") + text(words) for kind, words in found if text(words)]
+
+
 def image(url):
     return url[len(ASSETS):] if (url or "").startswith(ASSETS) else ""
 
@@ -142,10 +148,19 @@ def item(english, turkish, labels):
             names = [name for key in ("elevated_properties", "important_properties", "properties")
                      for name in block.get(key) or []]
             said = text(block.get("loc_string"))
+            # The values the tooltip puts in boxes; a state, like Stunned, is its two names and has no value.
+            states = {state["name"]: [state["localized_name"]] for state in block.get("important_properties_with_icon") or []}
+            for state in translated[0].get("important_properties_with_icon") or []:
+                if state["name"] in states:
+                    states[state["name"]].append(state["localized_name"])
+            boxes = [states.get(name, name) for name in block.get("important_properties") or []]
+            bold = [marks(row.get("loc_string")) for row in (block, translated[0])]
             sections.append([section.get("section_type") or "passive", said,
-                             text(translated[0].get("loc_string")) or said, list(dict.fromkeys(names))])
+                             text(translated[0].get("loc_string")) or said,
+                             list(dict.fromkeys(name for name in names if name not in states)),
+                             *([boxes, bold] if boxes or any(bold) else [])])
     known = properties(english["properties"], turkish["properties"], labels)
-    innate = {name for kind, _, _, names in sections if kind == "innate" for name in names}
+    innate = {name for kind, _, _, names, *_ in sections if kind == "innate" for name in names}
     for name in innate & known.keys():
         known[name]["i"] = 1  # listed as a plain stat of the item
     row = {"id": english["id"], "cls": english["class_name"], "name": [english["name"], turkish["name"]],
@@ -159,7 +174,55 @@ def item(english, turkish, labels):
     return row
 
 
-def ability(english, turkish, labels):
+def states(catalogs):
+    """What the game calls a state such as Stunned in a box, by the box's name: {name: [English, Turkish]}."""
+    out = {"StatusEffectSleep": ["Sleep", "Uyku"]}  # the one that only ever shows its picture
+    for at, rows in enumerate(catalogs):
+        for row in rows:
+            for section in (row.get("tooltip_details") or {}).get("info_sections") or []:
+                for block in section.get("properties_block") or []:
+                    for box in block.get("properties") or []:
+                        if box.get("status_effect_name"):
+                            out.setdefault(box["important_property"], [""] * len(catalogs))[at] = box["status_effect_name"]
+            for section in row.get("tooltip_sections") or []:
+                for block in section.get("section_attributes") or []:
+                    for box in block.get("important_properties_with_icon") or []:
+                        out.setdefault(box["name"], [""] * len(catalogs))[at] = box["localized_name"]
+    return {name: [words[0], words[1] or words[0]] for name, words in out.items() if words[0]}
+
+
+def card(english, turkish, named):
+    """An ability's card in the game: [[English, Turkish, bold, [[English, Turkish, boxes]], values, needs], ...].
+
+    A box is a property, or [English, Turkish, property or ""] for a state and how long it lasts. What a section
+    needs is a property that an upgrade has to bring first; most need none."""
+    sections, other = [], (turkish.get("tooltip_details") or {}).get("info_sections") or []
+    for index, section in enumerate((english.get("tooltip_details") or {}).get("info_sections") or []):
+        same, blocks = other[index] if index < len(other) else {}, []
+        for at, block in enumerate(section.get("properties_block") or []):
+            heads = (same.get("properties_block") or [])[at:at + 1] or [{}]
+            boxes = []
+            for box in block.get("properties") or []:
+                name = box.get("important_property")
+                if name in named:
+                    boxes.append([*named[name], box.get("status_effect_value") if box.get("show_property_value") else ""])
+                elif name:
+                    boxes.append(name)
+            if boxes:
+                blocks.append([text(block.get("loc_string")), text(heads[0].get("loc_string")) or text(block.get("loc_string")), boxes])
+        said = text(section.get("loc_string"))
+        row = [said, text(same.get("loc_string")) or said, [marks(part.get("loc_string")) for part in (section, same)],
+               blocks, section.get("basic_properties") or []]
+        if section.get("property_upgrade_required"):
+            row.append(section["property_upgrade_required"])
+        sections.append(row)
+    if sections:
+        return sections
+    said = (english.get("description") or {}).get("desc"), (turkish.get("description") or {}).get("desc")
+    return [[text(said[0]), text(said[1]) or text(said[0]), [marks(part) for part in said], [], []]]
+
+
+def ability(english, turkish, labels, named):
     upgrades = []
     for tier in english.get("upgrades") or []:
         changes = []
@@ -176,7 +239,7 @@ def ability(english, turkish, labels):
     described, translated = english.get("description") or {}, turkish.get("description") or {}
     behaviours = {b.removeprefix("CITADEL_ABILITY_BEHAVIOR_").lower() for b in english.get("behaviours") or []}
     return {"cls": english["class_name"], "name": [english["name"], turkish["name"]],
-            "text": [text(described.get("desc")), text(translated.get("desc")) or text(described.get("desc"))],
+            "text": card(english, turkish, named),
             "tiers": [[text(described.get(f"t{n}_desc")), text(translated.get(f"t{n}_desc"))] for n in (1, 2, 3)],
             "img": image(english.get("image_webp")),
             "is": sorted(behaviours & {"channelled", "projectile", "movement", "flying", "can_heal_players", "no_target"}),
@@ -243,11 +306,11 @@ def assemble(version, items, heroes):
     turkish_heroes = {row["id"]: row for row in heroes[1]}
     roster = [hero(row, turkish_heroes[row["id"]], by_class) for row in heroes[0]]
     roster = sorted(filter(None, roster), key=lambda row: row["name"][0])
-    abilities = {}
+    abilities, named = {}, states(items)
     for row in roster:
         for name in row["abilities"]:
             english = by_class[name]
-            abilities[name] = ability(english, turkish.get(english["id"], english), labels)
+            abilities[name] = ability(english, turkish.get(english["id"], english), labels, named)
     if not shop_items or not roster:
         raise ValueError("deadlock-api returned no items or no heroes")
     bonuses = heroes[0][0]["cost_bonuses"]

@@ -7,7 +7,7 @@ import tempfile
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
-from update_trainer_data import ASSETS, KEEP, assemble, differences, number, remember, text, write, write_history  # noqa: E402
+from update_trainer_data import ASSETS, KEEP, assemble, card, differences, marks, number, remember, text, write, write_history  # noqa: E402
 
 PICTURE = ASSETS + "images/x.webp"
 
@@ -24,6 +24,8 @@ def upgrade(**more):
         "tooltip_sections": [
             {"section_type": "innate", "section_attributes": [{"properties": ["BonusFireRate"]}]},
             {"section_type": "passive", "section_attributes": [{"loc_string": "Deals <span>12</span> damage .", "elevated_properties": ["Damage"]}]},
+            {"section_type": "active", "section_attributes": [{"important_properties": ["StatusEffectStun", "Damage"],
+                                                               "important_properties_with_icon": [{"name": "StatusEffectStun", "localized_name": "Stun"}]}]},
         ],
     }
     return {**row, **more}
@@ -32,7 +34,10 @@ def upgrade(**more):
 def catalog(language):
     ability = {"type": "ability", "properties": {"AbilityCooldown": {"value": "20"}, "Extra": {"value": "0"}}, "image_webp": PICTURE,
                "upgrades": [{"property_upgrades": [{"name": "Extra", "bonus": "5"}, {"name": "Extra", "bonus": 0.2, "upgrade_type": "EAddToScale"}]}],
-               "behaviours": ["CITADEL_ABILITY_BEHAVIOR_NO_TARGET"], "description": {"desc": "Does it."}}
+               "behaviours": ["CITADEL_ABILITY_BEHAVIOR_NO_TARGET"], "description": {"desc": "Does it."},
+               "tooltip_details": {"info_sections": [{"loc_string": f'{language} <span class="highlight">text</span>', "basic_properties": ["Extra"], "properties_block": [
+                   {"loc_string": "On Hit:", "properties": [{"important_property": "StatusEffectStun", "status_effect_name": f"{language} stun", "status_effect_value": "Extra", "show_property_value": True},
+                                                            {"important_property": "AbilityCooldown"}]}, {}]}]}}
     abilities = [{**ability, "id": 10 + n, "class_name": f"ability_{n}", "name": f"{language} {n}"} for n in range(1, 5)]
     gun = {"id": 20, "class_name": "gun", "name": "Gun", "type": "weapon", "weapon_info": {"bullet_damage": 5, "damage_falloff_start_range": 1000}}
     items = [upgrade(name=f"{language} item"), upgrade(id=2, shopable=False), upgrade(id=3, disabled=True), gun, *abilities]
@@ -57,6 +62,7 @@ class TrainerDataTest(unittest.TestCase):
     def test_values_and_texts(self):
         self.assertEqual([number(v) for v in ("13m", "-20", 0.5, "1.5s", "fast", None, True)], [13, -20, 0.5, 1.5, None, None, None])
         self.assertEqual(text("<b>Up</b> to&nbsp;5 .<br>Then"), "Up to 5. Then")
+        self.assertEqual(marks('A <span class="highlight"><svg>x</svg>Slow</span><br><span class="diminish">Not on bosses .</span>'), ["Slow", "~Not on bosses."])
 
     def test_items(self):
         self.assertEqual([i["cls"] for i in self.data["items"]], ["upgrade_sample"])  # what cannot be bought stays out
@@ -68,6 +74,7 @@ class TrainerDataTest(unittest.TestCase):
         self.assertEqual(item["props"]["Damage"]["s"], [0.5, "sp", []])
         self.assertEqual(item["props"]["Damage"]["c"], 1)
         self.assertEqual(item["text"][1], ["passive", "Deals 12 damage.", "Deals 12 damage.", ["Damage"]])
+        self.assertEqual(item["text"][2], ["active", "", "", ["Damage"], [["Stun", "Stun"], "Damage"], [[], []]])
 
     def test_heroes(self):
         self.assertEqual([h["name"][0] for h in self.data["heroes"]], ["English hero"])  # one without abilities stays out
@@ -78,6 +85,9 @@ class TrainerDataTest(unittest.TestCase):
         ability = self.data["abilities"]["ability_1"]
         self.assertEqual(ability["up"], [[["Extra", 5], ["Extra", 0.2, "scale"]]])
         self.assertEqual(ability["props"]["Extra"]["v"], 0)  # kept: an upgrade changes it
+        self.assertEqual(ability["text"], [["English text", "Turkish text", [["text"], ["text"]], [
+            ["On Hit:", "On Hit:", [["English stun", "Turkish stun", "Extra"], "AbilityCooldown"]]], ["Extra"]]])
+        self.assertEqual(card({"description": {"desc": "Just this."}}, {}, {}), [["Just this.", "Just this.", [[], []], [], []]])
 
     def test_write(self):
         with tempfile.TemporaryDirectory() as folder:
