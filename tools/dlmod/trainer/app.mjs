@@ -91,7 +91,7 @@ if (linked) {
 } else { own = null; if (location.hash.startsWith("#b=")) news = "badLink"; }
 // save keeps your build for the next visit, a link's only if you have none of your own, and keeps
 // the address a link to what is on the page.
-const habits = () => { const { lang, speed, volume, muted, fov, sens } = state; return { lang, speed, volume, muted, fov, sens }; }; // yours, whatever build is on show
+const habits = () => { const { lang, speed, volume, muted, wordless, fov, sens } = state; return { lang, speed, volume, muted, wordless, fov, sens }; }; // yours, whatever build is on show
 function save() {
   try { localStorage.setItem(SAVED, JSON.stringify(own ? { ...own, ...habits() } : state)); } catch { /* private window */ }
   try { history.replaceState(null, "", "#" + writeLink(state)); } catch { /* too many in a row for the browser */ }
@@ -473,6 +473,7 @@ function renderBar() {
 function grade(slot, by, u = mine()) {
   const n = Math.max(0, Math.min(GRADES.length, u.tiers[slot] + by)); if (n === u.tiers[slot]) return told(by > 0 ? "top" : "bottom");
   const touch = tip.classList.contains("touch") && tipOf; u.tiers[slot] = n; if (u !== mine()) state.auto = false; rebuild();
+  if (by > 0) sound?.speak(u.hero, ["upgrade_power" + (slot + 1)], u.id, 2);
   if (touch) showTip($("ab" + slot), true);
 }
 
@@ -538,7 +539,7 @@ const drawers = {
   more: { title: () => t("more"), body() {
     return `<nav class="menu"><button data-act="open" data-k="compare">${line("compare")}<b>${t("tabCompare")}</b><span>${t("compareAbout")}</span></button><button data-act="open" data-k="stats">${line("stats")}<b>${t("tabStats")}</b><span>${t("statsAbout")}</span></button><button data-act="open" data-k="log">${line("log")}<b>${t("tabLog")}</b><span>${t("logAbout")}</span></button>${game ? `<a href="/?t=${encodeURIComponent(TOKEN)}">${line("studio")}<b>${t("studio")}</b></a>` : ""}<a class="star" href="${PROJECT}" target="_blank" rel="noopener">${line("star")}<b>${t("starRepo")}</b></a></nav>
       ${field(t("speed"), `<div class="pips">${[0.25, 0.5, 1, 2].map(v => `<button data-act="speed" data-v="${v}" aria-pressed="${v === state.speed}">${num(v)}×</button>`).join("")}</div>`)}
-      ${sound ? field(t("sound"), slider("volume", 0, 1, 0.05, state.muted ? 0 : state.volume, t("sound")), Math.round((state.muted ? 0 : state.volume) * 100) + "%") : ""}
+      ${sound ? field(t("sound"), slider("volume", 0, 1, 0.05, state.muted ? 0 : state.volume, t("sound")), Math.round((state.muted ? 0 : state.volume) * 100) + "%") + `<label class="check"><input type="checkbox" data-act="talks"${state.wordless ? "" : " checked"}> ${t("talks")}</label>` : ""}
       ${field(t("lang"), `<div class="pips">${[["tr", "Türkçe"], ["en", "English"]].map(([k, n]) => `<button data-act="lang" data-v="${k}" lang="${k}" aria-pressed="${k === language()}">${n}</button>`).join("")}</div>`)}
       <h3>${t("keysTitle")}</h3><dl class="keys">${[[t("space"), "holdFire"], ["R", "autoFire"], ["1–4", "abilities"], ["Z X C V", "keyItems"], ["B", "shop"], ["H", "changeHero"], ["Q", "lightM"], ["E", "heavyM"], ["F", "parry"], ["Shift", "dash"], ["W A S D", "move"], ...(Control.possible() ? [["T", "control"]] : []), ["P", "pause"], ["M", "mute"]].map(([k, n]) => `<dt><kbd>${k}</kbd></dt><dd>${t(n)}</dd>`).join("")}</dl>
       <p class="dim">${esc(sourceNote())} ${t("schematic")}</p>
@@ -1051,6 +1052,7 @@ function stage(h) {
 function become(cls) {
   const u = who(castFor); $("roster").close(); if (!u || u.hero === cls) return;
   u.hero = cls; if (u !== mine()) state.auto = false; rebuild();
+  sound?.speak(cls, ["select"], u.id, 1.5);
 }
 function write(s) { // typing anywhere in the roster looks for a hero, and is forgotten after a moment
   typed = s; clearTimeout(typing);
@@ -1197,7 +1199,7 @@ const changes = {
   imbue: (v, el) => change(() => { selected().imbue[el.dataset.cls] = +v; }), headshots: v => order("headshots", +v), accuracy: v => order("accuracy", +v), move: v => order("move", v), target: v => order("target", v || null),
   budget: v => { state.budget = +v; save(); unseek(); renderDrawer(); },
   fov: v => { state.fov = +v; save(); }, sens: v => { state.sens = +v; save(); },
-  volume: v => { state.volume = +v; state.muted = !+v; loud(); renderTools(); },
+  volume: v => { state.volume = +v; state.muted = !+v; loud(); renderTools(); }, talks: (v, el) => { state.wordless = !el.checked; if (sound) sound.talks = el.checked; loud(); },
   seconds: v => { state.seconds = +v; compared = null; ranks = null; job++; compare(); if (older) rebuild(); renderDrawer(); }, sort: v => { state[state.spell < 0 ? "sort" : "spellSort"] = v; renderDrawer(); }, most: v => { state.most = +v; ranks = null; job++; compare(); renderDrawer(); },
 };
 document.addEventListener("change", e => {
@@ -1314,11 +1316,12 @@ const flash = (el, e) => { if (e.type === "damage" && e.from === "me" && e.src =
 function frame(now) {
   requestAnimationFrame(frame);
   const real = Math.min(0.1, (now - last) / 1000), dt = real * state.speed; last = now;
-  if ($("roster").open) { portrait?.draw(real); return; } // it covers the arena, where the fight waits
+  if ($("roster").open) { sound?.hush(); portrait?.draw(real); return; } // it covers the arena, where the fight waits
   const goes = running && (!control.on || control.live); // the fight waits while the mouse is free
   if (goes) { left += dt; while (left >= TICK - 1e-9) { left -= TICK; walk(TICK); sim.step(); older?.sim.step(); } }
   if (older) for (const e of older.sim.events.splice(0)) { pastView?.event(e, older.sim); if (control.on) flash($("past"), e); }
   for (const e of sim.events.splice(0)) { view?.event(e, sim); if (control.on) flash($("arena"), e); sound?.mixer.event(e, sim); if (e.type !== "shot" && !e.quiet) log.push(e); }
+  if (sound) { if (goes) sound.sustain(sound.mixer.lasting(sim)); else sound.hush(); }
   if (log.length > 3000) log.splice(0, 1500);
   if (older && pastView && !eyes() && lead?.held) (lead === view ? pastView : view).match(lead); // one camera for both
   view?.draw(sim, dt, goes, left / TICK); if (older) pastView?.draw(older.sim, dt, goes, left / TICK);
@@ -1330,7 +1333,7 @@ function frame(now) {
     if (running && (drawer === "stats" || drawer === "log") && (frame.n = (frame.n || 0) + 1) % 4 === 0 && !$("drawer").matches(":active")) renderDrawer();
   }
 }
-try { sound = new Sound(book, { game, assets: data.assets, volume: state.muted ? 0 : state.volume }); sound.context.onstatechange = renderTools; } catch (e) { console.warn(e); } // a browser without sound still trains
+try { sound = new Sound(book, { game, assets: data.assets, volume: state.muted ? 0 : state.volume, talks: !state.wordless }); sound.context.onstatechange = renderTools; } catch (e) { console.warn(e); } // a browser without sound still trains
 if (!linked && state.units.length === 1 && state.item) choose(state.item); else rebuild();
 requestAnimationFrame(frame);
 try {

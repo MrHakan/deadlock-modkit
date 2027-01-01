@@ -36,7 +36,7 @@ Heroes, abilities and items, with every value, scaling and both languages, are i
 
 ```sh
 python tools/update_trainer_data.py 6965
-python tools/update_trainer_sounds.py 6965
+python tools/update_trainer_sounds.py 6968
 node --test test/trainer.test.mjs
 ```
 
@@ -46,7 +46,7 @@ When Deadlock is installed, dlmod also reads the game itself: heroes appear with
 
 Heroes stand, run in eight directions, shoot, reload, melee, parry and cast with the game's clips. The clips have other names for every hero and change with the game, so [`moves.mjs`](../tools/dlmod/trainer/moves.mjs) looks them up by name; an ability without a clip of its own gets the hero's throw. When a hero has no clip to stand in, or it cannot be read, the online copy takes the hero's place and *More* says why. The game simulates cloth, which clips do not hold: here a coat goes along with the parts of the body nearest to it.
 
-[`sounds.json`](../tools/dlmod/trainer/sounds.json) says which of the game's sound files each gun, melee, ability and item plays and how loud. It comes from the game's scripts as [SteamTracking](https://github.com/SteamTracking/GameTracking-Deadlock) publishes them, and holds no audio. Browsers keep a page silent until you click it or press a key. Voice lines and looping sounds are left out.
+[`sounds.json`](../tools/dlmod/trainer/sounds.json) says which of the game's sound files each gun, melee, ability and item plays and how loud, what a beam, a buff, a debuff or a zone sounds like for as long as it lasts, and which lines each hero has. It comes from the game's scripts as [SteamTracking](https://github.com/SteamTracking/GameTracking-Deadlock) publishes them, and holds no audio. Browsers keep a page silent until you click it or press a key. Heroes talk when they are chosen, when you upgrade an ability, and when they cast, use some items, kill, get hurt or die; *More* turns that off. When exactly the game lets them speak is not in its files, so how often they do here is a guess. What a projectile sounds like on its way, footsteps and the announcer are left out.
 The page loads three.js and its two fonts from jsDelivr, and pictures, online models and online sounds from deadlock-api's file server. Without a connection the 3D view and the popular builds are missing and everything else works.
 
 Popular builds are not in the bundled data. When you open the list, [`builds.mjs`](../tools/dlmod/trainer/builds.mjs) asks deadlock-api for the matches of each published build of that hero (`/v1/analytics/hero-build-stats`) and for the builds themselves (`/v1/builds`). A match counts for the build that was picked when it started; players may have bought something else, and a build that good players like wins more for that reason too.
