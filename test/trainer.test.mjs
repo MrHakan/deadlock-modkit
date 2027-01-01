@@ -15,7 +15,7 @@ import { facts, gradeDiff, imbueDiff, score, spellDamage, spellRanking, statChan
 import { ART, LINE_ICONS, iconButton } from "../tools/dlmod/trainer/icons.mjs";
 import { beside, called } from "../tools/dlmod/trainer/roster.mjs";
 import { ACTIVES, SLOTS, components, invested, isActive, offer, pointsSpent, souls } from "../tools/dlmod/trainer/shop.mjs";
-import { EDGE, rush, steer } from "../tools/dlmod/trainer/motion.mjs";
+import { EDGE, jump, rush, steer, surge } from "../tools/dlmod/trainer/motion.mjs";
 import { moves } from "../tools/dlmod/trainer/moves.mjs";
 import { read as readPack, write as writePack } from "../tools/dlmod/trainer/pack.mjs";
 import { series, useFree } from "../tools/dlmod/trainer/hero.mjs";
@@ -270,6 +270,26 @@ test("a hero moved by hand speeds up, sprints, slows down to shoot and dashes as
   finite(sim);
 });
 
+test("in control of a hero, jumps, air dashes and dash-jumps cost the game's stamina", () => {
+  const start = (items = []) => { const sim = fight({ items }); return [sim, sim.unit("me")]; }, go = (sim, n, x = 0) => { const u = sim.unit("me"); let top = 0; while (n-- > 0) { steer(sim, u, x, 0, TICK); sim.step(); top = Math.max(top, u.z || 0); } return top; };
+  let [sim, me] = start(); const full = me.stamina;
+  assert.equal(jump(sim, me, 0, 0), ""); assert.ok(me.has("airborne")); near(go(sim, 40), 1.6, 0.1); assert.equal(me.z, 0); assert.ok(!me.has("airborne")); near(me.stamina, full); // a jump is free
+  jump(sim, me, 0, 0); go(sim, 4); jump(sim, me, 0, 0); assert.ok(me.stamina < full - 0.9); const left = me.stamina; jump(sim, me, 0, 0); near(me.stamina, left); // once more in the air, not twice
+  const at = me.x; surge(sim, me, -1, 0); while (me.rush) go(sim, 1, -1); assert.ok(at - me.x > 7.5 && at - me.x < 8.6, `${at - me.x} m`); assert.ok(me.stamina < left - 0.8); const last = me.x; surge(sim, me, -1, 0); assert.ok(!me.rush, "one air dash"); assert.equal(me.x, last);
+  [sim, me] = start(); surge(sim, me, -1, 0); assert.ok(!me.has("airborne")); go(sim, 6, -1); jump(sim, me, -1, 0); assert.ok(me.effects.some(e => e.src === "dashjump")); assert.ok(me.stamina < full - 1.9); assert.ok(Math.hypot(...me.v) > 12, "it keeps the speed of the dash");
+  [sim, me] = start(["upgrade_superior_stamina"]); jump(sim, me, 0, 0); go(sim, 2); jump(sim, me, 0, 0); go(sim, 2); const had = me.stamina; jump(sim, me, 0, 0); assert.ok(me.stamina < had - 0.9, "Stamina Mastery adds one");
+});
+
+test("who aims by hand hits what the crosshair is on, and nothing else", () => {
+  const shots = (aim, order = {}) => { const sim = fight({ order: { shoot: true, accuracy: 0, headshots: 1, ...order } }), me = sim.unit("me"); me.aim = { on: null, crit: false, near: null, yaw: Math.PI / 2, ...aim }; sim.runFor(1); return [sim, me]; };
+  let [sim, me] = shots({}); assert.equal(sim.totals("me").damage, 0); assert.ok(me.ammo < me.S.clip, "bullets into the air are gone too"); assert.equal(sim.targetOf(me), null);
+  [sim] = shots({ on: "foe", near: "foe" }); const body = sim.totals("me").bullet; assert.ok(body > 0, "no dice");
+  [sim] = shots({ on: "foe", near: "foe", crit: true }); assert.ok(sim.totals("me").bullet / body > 1.6);
+  [sim, me] = shots({ near: "foe" }, { shoot: false }); assert.equal(sim.targetOf(me).id, "foe"); me.ammo = 3; sim.reload(me); sim.runFor(me.S.reload + 0.2); assert.equal(me.ammo, me.S.clip, "a reload ends without the trigger");
+  const foe = sim.unit("foe"); foe.x = 2; foe.y = 0; const hp = foe.hp; me.aim.yaw = -Math.PI / 2; assert.equal(sim.melee(me, false), ""); sim.runFor(1); near(foe.hp, hp, 5); me.aim.yaw = Math.PI / 2; sim.melee(me, false); sim.runFor(0.3); assert.ok(foe.hp < hp - 20);
+  finite(sim);
+});
+
 // The lists are the clips these heroes have in the game (build 6965), less those that play no part here.
 const CLIPS = JSON.parse(fs.readFileSync(new URL("hero-clips.json", import.meta.url), "utf8"));
 const movesOf = id => moves(CLIPS[id], data.heroes.find(h => h.cls === "hero_" + id).abilities.map(a => [a, data.abilities[a].name[0], ...(book.sources[a]?.acts || [])]));
@@ -303,7 +323,11 @@ test("everything that is heard has a file", t => {
   const known = name => { assert.ok(book.events[name], name); const [db, files] = book.events[name]; assert.ok(files.length && Number.isFinite(db), name); };
   for (const h of data.heroes) for (const k of ["shot", "light", "heavy", "lightHit", "heavyHit"]) known(book.guns[h.cls]?.[k]);
   for (const s of Object.values(book.sources)) for (const k of ["cast", "hit"]) if (s[k]) known(s[k]);
+  for (const s of Object.values(book.sources)) for (const [part, name] of Object.entries(s.lasts || {})) { assert.match(part, /^(channel|buff|debuff|zone|end)$/); known(name); }
   for (const k of ["hit", "crit", "kill", "dash", "parry", "parryup", "barrier", "heal"]) known(book.page[k]);
+  for (const h of data.heroes) { // everybody can cast, hurt and be chosen
+    const said = book.voices[h.cls]; for (const k of ["select", "pain_small", "pain_big", "pain_death", "use_power4"]) assert.ok(Array.isArray(said[k]) ? said[k].length : said[k] > 0, h.cls + " " + k);
+  }
   for (const cls of [...Object.keys(data.abilities), ...data.items.filter(i => itemRules(i)?.active).map(i => i.cls)]) if (!book.sources[cls]?.cast && !book.sources[cls]?.hit) t.diagnostic(`${cls} is silent`);
 });
 
@@ -316,6 +340,30 @@ test("a fight is heard", () => {
   assert.ok(shots > 10); assert.equal(times("Haze.Wpn.Fire.Main"), shots, "every shot");
   for (const name of [book.sources.upgrade_metal_skin.cast, book.sources[data.heroes.find(h => h.cls === "hero_haze").abilities[0]].cast, book.guns.hero_haze.light, book.page.crit, book.guns.hero_inferno.shot]) assert.ok(times(name), name);
   assert.ok(mixer.names([{ hero: "hero_haze", abilities: [], items: ["upgrade_metal_skin"] }]).includes(book.sources.upgrade_metal_skin.cast));
+});
+
+test("beams, buffs and debuffs are heard for as long as they last", () => {
+  const mixer = new Mixer(book, () => {}), bebop = book.guns.hero_bebop, beam = book.sources.citadel_ability_bebop_laser_beam.lasts;
+  const sim = fight({ hero: "hero_bebop", items: ["upgrade_metal_skin", "upgrade_toxic_bullets"], order: { shoot: true } }, { x: 8 }), heard = new Map(); let before = new Map();
+  const run = seconds => { for (let i = 0; i < seconds * 20; i++) { sim.step(); const now = mixer.lasting(sim); for (const [k, v] of now) { assert.ok(book.events[v.name] && v.gain > 0 && v.gain <= 1); heard.set(v.name, (heard.get(v.name) || 0) + 0.05); } before = now; } };
+  run(3);
+  assert.ok(heard.get(bebop.loop) > 2, "the gun"); assert.equal([...before.values()].find(v => v.name === bebop.loop)?.end, bebop.stop);
+  assert.ok(heard.get(book.sources.upgrade_toxic_bullets.lasts.debuff) > 0.5, "the bleeding");
+  assert.ok(!heard.has(beam.channel)); assert.equal(sim.cast(sim.unit("me"), 3), ""); run(1.5); assert.ok([...before.values()].some(v => v.name === beam.channel && v.end === beam.end), "the hyper beam");
+  sim.interrupt(sim.unit("me")); sim.unit("me").order.shoot = false; run(0.5); assert.ok(![...before.values()].some(v => [beam.channel, bebop.loop].includes(v.name)), "all over");
+});
+
+test("heroes talk", () => {
+  const said = [], mixer = new Mixer(book, () => {}, (hero, lines, who, rank, gain, delay) => { const line = lines.find(l => book.voices[hero][l]); assert.ok(gain > 0 && gain <= 1 && delay >= 0); if (line) said.push([who, line, rank]); });
+  const sim = fight({ items: ["upgrade_metal_skin"], order: { shoot: true, cast: [true, false, false, true], use: true } }, { x: 3, level: 1, order: { shoot: true } });
+  for (let i = 0; i < 800; i++) { sim.step(); for (const e of sim.events.splice(0)) mixer.event(e, sim); }
+  const has = (who, line) => said.filter(s => s[0] === who && s[1] === line).length;
+  for (const [who, line] of [["me", "use_power1"], ["me", "use_power4"], ["me", "use_metal_skin"], ["foe", "pain_death"]]) assert.ok(has(who, line), `${who} ${line}: ${JSON.stringify(said)}`);
+  assert.ok(said.some(([who, line]) => who === "me" && /^kill/.test(line)));
+  assert.ok(said.length < 60, "but not all the time");
+  const lines = mixer.lines([{ hero: "hero_haze", abilities: [], items: ["upgrade_metal_skin"] }, { hero: "hero_kelvin", abilities: [], items: [] }]).map(String);
+  for (const l of ["hero_haze,kill_kelvin", "hero_haze,use_metal_skin", "hero_kelvin,kill_haze"]) assert.ok(lines.includes(l), l);
+  assert.ok(!lines.includes("hero_haze,use_power3"), "what they have no words for");
 });
 
 test("items as they were before a patch", () => {

@@ -39,7 +39,7 @@ def catalog(language):
                    {"loc_string": "On Hit:", "properties": [{"important_property": "StatusEffectStun", "status_effect_name": f"{language} stun", "status_effect_value": "Extra", "show_property_value": True},
                                                             {"important_property": "AbilityCooldown"}]}, {}]}]}}
     abilities = [{**ability, "id": 10 + n, "class_name": f"ability_{n}", "name": f"{language} {n}"} for n in range(1, 5)]
-    gun = {"id": 20, "class_name": "gun", "name": "Gun", "type": "weapon", "weapon_info": {"bullet_damage": 5, "damage_falloff_start_range": 1000,
+    gun = {"id": 20, "class_name": "gun", "name": "Gun", "type": "weapon", "weapon_info": {"bullet_damage": 5, "bullet_radius": 3, "can_zoom": True, "zoom_fov": 35, "damage_falloff_start_range": 1000,
                                                                                      "spins_up": True, "max_spin_cycle_time": 0.084, "spin_increase_rate": 0.5, "spin_decay_rate": 0.25}}
     items = [upgrade(name=f"{language} item"), upgrade(id=2, shopable=False), upgrade(id=3, disabled=True), gun, *abilities]
     hero = {
@@ -82,6 +82,7 @@ class TrainerDataTest(unittest.TestCase):
         hero = self.data["heroes"][0]
         self.assertEqual((hero["gun"]["damage"], hero["gun"]["falloff"][0], hero["model"]), (5, 25.4, "models/x.glb"))
         self.assertEqual(hero["gun"]["spin"], [0.084, 0.5, 0.25])
+        self.assertEqual((hero["gun"]["radius"], hero["gun"]["zoom"]), (0.08, 35))
         self.assertEqual((hero["tags"], hero["logo"]), ([["English tag", "Turkish tag"]], hero["card"]))
         self.assertEqual(hero["perBoon"], {"TECH_POWER": 1.1})
         self.assertEqual(self.data["levels"], [[0, 0, 0], [400, 1, 1]])
