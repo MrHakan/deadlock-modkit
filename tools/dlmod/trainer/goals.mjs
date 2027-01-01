@@ -11,7 +11,7 @@ export const SECONDS = 20; // how long the fights are in which damage is measure
 
 // standing keeps the enemy from dying, which is no part of a goal: items that grow with each kill,
 // or heal from it, would count as if somebody fell every few seconds.
-const standing = foe => { if (foe.hp < foe.S.hp / 2) foe.hp = foe.S.hp; };
+const standing = foe => { if (foe.hp < foe.S.hp / 5) foe.hp = foe.S.hp; };
 
 // damage is the damage per second to one enemy without armor: with the gun alone, or with every
 // ability as well, used as soon as it is ready.
