@@ -89,11 +89,15 @@ export function* search(data, budget, { start = [] } = {}) {
     for (const [, o, i] of swaps) { const s = [...items.filter(c => !o.includes(c)), ...i]; if (allowed(ix, s, budget)) tries.push(s); if (tries.length >= WIDE) break; }
     if (!(yield* better([...ideas, ...tries]))) break;
   }
-  // Items that add nothing go, and the others are weighed one by one.
+  return { ...yield* lean(now, worth), base };
+}
+
+// lean takes the items out that add nothing, and weighs the others one by one.
+function* lean(now, worth) {
   for (;;) {
     const { items, value } = now, minus = yield* worth(items.map(c => items.filter(o => o !== c)));
     const parts = items.map((c, n) => ({ cls: c, share: value > 0 ? 1 - minus[n] / value : 0 })).sort((a, b) => b.share - a.share), last = parts.at(-1);
-    if (!last || last.share > SMALL) return { items: parts.map(p => p.cls), value, base, parts };
+    if (!last || last.share > SMALL) return { items: parts.map(p => p.cls), value, parts };
     now = { items: items.filter(c => c !== last.cls), value: minus[items.indexOf(last.cls)] };
   }
 }
@@ -101,15 +105,21 @@ export function* search(data, budget, { start = [] } = {}) {
 // find runs the search for a build and a goal. play is given builds and the seeds to play them
 // with, and says what each is worth and, on the way, what share of them is done. The sets are searched with one short fight each; now, what the
 // build is worth as it stands, and then, what the best one is, are measured as everywhere else.
+// What the build wears already is never traded for less, as long as the budget pays for it (fits).
 export async function find(data, build, goal, budget, play, progress = () => {}) {
-  const wears = items => dressed(data, build, goal, items), none = wears([]);
+  const ix = index(data), wears = items => dressed(data, build, goal, items), none = wears([]), fits = allowed(ix, build.items, budget);
   // An ability that does no damage cannot be made best at it: what items set off when it is used is theirs.
-  if (/\d$/.test(goal) && !((await play([none], [7]))[0] > 0)) return { items: [], parts: [], value: 0, base: 0, build: none, now: 0, then: 0 };
-  const run = search(data, budget, { start: build.items.filter(c => souls(index(data).items.get(c))) });
+  if (/\d$/.test(goal) && !((await play([none], [7]))[0] > 0)) return { items: [], parts: [], value: 0, base: 0, build: none, now: 0, then: 0, fits };
+  const run = search(data, budget, { start: build.items.filter(c => souls(ix.items.get(c))) });
   let r = run.next(), far = 0;
   while (!r.done) { const { sets, done, then } = r.value; r = run.next(await play(sets.map(wears), [7], share => progress(far = Math.max(far, done + (then - done) * share * 0.5)))); }
   const best = wears(r.value.items), [now, then] = await play([build, best]);
-  return { ...r.value, build: best, now, then };
+  if (!fits || then >= now) return { ...r.value, build: best, now, then, fits };
+  // One short fight each can tell two close sets apart the wrong way round, and the best place of an item that imbues is not always the goal's own ability.
+  const own = lean({ items: build.items, value: now }, function* (sets) { return sets.length ? yield sets : []; });
+  let w = own.next();
+  while (!w.done) w = own.next(await play(w.value.map(items => ({ ...build, items }))));
+  return { ...w.value, base: r.value.base, build: { ...build, items: w.value.items }, now, then: w.value.value, fits };
 }
 
 // crew hires workers that play builds side by side: { play, stop }. Where the browser has none, the
