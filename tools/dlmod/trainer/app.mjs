@@ -4,6 +4,7 @@
 import { Sim, TICK, distance, imbuable, imbueSlot, index, itemRules, itemState, scaled } from "./engine.mjs";
 import { SHOWN, facts, imbueDiff, ranking, score, statDiff, withItem, withoutItem } from "./probe.mjs";
 import { SCENARIOS } from "./scenarios.mjs";
+import { person, readLink, writeLink } from "./share.mjs";
 import { Sound } from "./sound.mjs";
 import { STATES, STATS, language, num, pick, secs, setLanguage, statName, statValue, t } from "./text.mjs";
 import { View, load3D } from "./view.mjs";
@@ -12,6 +13,9 @@ const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 const TOKEN = new URLSearchParams(location.search).get("t") || "";
 const SAVED = "dlmod-trainer-2";
+const PROJECT = "https://github.com/MrHakan/deadlock-modkit";
+// Links go to the trainer on the web: the address dlmod serves it at opens on this computer alone.
+const WEB = /^(127\.0\.0\.1|localhost|\[::1\])$/.test(location.hostname) ? "https://mrhakan.github.io/deadlock-modkit/" : location.origin + location.pathname;
 
 const [data, book] = await Promise.all(["data.json", "sounds.json"].map(f => fetch(f).then(r => r.json())));
 const ix = index(data);
@@ -47,20 +51,33 @@ function useValues(values) {
 }
 
 // --- state ---
-const person = (id, role, hero, more = {}) => ({ id, role, hero, level: 20, tiers: [1, 1, 1, 1], items: [], imbue: {}, x: 0, y: 0, hpPct: 1, ...more, order: { shoot: false, headshots: 0.1, accuracy: 1, melee: "", cast: [false, false, false, false], use: false, move: "hold", target: null, parry: false, dash: false, ...(more.order || {}) } });
 // item is the one on show and trying says it is only being tried: the next one picked replaces it.
 // face is whose side of it the card tells; auto lets the item choose the scene that shows it best.
 const fresh = () => ({ scenario: "dummy", auto: true, immortal: true, units: [person("me", "me", "hero_haze", { items: ["upgrade_toxic_bullets"] })], selected: "me", item: "upgrade_toxic_bullets", trying: "upgrade_toxic_bullets", face: "enemy", shelf: "weapon", imbueSlot: 0, lang: "", speed: 1, volume: 0.6, muted: false, pov: null, seconds: 15, sort: "dps", most: 9999, log: "items" });
-let state = fresh();
+let state = fresh(), own = null, news = ""; // own is your build while a link's is on show; news is what the notice says
 try {
   const old = JSON.parse(localStorage.getItem(SAVED));
   if (old?.units?.[0]?.role === "me" && old.units.every(u => ix.heroes.has(u.hero))) {
     state = { ...state, ...old };
     for (const u of state.units) u.items = u.items.filter(c => ix.items.has(c));
     if (!ix.items.has(state.item)) state.item = state.trying = null;
+    own = state;
   }
 } catch { /* nothing saved, or no storage */ }
-const save = () => { try { localStorage.setItem(SAVED, JSON.stringify(state)); } catch { /* private window */ } };
+const linked = readLink(location.hash, { ix, levels: data.levels.length, scenes: SCENARIOS.map(s => s.id) });
+if (linked) {
+  state = { ...state, ...linked.state };
+  if (own && writeLink(own) === writeLink(state)) own = null;
+  news = linked.lost || own ? "linked" : "";
+} else { own = null; if (location.hash.startsWith("#b=")) news = "badLink"; }
+// save keeps your build for the next visit, a link's only if you have none of your own, and keeps
+// the address a link to what is on the page.
+function save() {
+  const { lang, speed, volume, muted } = state;
+  try { localStorage.setItem(SAVED, JSON.stringify(own ? { ...own, lang, speed, volume, muted } : state)); } catch { /* private window */ }
+  try { history.replaceState(null, "", "#" + writeLink(state)); } catch { /* too many in a row for the browser */ }
+}
+addEventListener("hashchange", () => location.reload()); // another link, opened in the same tab
 setLanguage(state.lang || (navigator.language || "").slice(0, 2));
 
 let sim, view = null, sound = null, running = true, left = 0, log = [], no3d = "", ranks = null, compared = null, job = 0, seen = new Map(), drawer = "";
@@ -249,21 +266,25 @@ function updateBar() {
 }
 function renderTools() {
   const s = SCENARIOS.find(s => s.id === state.scenario);
-  $("tools").innerHTML = `<button data-act="open" data-k="scene" aria-expanded="${drawer === "scene"}">${t("scenario")}: <b>${esc(pick(s.name))}</b></button><button data-act="play" id="play"></button><button data-act="restart">${t("restart")}</button>${sound ? `<button data-act="mute" class="icon" aria-pressed="${!state.muted}" aria-label="${t("sound")}" title="${t("sound")} (M)"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="full" d="M4 9.5v5h3.5L12 19V5L7.5 9.5z"/>${state.muted ? `<path d="m16 9.5 5 5m0-5-5 5"/>` : `<path d="M15.5 9a4.2 4.2 0 0 1 0 6M18 6.5a7.8 7.8 0 0 1 0 11"/>`}</svg>${sound.asleep && !state.muted ? `<span>${t("wakeSound")}</span>` : ""}</button>` : ""}<button data-act="open" data-k="more" aria-expanded="${drawer === "more"}">${t("more")}</button>`;
+  $("tools").innerHTML = `<button data-act="open" data-k="scene" aria-expanded="${drawer === "scene"}">${t("scenario")}: <b>${esc(pick(s.name))}</b></button><button data-act="play" id="play"></button><button data-act="restart">${t("restart")}</button>${sound ? `<button data-act="mute" class="icon" aria-pressed="${!state.muted}" aria-label="${t("sound")}" title="${t("sound")} (M)"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="full" d="M4 9.5v5h3.5L12 19V5L7.5 9.5z"/>${state.muted ? `<path d="m16 9.5 5 5m0-5-5 5"/>` : `<path d="M15.5 9a4.2 4.2 0 0 1 0 6M18 6.5a7.8 7.8 0 0 1 0 11"/>`}</svg>${sound.asleep && !state.muted ? `<span>${t("wakeSound")}</span>` : ""}</button>` : ""}<button data-act="share" class="icon" aria-label="${t("share")}" title="${t("shareAbout")}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a4.5 4.5 0 0 0 6.4 0l3-3A4.5 4.5 0 0 0 13 4.6l-1 1M14 10a4.5 4.5 0 0 0-6.4 0l-3 3a4.5 4.5 0 0 0 6.4 6.4l1-1"/></svg><span>${t("share")}</span></button><button data-act="open" data-k="more" aria-expanded="${drawer === "more"}">${t("more")}</button>`;
   document.documentElement.lang = language(); document.title = "Deadlock Modkit: " + t("title");
   renderPlay();
 }
-const renderPlay = () => setText($("play"), t(running ? "pause" : "play"));
+const renderPlay = () => { setText($("play"), t(running ? "pause" : "play")); $("play").classList.toggle("running", running); };
 
 // --- the program's version, and a newer one ---
-let about = null, news = "";
+let about = null;
 function renderNews() {
   const el = $("news");
   el.hidden = !news; if (!news) return;
-  const words = { out: t("newVersion", about.latest), busy: t("updating"), done: t("updated", about.latest) }[news] ?? news;
-  el.innerHTML = `<span class="grow">${esc(words)}</span>${news === "out" ? `<button data-act="update">${t("update")}</button>` : ""}${news === "busy" ? "" : `<button class="link" data-act="later">${t("close")}</button>`}`;
+  if (news === "link") { // the browser did not let the page copy it
+    el.innerHTML = `<input readonly value="${esc(WEB + "#" + writeLink(state))}" aria-label="${t("share")}"><button class="link" data-act="later">${t("close")}</button>`;
+    return;
+  }
+  const words = { out: t("newVersion", about?.latest), busy: t("updating"), done: t("updated", about?.latest), linked: t("fromLink") + (linked?.lost ? " " + t("lostItems", linked.lost) : ""), badLink: t("badLink") }[news] ?? news;
+  el.innerHTML = `<span class="grow">${esc(words)}</span>${news === "out" ? `<button data-act="update">${t("update")}</button>` : ""}${news === "linked" && own ? `<button data-act="mine">${t("backToMine")}</button>` : ""}${news === "busy" ? "" : `<button class="link" data-act="later">${t("close")}</button>`}`;
 }
-if (TOKEN) api("about").then(a => { about = a; if (a.latest) news = "out"; renderNews(); renderDrawer(); }).catch(() => {});
+if (TOKEN) api("about").then(a => { about = a; if (a.latest && !news) news = "out"; renderNews(); renderDrawer(); }).catch(() => {});
 
 // --- the drawer: one thing at a time, over the right side ---
 const drawers = {
@@ -286,7 +307,7 @@ const drawers = {
       <h3>${t("keysTitle")}</h3><dl class="keys">${[["1–4", "abilities"], ["Z X C V", "keyItems"], ["B", "shop"], ["R", "fire"], ["Q", "lightM"], ["E", "heavyM"], ["F", "parry"], [t("space"), "dash"], ["W A S D", "move"], ["P", "pause"], ["M", "mute"]].map(([k, n]) => `<dt><kbd>${k}</kbd></dt><dd>${t(n)}</dd>`).join("")}</dl>
       <p class="dim">${esc(sourceNote())} ${t("schematic")}</p>
       <button data-act="reset">${t("reset")}</button>
-      <p class="app"><img src="icon.svg" width="28" height="28" alt=""> Deadlock Modkit ${esc(about?.version ?? "")}</p>`;
+      <p class="app"><img src="icon.svg" width="28" height="28" alt=""> ${TOKEN ? "Deadlock Modkit " + esc(about?.version ?? "") : `<span><a href="${PROJECT}">Deadlock Modkit</a> <span class="dim">${t("getApp")}</span></span>`}</p>`;
   } },
   compare: { title: () => t("tabCompare"), back: "more", body: compareBody }, stats: { title: () => t("statsOf", unitName(state.selected)), back: "more", body: statsBody }, log: { title: () => t("tabLog"), back: "more", body: logBody },
 };
@@ -495,6 +516,8 @@ const clicks = {
   mute(d, el) { if (el && sound.asleep && !state.muted) return; state.muted = !state.muted; if (!state.muted && !state.volume) state.volume = 0.6; loud(); renderTools(); renderDrawer(); },
   lang(d) { state.lang = d.v; setLanguage(d.v); $("shop").innerHTML = ""; save(); renderAll(); }, speed(d) { state.speed = +d.v; save(); renderDrawer(); },
   open(d) { const again = drawer === d.k && !d.k.startsWith("details"); if (d.k === "stats" && drawer !== "unit") state.selected = "me"; drawer = again ? "" : d.k; if (drawer === "compare") compare(); renderTools(); renderDrawer(); if (drawer) $("drawer").querySelector("header button:last-child").focus({ preventScroll: true }); },
+  async share() { try { await navigator.clipboard.writeText(WEB + "#" + writeLink(state)); setText($("why"), t("copied")); whyUntil = performance.now() + 2500; } catch { news = "link"; renderNews(); $("news").firstChild.select(); } },
+  mine() { const { lang, speed, volume, muted } = state; state = { ...own, lang, speed, volume, muted }; own = null; news = ""; drawer = ""; rebuild(true); renderNews(); },
   async update() { news = "busy"; renderNews(); try { await api("selfupdate"); news = "done"; } catch (e) { news = e.message; } renderNews(); }, later() { news = ""; renderNews(); },
   close() { drawer = ""; state.selected = "me"; renderTools(); renderDrawer(); },
   unit(d) { const again = drawer === "unit" && state.selected === d.id; state.selected = again ? "me" : d.id; drawer = again ? "" : "unit"; save(); renderTools(); renderDrawer(); },
@@ -581,7 +604,7 @@ function frame(now) {
   }
 }
 try { sound = new Sound(book, { game, assets: data.assets, volume: state.muted ? 0 : state.volume }); sound.context.onstatechange = renderTools; } catch (e) { console.warn(e); } // a browser without sound still trains
-if (state.units.length === 1 && state.item) choose(state.item); else rebuild();
+if (!linked && state.units.length === 1 && state.item) choose(state.item); else rebuild();
 requestAnimationFrame(frame);
 try {
   await load3D();

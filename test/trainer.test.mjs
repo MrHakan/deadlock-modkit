@@ -5,11 +5,12 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { ABILITIES } from "../tools/dlmod/trainer/abilities.mjs";
-import { STATUS, Sim, imbuable, imbueSlot, investment, itemRules, itemState } from "../tools/dlmod/trainer/engine.mjs";
+import { STATUS, Sim, imbuable, imbueSlot, index, investment, itemRules, itemState } from "../tools/dlmod/trainer/engine.mjs";
 import { ITEMS } from "../tools/dlmod/trainer/items.mjs";
 import { facts, imbueDiff, score, statDiff, withItem } from "../tools/dlmod/trainer/probe.mjs";
 import { moves } from "../tools/dlmod/trainer/moves.mjs";
 import { SCENARIOS } from "../tools/dlmod/trainer/scenarios.mjs";
+import { person, readLink, writeLink } from "../tools/dlmod/trainer/share.mjs";
 import { Mixer } from "../tools/dlmod/trainer/sound.mjs";
 import { STATES, TEXT } from "../tools/dlmod/trainer/text.mjs";
 import { loose, upper } from "../tools/dlmod/trainer/view.mjs";
@@ -207,4 +208,39 @@ test("a fight is heard", () => {
   assert.ok(shots > 10); assert.equal(times("Haze.Wpn.Fire.Main"), shots, "every shot");
   for (const name of [book.sources.upgrade_metal_skin.cast, book.sources[data.heroes.find(h => h.cls === "hero_haze").abilities[0]].cast, book.guns.hero_haze.light, book.page.crit, book.guns.hero_inferno.shot]) assert.ok(times(name), name);
   assert.ok(mixer.names([{ hero: "hero_haze", abilities: [], items: ["upgrade_metal_skin"] }]).includes(book.sources.upgrade_metal_skin.cast));
+});
+
+// --- links ---
+const known = { ix: index(data), levels: data.levels.length, scenes: SCENARIOS.map(s => s.id) };
+const page = (units, more = {}) => ({ scenario: "duel", auto: false, immortal: true, imbueSlot: 2, item: null, trying: null, face: "me", pov: null, selected: "me", units, ...more });
+
+test("a link opens the same build and scene", () => {
+  const imbued = data.items.find(i => i.imbue).cls, items = data.items.slice(0, 12).map(i => i.cls).filter(c => c !== imbued);
+  const state = page([
+    person("me", "me", "hero_haze", { level: 31, tiers: [0, 3, 2, 1], items: [...items, imbued], imbue: { [imbued]: 3 }, hpPct: 0.35, order: { shoot: true, headshots: 0.55, accuracy: 0.8, melee: "heavy", cast: [true, false, false, true], use: true, move: "approach", target: "e2", parry: true, dash: true } }),
+    person("a1", "ally", "hero_dynamo", { x: -2, y: 4, order: { melee: "light", move: "retreat" } }),
+    person("e2", "enemy", "hero_atlas", { level: 1, x: 7.25, y: -3.5, order: { target: "a1", headshots: 0, accuracy: 0 } }),
+  ], { item: imbued, trying: imbued, face: "sees", pov: "e2", auto: true });
+  for (const s of state.units) for (const c of s.items) if (data.items.find(i => i.cls === c).imbue) s.imbue[c] ??= 0;
+  const link = writeLink(state);
+  assert.deepEqual(readLink("#" + link, known), { lost: 0, state });
+  assert.deepEqual(readLink("#" + encodeURIComponent(link), known).state, state, "a chat app may escape it");
+  assert.match(link, /^[\w=/.,-]+[a-z0-9]$/, "nothing in it that ends a link in a chat");
+  assert.ok(link.length < 700, `${link.length} characters`);
+});
+
+test("links that were given out keep their meaning", () => {
+  const { state } = readLink("#b=1/group.it2.toxic_bullets.enemy/me.haze.20.1111.toxic_bullets.s1/e1.atlas.20.1111......900.-250", known);
+  assert.deepEqual([state.scenario, state.auto, state.immortal, state.imbueSlot, state.item, state.trying, state.face], ["group", false, true, 2, "upgrade_toxic_bullets", "upgrade_toxic_bullets", "enemy"]);
+  const [me, foe] = state.units;
+  assert.deepEqual([me.hero, me.items, me.order.shoot, me.order.cast, me.order.headshots], ["hero_haze", ["upgrade_toxic_bullets"], true, [true, false, false, false], 0.1]);
+  assert.deepEqual([foe.role, foe.hero, foe.x, foe.y], ["enemy", "hero_atlas", 9, -2.5]);
+});
+
+test("a link takes over nothing the page does not know", () => {
+  for (const bad of ["", "#", "#b=1", "#b=1/", "#b=2/duel/me.haze", "#b=1/duel/me.nobody", "#b=1/duel/e1.haze", "#b=1/%E0%A4%A", "#t=abc"]) assert.equal(readLink(bad, known), null, bad);
+  const { lost, state } = readLink('#b=1/<b>.x."onload.zz.e9/me.haze.999.9x.gone_item,toxic_bullets,toxic_bullets-7.?.-5.1e999.NaN.1e9.-1e9.e7/me.haze/e1.nobody/e1"><i>.haze/e1.haze/e1.atlas', known);
+  assert.equal(lost, 1);
+  assert.deepEqual(state, page([person("me", "me", "hero_haze", { level: 36, items: ["upgrade_toxic_bullets"], hpPct: 0.05, x: 100, y: -100 }), person("e1", "enemy", "hero_haze")], { scenario: SCENARIOS[0].id, immortal: false, imbueSlot: 0 }));
+  new Sim(data, state).step();
 });

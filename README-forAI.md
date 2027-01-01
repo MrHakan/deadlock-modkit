@@ -37,6 +37,7 @@ Read this before you change the repository. People should read [README.md](READM
 | Sounds, voice lines | `sounds.go`, `voicestudio.go`, `studio_voices.go`, `source2/sound.go` |
 | Meshy character creator | `creator*.go`, `meshy_client.go`, `workspace*.go` (off with build tag `nomeshy`) |
 | Trainer rules | `trainer/engine.mjs`; items: `items.mjs`; hero abilities: `abilities.mjs`; scenes: `scenarios.mjs` |
+| Trainer links (*Share*), trainer on the web | `trainer/share.mjs`; `.github/workflows/pages.yml` |
 | Trainer page | `trainer/app.mjs`, `view.mjs`, `sound.mjs`, `trainer.css`; its own text, English and Turkish: `text.mjs` |
 | HUD suggestions | `src/engine.js` (logic, no Panorama), `src/observer.js` (reads the game's panels), `src/hud.js` (draws) |
 | Counter picks | `src/counters.json` (edited by hand) |
@@ -125,6 +126,9 @@ It stops when the live game build is not `clientVersion`. Every release shows a 
 - deadlock-api marks free event items as shopable with a price. `seasonal()` in `tools/update_catalog.py` leaves them out.
 - `src/counters.json` also drives the "enemy bought an item against you" alerts, so removing a pick removes an alert.
 - Internal hero names differ from the shown ones (`hero_atlas` is Abrams, `hero_gigawatt` is Seven). See `tools/dlmod/heroes.go`.
+
+- A push made by a workflow starts no other workflow, so `game-update.yml` starts `release.yml` and `pages.yml` itself.
+- Trainer links (`trainer/share.mjs`) are kept by people: add fields at the end, never change what one means.
 
 ## Documentation style
 
