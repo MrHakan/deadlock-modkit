@@ -1283,7 +1283,7 @@ function does(what, arg) {
   else act(what, arg);
 }
 function renderControl() {
-  const keys = [[t("mouseLeft"), "shoot"], [t("mouseRight"), "sights"], ["W A S D", "move"], [t("space"), "jump"], ["Shift", "surge"], ["Q / E", "lightHeavy"], ["F", "parry"], ["R", "reload"], ["1–4", "abilities"], ["Z X C V", "keyItems"], ["B / H", "shopHero"]];
+  const keys = [[t("mouseLeft"), "fire"], [t("mouseRight"), "sights"], ["W A S D", "move"], [t("space"), "jump"], ["Shift", "surge"], ["Q / E", "lightHeavy"], ["F", "parry"], ["R", "reload"], ["1–4", "abilities"], ["Z X C V", "keyItems"], ["B / H", "shopHero"]];
   $("control").innerHTML = `<h2>${t("control")}</h2><div class="row"><button class="main" data-act="resume" autofocus>${t("resume")}</button><button data-act="letgo">${t("arena")}</button></div><p role="status" hidden>${t("noMouse")}</p>
     ${field(t("fov"), slider("fov", 60, 110, 1, state.fov, t("fov")), state.fov + "°")}${field(t("sens"), slider("sens", 0.1, 4, 0.1, state.sens, t("sens")), state.sens)}
     <dl class="keys">${keys.map(([k, n]) => `<dt><kbd>${k}</kbd></dt><dd>${t(n)}</dd>`).join("")}</dl>`;
