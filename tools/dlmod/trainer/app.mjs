@@ -178,7 +178,7 @@ function show(cls, old = null) {
   const me = mine();
   versus = old; scouted = "";
   state.item = cls; state.shelf = souls(ix.items.get(cls)) ? ix.items.get(cls).slot : "brawl"; state.selected = "me";
-  if (drawer !== "details" && drawer !== "compare") drawer = "";
+  if (!["details", "compare", "order"].includes(drawer)) drawer = "";
   const f = factsOf(buildOf(me), cls), says = list => list.some(x => !x.always && sentence(x));
   look(itemRules(ix.items.get(cls))?.on === "ally" ? "ally" : says(f.enemy) ? "enemy" : says(f.ally) && !says(f.me) ? "ally" : "me");
   if (state.auto) suit(f);
