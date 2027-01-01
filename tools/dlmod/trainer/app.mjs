@@ -130,7 +130,7 @@ function rebuild(aim) {
   older = versus !== null && mine().items.includes(state.item) && pastOf(state.item)[versus] || null;
   if (older) { older = { ...older, data: withOld(data, older.item), seconds: span(state.seconds, older.item, ix.items.get(state.item)) }; older.sim = new Sim(older.data, state); } else versus = null;
   document.body.classList.toggle("versus", !!older); $("past").hidden = !older;
-  left = 0; log = []; ranks = null; compared = null; job++;
+  left = 0; log = []; ranks = null; compared = null; job++; if (drawer === "compare") compare();
   sound?.prepare(cast());
   if (view) { view.pov = state.pov; view.focus = state.item; view.reset(sim.units); if (aim) view.frame(sim.units, faced()); view.inset(insets()); }
   if (older && view) {
