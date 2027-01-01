@@ -1,6 +1,7 @@
 // The Item Trainer's page: scenarios, builds, the item pages and the controls around the arena.
 // engine.mjs plays the fight, view.mjs draws it, probe.mjs answers "what does this item do".
 
+import { rush, steer } from "./motion.mjs";
 import { Sim, TICK, distance, imbuable, imbueSlot, index, itemRules, itemState, scaled } from "./engine.mjs";
 import { bundled, changed, past, span, withOld } from "./patches.mjs";
 import { GUN_SECONDS, SHOWN, facts, gradeDiff, imbueDiff, ranking, score, spellDamage, spellRanking, statChange, statDiff, withItem, withoutItem } from "./probe.mjs";
@@ -822,7 +823,7 @@ function perform(sim, told, name, arg, id) {
   const u = sim.unit(id), foe = u && sim.targetOf(u); if (!u?.alive) return;
   if (name === "cast") told(sim.cast(u, arg, u.abilities[arg].spec.on === "ally" ? sim.alliesOf(u).find(o => o !== u) || u : foe));
   else if (name === "use") told(sim.use(u, arg, itemRules(ix.items.get(arg)).on === "ally" ? sim.alliesOf(u).filter(o => o !== u).sort((a, b) => a.hp / a.S.hp - b.hp / b.S.hp)[0] || u : foe));
-  else if (name === "lightm" || name === "heavym") told(sim.melee(u, name === "heavym", foe)); else if (name === "parry") told(sim.parry(u)); else if (name === "dash") told(sim.dash(u));
+  else if (name === "lightm" || name === "heavym") told(sim.melee(u, name === "heavym", foe)); else if (name === "parry") told(sim.parry(u)); else if (name === "dash") told(u.id === "me" ? rush(sim, u, ...(wish() || facing(u, foe))) : sim.dash(u));
 }
 // order changes what a unit keeps doing, in the running fight too.
 function order(key, value, u = selected()) { u.order[key] = value; for (const s of [sim, older?.sim]) if (s) s.unit(u.id).order[key] = value; if (u !== mine()) state.auto = false; save(); renderDrawer(); }
@@ -916,12 +917,19 @@ addEventListener("keydown", e => {
   else if (acts[k]) { e.preventDefault(); act(acts[k]); } else if (k === "r") autoFire(); else if (k === "p") clicks.play(); else if (k === "m" && sound) clicks.mute(); else if (k === "b") { e.preventDefault(); clicks.shop({}); } else if (k === "escape" && drawer) clicks.close(); else if (k === "escape" && older) clicks.versus({}); else if (use) act("use", use.dataset.cls);
 });
 addEventListener("keyup", e => held.delete(e.key.toLowerCase())); addEventListener("blur", () => held.clear());
+addEventListener("keyup", e => { if (e.key === "Meta") held.clear(); }); // a Mac does not tell of keys let go while Cmd is down
 function walk(dt) {
   if (byHand) { for (const s of [sim, older?.sim]) { const u = s?.unit("me"); if (u) u.order.shoot = pulled || held.has(" "); } pulled = false; }
-  if (!held.size) return;
-  const [fx, fy] = view ? view.ahead() : [1, 0], f = held.has("w") - held.has("s"), r = held.has("d") - held.has("a"), x = fx * f - fy * r, y = fy * f + fx * r, n = Math.hypot(x, y);
-  if (n) for (const s of [sim, older?.sim]) { const u = s?.unit("me"); if (u?.alive && !u.stops("move")) { u.x += x / n * u.S.speed * dt; u.y += y / n * u.S.speed * dt; } }
+  const [x, y] = wish() || [0, 0];
+  for (const s of [sim, older?.sim]) if (s) { for (const u of s.units) u.was = [u.x, u.y]; steer(s, s.unit("me"), x, y, dt); }
 }
+// wish is where the keys want to go, seen from the camera, and facing where a hero looks.
+function wish() {
+  const f = held.has("w") - held.has("s"), r = held.has("d") - held.has("a"); if (!f && !r) return null;
+  const [x, y] = view ? view.ahead() : [1, 0];
+  return [x * f - y * r, y * f + x * r];
+}
+const facing = (u, foe) => foe ? [foe.x - u.x, foe.y - u.y] : view ? view.ahead() : [1, 0];
 
 // A click on a character opens it; a drag turns the camera.
 let down = null;
@@ -938,12 +946,12 @@ let last = performance.now(), slowAt = 0;
 function frame(now) {
   requestAnimationFrame(frame);
   const real = Math.min(0.1, (now - last) / 1000), dt = real * state.speed; last = now;
-  if (running) { left += dt; while (left >= TICK) { left -= TICK; walk(TICK); sim.step(); older?.sim.step(); } }
+  if (running) { left += dt; while (left >= TICK - 1e-9) { left -= TICK; walk(TICK); sim.step(); older?.sim.step(); } }
   if (older) for (const e of older.sim.events.splice(0)) pastView?.event(e, older.sim);
   for (const e of sim.events.splice(0)) { view?.event(e, sim); sound?.mixer.event(e, sim); if (e.type !== "shot" && !e.quiet) log.push(e); }
   if (log.length > 3000) log.splice(0, 1500);
   if (older && pastView && !state.pov && lead?.held) (lead === view ? pastView : view).match(lead); // one camera for both
-  view?.draw(sim, dt, running); if (older) pastView?.draw(older.sim, dt, running);
+  view?.draw(sim, dt, running, left / TICK); if (older) pastView?.draw(older.sim, dt, running, left / TICK);
   updatePlates($("arena").querySelector(".plates"), view, sim); if (older) updatePlates($("past").querySelector(".plates"), pastView, older.sim);
   if (now - slowAt > 100) {
     slowAt = now; updateBar(); updateNotes(); updateEras();
