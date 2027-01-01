@@ -503,6 +503,7 @@ export class Sim {
     else if (type === "melee") resist = 1 - (1 - D.bres) * (1 - D.mres) - D.mshred;
     else if (type === "spirit") resist = hit.pierce ? 0 : D.sres;
     hit.amount = amount * mult * (1 - Math.min(resist, 0.99));
+    const credit = this.explain ? this.credit(from, to, type, hit.pierce) : [];
     if (from !== to && depth < 3) this.hook(to, "guard", { from, hit });
     if (from !== to && depth < 3) for (const a of to.abilities) if (a.spec.guard) a.spec.guard(this.kit(to, a.slot, from), { from, hit });
     let left = hit.amount;
@@ -516,7 +517,7 @@ export class Sim {
     if (o.nonlethal && to.hp < 1) to.hp = Math.min(before, 1);
     const kind = type;
     if (from !== to) { this.count(from, o.src || type, kind, hit.amount); to.taken[o.src || type] = (to.taken[o.src || type] || 0) + hit.amount; }
-    this.note("damage", { src: o.src, from: from.id, to: to.id, amount: hit.amount, raw: amount, kind: type, crit: !!o.crit, absorbed, dot: !!o.dot, resist });
+    this.note("damage", { src: o.src, from: from.id, to: to.id, amount: hit.amount, raw: amount, kind: type, crit: !!o.crit, absorbed, dot: !!o.dot, resist, ...(credit.length && { credit: credit.map(([src, share]) => [src, share * hit.amount]) }) });
     // Sleeping targets wake when hurt.
     for (const e of to.effects) if (e.status === "sleep" && this.time - e.born > 0.2 && !o.wakes) e.until = Math.min(e.until, this.time + 0.1);
     if (from !== to) for (const e of to.effects) {
@@ -537,6 +538,28 @@ export class Sim {
     }
     if (to.hp <= 0) this.die(from, to, o);
     return hit.amount;
+  }
+
+  // credit says what part of a hit is owed to each thing on its target: above 0 for what makes them
+  // take more (the hit would have been that much smaller without it), below 0 for what protects them.
+  credit(from, to, type, pierce) {
+    const D = to.S, amps = to.effects.filter(e => e.amp && e.by === from && !e.held && (!e.ampType || e.ampType === type));
+    const armor = type === "bullet" ? ["bres", "bshred"] : type === "melee" ? ["bres", "bshred", "mres", "mshred"] : type === "spirit" ? ["sres", "sshred"] : [];
+    const stats = [...armor, "taken", "takenCut", ...(type === "bullet" ? ["bulletTaken"] : [])];
+    const all = new Set(amps.map(e => e.src)); for (const k of stats) for (const [src] of to.sources[k] || []) all.add(src);
+    if (!all.size) return [];
+    const passes = without => { // the share of a hit that gets through
+      const rows = k => (to.sources[k] || []).filter(([src]) => src !== without);
+      const keep = list => list.reduce((n, [, v]) => n * (1 - Math.min(v, 1)), 1), sum = k => rows(k).reduce((n, [, v]) => n + v, 0);
+      const left = (res, shred) => { const whole = keep(to.sources[res] || []); return (whole > 0 ? (1 - D[res] - D[shred]) / whole : 1) * keep(rows(res)) + 1 - keep(rows(shred)); };
+      let gets = type === "bullet" ? left("bres", "bshred") : type === "melee" ? left("bres", "bshred") * keep(rows("mres")) + 1 - keep(rows("mshred")) : type === "spirit" ? left("sres", "sshred") : 1;
+      if (pierce && type === "bullet") gets = Math.max(1, gets); else if (pierce && type === "spirit") gets = 1;
+      gets = Math.max(0.01, gets) * (1 + sum("taken")) * keep(rows("takenCut")) * (type === "bullet" ? 1 + sum("bulletTaken") : 1);
+      for (const e of amps) if (e.src !== without) gets *= 1 + e.amp * (e.stacks || 1);
+      return gets;
+    };
+    const now = passes(null);
+    return now > 0 ? [...all].map(src => [src, 1 - passes(src) / now]).filter(([, share]) => Math.abs(share) > 1e-6) : [];
   }
 
   die(from, to, o) {
@@ -569,7 +592,7 @@ export class Sim {
     if (!o.passive && !o.regen) {
       this.note("heal", { src: o.src, from: from.id, to: to.id, amount: done, wasted: total - done });
       if (!o.tick) this.hook(from, "healed", { to });
-    } else if (done > 0.5 && o.passive) this.events.push({ t: this.time, type: "leech", to: to.id, amount: done });
+    } else if (done > 0.5 && o.passive) this.events.push({ t: this.time, type: "leech", src: o.src, from: from.id, to: to.id, amount: done });
     return done;
   }
 

@@ -13,6 +13,7 @@ import { bestOrder, curve, levelAt, replay, tiersAt, valueAt, wanted } from "../
 import { ITEMS } from "../tools/dlmod/trainer/items.mjs";
 import { facts, gradeDiff, imbueDiff, score, spellDamage, spellRanking, statChange, statDiff, withItem } from "../tools/dlmod/trainer/probe.mjs";
 import { ART, LINE_ICONS, drawing, iconButton } from "../tools/dlmod/trainer/icons.mjs";
+import { Recent, SPAN } from "../tools/dlmod/trainer/recent.mjs";
 import { beside, called } from "../tools/dlmod/trainer/roster.mjs";
 import { ACTIVES, SLOTS, components, invested, isActive, offer, pointsSpent, souls } from "../tools/dlmod/trainer/shop.mjs";
 import { EDGE, jump, rush, steer, surge } from "../tools/dlmod/trainer/motion.mjs";
@@ -708,4 +709,45 @@ test("a search starts from what you wear, and drops what adds nothing", async ()
   const build = { hero: "hero_haze", level: 8, tiers: [1, 1, 1, 1], items: ["upgrade_magic_burst"], imbue: {} }, done = [];
   const found = await find(data, build, "use0", 1600, async (builds, seeds, part) => { part?.(0.5); part?.(1); return builds.map(b => power(data, b, "use0", seeds)); }, n => done.push(n));
   assert.ok(found.then >= found.now && found.now > 0); assert.ok(done.every((n, i) => n >= 0 && n < 1 && (!i || n >= done[i - 1])));
+});
+
+test("the last minute of an enemy: what hurt them, what weakened them and what that added", () => {
+  const watch = (me, foe, seconds, more) => {
+    const sim = fight(me, foe, more, { explain: true }), recent = new Recent(), all = [];
+    while (sim.time < seconds - 1e-6) { sim.step(); recent.look(sim, TICK); for (const e of sim.events.splice(0)) { recent.event(e, sim); all.push(e); } }
+    return { sim, recent, all, r: recent.of("foe", sim.time) };
+  };
+  const taken = (all, from = -1) => all.filter(e => e.type === "damage" && e.to === "foe" && Math.floor(e.t + 1e-6) > from).reduce((n, e) => n + e.amount, 0);
+  const { all, r, sim, recent } = watch({ items: ["upgrade_toxic_bullets"], order: { shoot: true, headshots: 0.5 } }, { items: ["upgrade_regenerating_bullet_shield"] }, 20);
+  near(r.damage, taken(all)); near(r.seconds, 20);
+  assert.deepEqual(new Set(r.hits.map(h => h.src)), new Set(["gun", "upgrade_toxic_bullets"]));
+  assert.ok(r.hits[0].n > 20 && r.hits[0].crits > 0);
+  const toxic = r.bad.find(e => e.src === "upgrade_toxic_bullets");
+  assert.ok(toxic.mods.healIn < 0 && toxic.time > 1 && toxic.time <= 20, "the healing cut and how long it lasted");
+  const armor = r.good.find(e => e.src === "upgrade_regenerating_bullet_shield"), worn = sim.unit("foe").sources.bres.find(([s]) => s === "upgrade_regenerating_bullet_shield")[1], gun = r.hits.find(h => h.src === "gun").amount;
+  near(armor.credit, -(gun / (1 - worn) - gun), 1e-4); // without it the same bullets do this much more
+  const on = sim.unit("foe").effects.filter(e => !e.hidden && !e.held).map(e => e.src);
+  for (const e of [...r.bad, ...r.good]) if (e.time) assert.equal(e.now, on.includes(e.src), `${e.src} is on them now`);
+  assert.equal(recent.of("me", sim.time).damage, 0);
+
+  const long = watch({ order: { shoot: true } }, {}, SPAN + 15); // older seconds are gone
+  near(long.r.damage, taken(long.all, 15)); assert.equal(long.r.seconds, SPAN);
+  assert.ok(taken(long.all) > long.r.damage && long.recent.seconds.length <= SPAN);
+});
+
+test("what an effect adds to a hit is the hit with it less the hit without it", () => {
+  const put = {
+    shred: { mods: { bshred: 0.15, sshred: 0.15, mshred: 0.1 } }, taken: { mods: { taken: 0.2 } }, cut: { mods: { takenCut: 0.25 }, good: true }, amp: { amp: 0.06, stacks: 3, max: 5 },
+    armor: { mods: { bres: 0.3, sres: 0.2, mres: 0.4 }, good: true }, frail: { mods: { bulletTaken: 0.1 } },
+  };
+  const hit = (type, skip, pierce) => {
+    const sim = fight({}, {}, {}, { explain: true }), me = sim.unit("me"), foe = sim.unit("foe");
+    for (const [src, { good, ...e }] of Object.entries(put)) if (src !== skip) sim.effect(foe, { src, by: good ? foe : me, bad: !good, dur: 9, ...e });
+    const amount = sim.damage(me, foe, 100, type, { pierce });
+    return { amount, credit: Object.fromEntries(sim.events.findLast(e => e.type === "damage").credit || []) };
+  };
+  for (const type of ["bullet", "spirit", "melee"]) for (const pierce of [false, true]) {
+    const whole = hit(type, null, pierce);
+    for (const src of Object.keys(put)) near(whole.credit[src] || 0, whole.amount - hit(type, src, pierce).amount, 1e-6);
+  }
 });

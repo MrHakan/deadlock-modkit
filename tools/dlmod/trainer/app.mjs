@@ -20,6 +20,7 @@ import { Sound } from "./sound.mjs";
 import { STATES, STATS, language, num, pick, secs, setLanguage, statName, statValue, t } from "./text.mjs";
 import { nameTips } from "./tips.mjs";
 import * as pack from "./pack.mjs";
+import { Recent } from "./recent.mjs";
 import { Portrait, View, load3D } from "./view.mjs";
 
 const $ = id => document.getElementById(id);
@@ -102,7 +103,7 @@ setLanguage(state.lang || (navigator.language || "").slice(0, 2));
 
 // versus says which of the item's older selves fights next to today's (null: none); older is that fight.
 let control = null, versus = null, older = null, pastView = null, lead = null;
-let sim, view = null, sound = null, running = true, left = 0, log = [], no3d = "", ranks = null, compared = null, job = 0, seen = new Map(), drawer = "";
+let sim, recent = new Recent(), view = null, sound = null, running = true, left = 0, log = [], no3d = "", ranks = null, compared = null, job = 0, seen = new Map(), drawer = "";
 const who = id => state.units.find(u => u.id === id);
 const eyes = () => control?.on ? "me" : state.pov; // through whose eyes you look
 const selected = () => who(state.selected) || state.units[0], mine = () => state.units[0];
@@ -136,7 +137,7 @@ function rebuild(aim) {
   for (const u of state.units) for (const c of u.items) if (ix.items.get(c).imbue) u.imbue[c] = imbueSlot(data, ix.items.get(c), u.hero, u.imbue[c] ?? 0);
   if (state.rival) { versus = null; const foe = state.scenario === FACE && who("e1"); if (foe) state.rival = structuredClone(buildOf(foe)); } // where they meet, the rival can be changed like any enemy
   save();
-  sim = new Sim(data, state, { explain: true });
+  sim = new Sim(data, state, { explain: true }); recent = new Recent();
   older = state.rival ? state.scenario === FACE ? null : { rival: true, data, sim: new Sim(data, rivalSide()) } : versus !== null && mine().items.includes(state.item) && pastOf(state.item)[versus] || null;
   if (older && !older.rival) { older = { ...older, data: withOld(data, older.item), seconds: span(state.seconds, older.item, ix.items.get(state.item)) }; older.sim = new Sim(older.data, state); } else if (!older) versus = null;
   document.body.classList.toggle("versus", !!older); document.body.classList.toggle("rivals", !!older?.rival); $("past").hidden = !older;
@@ -584,7 +585,7 @@ const sourceNote = () => { const from = view && view.sources(); return [no3d || 
 function renderDrawer() {
   const el = $("drawer"), d = drawers[drawer], on = !!d;
   if (el.classList.toggle("open", on), el.inert = !on, view?.inset(insets()), older && pastView?.inset(pastInsets()), !on) return;
-  const at = el.scrollTop, key = drawer + (drawer === "unit" ? state.selected : ""), same = el.dataset.key === key;
+  const at = el.scrollTop, key = drawer + (drawer === "unit" ? state.selected + lately : ""), same = el.dataset.key === key;
   el.innerHTML = `<header>${d.back ? iconButton("open", "back", t("back"), `data-k="${d.back}"`) : ""}<h2>${esc(d.title())}</h2>${iconButton("close", "close", t("close"), 'data-key="Esc"')}</header>${d.body()}`;
   el.dataset.key = key; el.scrollTop = same ? at : 0;
   if (drawer === "order") readOrder();
@@ -596,7 +597,30 @@ const pastInsets = () => control?.on || innerWidth <= 820 ? insets() : { left: o
 
 const opened = new Set(["does"]); // the sections of a character that stand open
 const part = (k, title, inner) => `<details data-k="${k}"${opened.has(k) ? " open" : ""}><summary>${title}</summary>${inner}</details>`;
+// A character has two pages: what happened to them in the last minute, which a click on an enemy in the
+// arena opens, and their setup.
+let lately = false;
 function unitBody() {
+  return `<div class="pips">${[["lately", "lastMinute"], ["setup", "setup"]].map(([k, name]) => `<button data-act="page" data-k="${k}" aria-pressed="${(k === "lately") === lately}">${t(name)}</button>`).join("")}</div>${lately ? `<div id="lately">${latelyBody()}</div>` : setupBody()}`;
+}
+const HITS = { gun: ART.shoot, melee: ART.heavy };
+function latelyBody() {
+  const u = selected(), r = recent.of(u.id, sim.time), crowd = state.units.length > 2, span = Math.max(1, Math.round(r.seconds));
+  const names = ids => ids.map(id => id === u.id ? t("themselves") : unitName(id)).filter(Boolean).join(", "), says = list => list.filter(Boolean).join(", ");
+  const row = (src, title, note, side = "", bar = "", cls = "") => `<li class="${cls}"><span class="pic">${pic(HITS[src] || image(src), "")}</span><span class="grow"><b>${esc(title)}</b>${note ? `<small>${note}</small>` : ""}</span>${side}${bar}</li>`;
+  const hit = h => row(h.src, sourceName(h.src), says([(crowd || h.from === u.id) && esc(names([h.from])), kindName(h.kind), t("times", num(h.n, 0)), h.crits && t("ofHead", num(h.crits, 0))]), `<strong>${num(h.amount, 0)}</strong>`, `<i style="--share:${h.amount / r.hits[0].amount}"></i>`, h.kind);
+  const effect = e => {
+    const what = says([...[...e.states].map(s => `<b>${esc(pick(STATES[s][0]))}</b>`), modText(e.mods), ...Object.entries(e.amp).map(([k, v]) => modText({ [k === "spirit" ? "spiritTaken" : k === "bullet" ? "bulletTaken" : "taken"]: v })), e.dot && t("overTime"), e.bullets && t("onBullets"), e.hot && t("fHot", `<b>${num(e.hot)}</b>`), e.leech && t("fLeechAny", `<b>${num(e.leech * 100, 1)}%</b>`)]);
+    const did = says([Math.abs(e.credit) >= 1 && t(e.credit > 0 ? "moreDamage" : "lessDamage", num(Math.abs(e.credit), 0)), e.heal >= 1 && t("didHeal", num(e.heal, 0)), e.barrier >= 1 && t("fBarrier", num(e.barrier, 0))]);
+    const by = [...e.by].filter(id => id !== u.id), when = e.time ? `<span class="when${e.now ? " now" : ""}">${secs(Math.max(0.1, Math.round(e.time * 10) / 10))}</span>` : "";
+    return row(e.src, sourceName(e.src) + (e.stacks > 1 ? ` ×${num(e.stacks, 0)}` : ""), [what, did && `<em>${did}</em>`, crowd && by.length && esc(names(by))].filter(Boolean).join("<br>"), when);
+  };
+  const list = (title, rows, show, none) => `<section class="lately"><h3>${t(title)}</h3>${rows.length ? `<ul>${rows.map(show).join("")}</ul>` : `<p class="dim">${t(none)}</p>`}</section>`;
+  return `<p class="toll"><b>${num(r.damage, 0)}</b><span>${t("tookIn", span)}<br><span class="dim">${says([t("aSecond", num(r.damage / span, 0)), r.absorbed >= 1 && t("onBarrier", num(r.absorbed, 0)), r.kills && t("fell", r.kills)])}</span></span></p>
+    ${list("whatHurt", r.hits, hit, "noHits")}${list("whatWeakened", r.bad, effect, "noneWeakened")}${list("whatHelped", r.good, effect, "noneHelped")}
+    ${[...r.bad, ...r.good].some(e => Math.abs(e.credit) >= 1) ? `<p class="dim">${t("creditNote")}</p>` : ""}`;
+}
+function setupBody() {
   const u = selected(), me = mine(), h = ix.heroes.get(u.hero), row = data.levels[u.level - 1], o = u.order, foes = state.units.filter(x => (x.role === "enemy") !== (u.role === "enemy"));
   return `<button class="who ${u.role}" data-act="roster" data-for="${u.id}">${pic(h.icon, "")}<span class="grow"><span class="dim">${t(u.role)}</span><b>${esc(heroName(u))}</b><span>${line("swap")}${t("changeHero")}</span></span></button>
     ${field(t("level"), slider("level", 1, data.levels.length, 1, u.level, t("level")), u.level)}
@@ -1198,9 +1222,10 @@ const clicks = {
   saveanims: saveAnims, async dropanims() { await pack.forget().catch(() => {}); clips = null; await view?.recast(); sayAnims(""); },
   async update() { news = "busy"; renderNews(); try { await api("selfupdate"); news = "done"; } catch (e) { news = e.message; } renderNews(); }, later() { news = ""; renderNews(); },
   close() { drawer = ""; state.selected = "me"; renderTools(); renderDrawer(); },
-  unit(d) { const again = drawer === "unit" && state.selected === d.id; state.selected = again ? "me" : d.id; drawer = again ? "" : "unit"; save(); renderTools(); renderDrawer(); },
+  page(d, el, e) { lately = d.k === "lately"; renderDrawer(); if (!e.detail) $("drawer").querySelector(`[data-act=page][data-k=${d.k}]`).focus({ preventScroll: true }); },
+  unit(d, el) { const again = drawer === "unit" && state.selected === d.id; if (!again) lately = who(d.id)?.role === "enemy" && !el?.closest("#drawer"); state.selected = again ? "me" : d.id; drawer = again ? "" : "unit"; save(); renderTools(); renderDrawer(); },
   scene(d) { state.auto = false; if (drawer === "duel") drawer = ""; scenario(d.id); if (state.pov === null && state.face === "sees") state.face = "enemy"; running = true; rebuild(true); },
-  add(d) { change(() => { const n = state.units.filter(u => u.role === d.role).length; let k = 1; while (who((d.role === "ally" ? "a" : "e") + k)) k++; const u = person((d.role === "ally" ? "a" : "e") + k, d.role, d.role === "ally" ? "hero_dynamo" : "hero_atlas", { level: mine().level, x: d.role === "ally" ? -1 : 9, y: (n % 2 ? 1 : -1) * (2.5 + n * 1.2) }); state.units.push(u); state.selected = u.id; drawer = "unit"; }); refocus(); },
+  add(d) { change(() => { const n = state.units.filter(u => u.role === d.role).length; let k = 1; while (who((d.role === "ally" ? "a" : "e") + k)) k++; const u = person((d.role === "ally" ? "a" : "e") + k, d.role, d.role === "ally" ? "hero_dynamo" : "hero_atlas", { level: mine().level, x: d.role === "ally" ? -1 : 9, y: (n % 2 ? 1 : -1) * (2.5 + n * 1.2) }); state.units.push(u); state.selected = u.id; drawer = "unit"; lately = false; }); refocus(); },
   remove() { const id = state.selected; state.auto = false; state.units = state.units.filter(u => u.id !== id); for (const u of state.units) if (u.order.target === id) u.order.target = null; if (state.pov === id) look("me"); state.selected = "me"; drawer = "scene"; rebuild(true); },
   item(d, el) { if (el.dataset.active !== undefined && d.cls === state.item && el.closest("#hud")) act("use", d.cls); else choose(d.cls); },
   good(d, el, e) { if (byTouch(e)) return showTip(el, true); if (d.n) { closeShop(); choose(d.cls, +d.n); } else shopBuy(d.cls); },
@@ -1367,9 +1392,9 @@ function frame(now) {
   const real = Math.min(0.1, (now - last) / 1000), dt = real * state.speed; last = now;
   if ($("roster").open) { sound?.hush(); portrait?.draw(real); return; } // it covers the arena, where the fight waits
   const goes = running && (!control.on || control.live); // the fight waits while the mouse is free
-  if (goes) { left += dt; while (left >= TICK - 1e-9) { left -= TICK; walk(TICK); sim.step(); older?.sim.step(); } }
+  if (goes) { left += dt; while (left >= TICK - 1e-9) { left -= TICK; walk(TICK); sim.step(); recent.look(sim, TICK); older?.sim.step(); } }
   if (older) for (const e of older.sim.events.splice(0)) { pastView?.event(e, older.sim); if (control.on) flash($("past"), e); }
-  for (const e of sim.events.splice(0)) { view?.event(e, sim); if (control.on) flash($("arena"), e); sound?.mixer.event(e, sim); if (e.type !== "shot" && !e.quiet) log.push(e); }
+  for (const e of sim.events.splice(0)) { view?.event(e, sim); if (control.on) flash($("arena"), e); sound?.mixer.event(e, sim); recent.event(e, sim); if (e.type !== "shot" && !e.quiet) log.push(e); }
   if (sound) { if (goes) sound.sustain(sound.mixer.lasting(sim)); else sound.hush(); }
   if (log.length > 3000) log.splice(0, 1500);
   if (older && pastView && !eyes() && lead?.held) (lead === view ? pastView : view).match(lead); // one camera for both
@@ -1379,7 +1404,7 @@ function frame(now) {
   if (now - slowAt > 100) {
     slowAt = now; updateBar(); updateNotes(); updateEras();
     if (now > whyUntil) setText($("why"), "");
-    if (running && (drawer === "stats" || drawer === "log") && (frame.n = (frame.n || 0) + 1) % 4 === 0 && !$("drawer").matches(":active")) renderDrawer();
+    if (running && (drawer === "stats" || drawer === "log" || drawer === "unit" && lately) && (frame.n = (frame.n || 0) + 1) % 4 === 0 && !$("drawer").matches(":active")) { if (drawer === "unit") $("lately").innerHTML = latelyBody(); else renderDrawer(); }
   }
 }
 try { sound = new Sound(book, { game, assets: data.assets, volume: state.muted ? 0 : state.volume, talks: !state.wordless }); sound.context.onstatechange = renderTools; } catch (e) { console.warn(e); } // a browser without sound still trains
