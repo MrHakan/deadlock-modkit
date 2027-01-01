@@ -172,7 +172,7 @@ class Unit {
     this.effects = []; this.cds = {}; this.mem = {};
     this.barriers = []; this.alive = true; this.kills = 0; this.deaths = 0;
     this.lastHurt = -99; this.lastDealt = -99; this.busy = 0; this.parryUntil = -1; this.parryReady = 0;
-    this.shootingSince = -1; this.nextShot = 0; this.reloadUntil = 0; this.nextMelee = 0; this.nextUse = 0;
+    this.shootingSince = -1; this.nextShot = 0; this.burstLeft = 0; this.spin = 0; this.reloadUntil = 0; this.nextMelee = 0; this.nextUse = 0;
     this.taken = {}; this.healedBy = {};
     this.spent = { weapon: 0, vitality: 0, spirit: 0 };
     for (const i of this.items) if (i.cost < 9999) this.spent[i.slot] += i.cost; // Street Brawl's own items have no price
@@ -192,6 +192,12 @@ class Unit {
   stops(what) { return this.effects.some(e => e.status && !e.held && STATUS[e.status]?.[what]); }
   imbued(cls, slot) { return (this.imbue[cls] ?? 0) === slot; }
 
+  // gap is the time from one shot, or one burst's last, to the next; spin is how far, from 0 to 1,
+  // a gun that spins up has got.
+  gap(spin) {
+    const { cycle, spin: fast } = this.hero.gun, at = cycle + (fast ? (fast[0] - cycle) * spin : 0);
+    return 1 / ((1 / at + this.S.moreShots) * this.S.haste);
+  }
   compute() {
     const h = this.hero, d = this.sim.data, st = h.stats, pb = h.perBoon, boons = d.levels[this.level - 1][1];
     const sum = {}, left = {}, from = this.sources = this.sim.explain ? {} : null;
@@ -232,9 +238,12 @@ class Unit {
     S.oocRegen = g("oocRegen");
     // Fire rate: bonuses add up, slows multiply, never below -50%.
     S.fr = Math.max(-0.5, g("fr") + grow("EFireRate") / 100 - cut("frSlow"));
-    const gun = h.gun, cycle = gun.burst / (gun.cycle + (gun.burst > 1 ? gun.burst * gun.burstCycle : gun.burstCycle));
-    S.shotEvery = 1 / cycle;
-    S.rps = (cycle + grow("ERoundsPerSecond")) * (S.fr >= 0 ? 1 + S.fr : 1 / (1 - S.fr));
+    // It shortens the time between shots. Of a burst it shortens only the pause after it, and a gun
+    // that spins up counts with its full speed, as in the game's own numbers.
+    const gun = h.gun, quick = gun.burst > 1 ? gun.burstCycle : 0;
+    S.haste = S.fr >= 0 ? 1 + S.fr : 1 / (1 - S.fr); S.moreShots = grow("ERoundsPerSecond");
+    S.shotEvery = gun.cycle / gun.burst + quick;
+    S.rps = 1 / (this.gap(1) / gun.burst + quick);
     S.clip = Math.max(1, Math.round((gun.clip + grow("EClipSize")) * (1 + g("clipPct")) + g("clip")));
     S.reload = gun.reload * (gun.singleReload ? S.clip : 1) * Math.max(0.2, 1 + g("reload"));
     const boonMelee = pb.BASE_MELEE_DAMAGE_FROM_LEVEL || 0;
@@ -560,18 +569,22 @@ export class Sim {
 
   // --- the gun ---
   shoot(u, dt) {
-    const target = this.targetOf(u);
-    if (!target || !u.order.shoot || u.stops("shoot") || this.time < u.busy || target.has("untargetable") || this.hidden(target, u)) { u.shootingSince = -1; return; }
+    const target = this.targetOf(u), gun = u.hero.gun;
+    if (gun.spin) u.spin = Math.min(1, Math.max(0, u.spin + (u.shootingSince >= 0 ? gun.spin[1] : -gun.spin[2]) * dt));
+    // A burst once begun is fired to its end, and one that is cut short still has its pause.
+    const pause = () => { if (u.burstLeft) { u.burstLeft = 0; u.nextShot += u.gap(0); } };
+    if (!target || !(u.order.shoot || u.burstLeft) || u.stops("shoot") || this.time < u.busy || target.has("untargetable") || this.hidden(target, u)) { pause(); u.shootingSince = -1; return; }
     if (this.time < u.reloadUntil) return;
     if (u.reloading) { u.reloading = false; u.ammo = u.S.clip; this.note("reloaded", { from: u.id }); }
     if (u.shootingSince < 0) { u.shootingSince = this.time; u.nextShot = Math.max(u.nextShot, this.time); }
     while (u.nextShot <= this.time + 1e-9) {
       const endless = u.owned.some(o => o.def.endless) || u.effects.some(e => e.endless);
-      if (u.ammo < 1 && !endless) { this.reload(u); return; }
+      if (u.ammo < 1 && !endless) { pause(); this.reload(u); return; }
       this.shot(u, target);
       if (!endless) u.ammo -= 1;
-      u.nextShot += 1 / u.S.rps;
-      if (!target.alive) return;
+      u.burstLeft = (u.burstLeft || gun.burst) - 1;
+      u.nextShot += (gun.burst > 1 ? gun.burstCycle : 0) + (u.burstLeft ? 0 : u.gap(u.spin));
+      if (!target.alive || !(u.order.shoot || u.burstLeft)) return;
     }
   }
   reload(u) {

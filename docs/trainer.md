@@ -62,6 +62,7 @@ The simulation runs 20 times a second. These follow the game's formulas, and the
 
 - Bullet damage is `(base × (1 + weapon damage)) + flat`, then falloff, bullet resist and the headshot multiplier.
 - Resists multiply with each other; resist reductions are taken off at the end. Cooldown reductions, healing reductions and slows multiply.
+- Every gun has the game's own time between shots (`m_flCycleTime`; Dynamo fires 3.81 times a second). Seven, Lash, Paradox and Sinclair fire in bursts, and fire rate shortens only the pause between bursts. McGinnis and Victor speed up while they shoot, and *Shots per second* under *Stats* is their full speed.
 - Fire rate bonuses add up, and slows cannot go below −50%. Heavy and light melee get half of the weapon damage bonus.
 - A shop section's bonus depends on the souls spent there. Street Brawl items have no price and do not count.
 - Build-up per shot is `T / (1 + T) / BuildUpPerShot`, with `T` the time between shots.

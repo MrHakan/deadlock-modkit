@@ -20,7 +20,7 @@ export const secs = v => (v >= 900 ? "∞" : num(v, 2) + (lang ? " sn" : " s"));
 export const STATS = {
   hp: ["Max health", "Maks. sağlık"], hpPct: ["Max health", "Maks. sağlık", "%"], baseHpPct: ["Base health", "Temel sağlık", "%"], regen: ["Health regen", "Sağlık yenilenmesi", "/s"], oocRegen: ["Out-of-combat regen", "Savaş dışı yenilenme", "/s"],
   sp: ["Spirit power", "Büyü gücü"], spPct: ["Spirit power", "Büyü gücü", "%"], wp: ["Weapon damage", "Silah hasarı", "%"], fr: ["Fire rate", "Atış hızı", "%"], frSlow: ["Fire rate slow", "Atış hızı yavaşlatma", "%"],
-  clip: ["Ammo", "Cephane"], clipPct: ["Ammo", "Cephane", "%"], reload: ["Reload time", "Şarjör süresi", "s"], bullet: ["Bullet damage", "Mermi hasarı"], dps: ["Weapon DPS", "Silah DPS"], flat: ["Damage per bullet", "Mermi başına hasar"],
+  clip: ["Ammo", "Cephane"], clipPct: ["Ammo", "Cephane", "%"], reload: ["Reload time", "Şarjör süresi", "s"], bullet: ["Bullet damage", "Mermi hasarı"], dps: ["Weapon DPS", "Silah DPS"], rps: ["Shots per second", "Saniyedeki atış"], flat: ["Damage per bullet", "Mermi başına hasar"],
   light: ["Light melee", "Hafif yakın dövüş"], heavy: ["Heavy melee", "Ağır yakın dövüş"], melee: ["Melee damage", "Yakın dövüş hasarı", "%"], meleeRange: ["Melee distance", "Yakın dövüş mesafesi", "%"],
   bres: ["Bullet resist", "Mermi direnci", "%"], sres: ["Spirit resist", "Büyü direnci", "%"], mres: ["Melee resist", "Yakın dövüş direnci", "%"],
   bshred: ["Bullet resist lost", "Kaybedilen mermi direnci", "%"], sshred: ["Spirit resist lost", "Kaybedilen büyü direnci", "%"], mshred: ["Melee resist lost", "Kaybedilen yakın dövüş direnci", "%"],

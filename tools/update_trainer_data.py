@@ -251,6 +251,9 @@ def gun(weapon):
 
     def metres(name):
         return round((info.get(name) or 0) * INCH, 1)
+    # A gun that spins up: its cycle time at full speed, and how much of the way it gains and loses a second.
+    spin = {"spin": [round(info["max_spin_cycle_time"], 4), info["spin_increase_rate"], info["spin_decay_rate"]]
+            } if info.get("spins_up") and info.get("max_spin_cycle_time") else {}
     return {"name": weapon["name"], "damage": info.get("bullet_damage") or 0, "bullets": info.get("bullets") or 1,
             "burst": info.get("burst_shot_count") or 1, "cycle": round(info.get("cycle_time") or 0.2, 4),
             "burstCycle": round(info.get("intra_burst_cycle_time") or 0, 4), "clip": info.get("clip_size") or 1,
@@ -258,7 +261,7 @@ def gun(weapon):
             "crit": info.get("crit_bonus_start") or 1.65,
             "falloff": [metres("damage_falloff_start_range"), metres("damage_falloff_end_range"),
                         info.get("damage_falloff_end_scale") or 0.1],
-            "speed": metres("bullet_speed")}
+            "speed": metres("bullet_speed")} | spin
 
 
 def hero(english, turkish, by_class):
