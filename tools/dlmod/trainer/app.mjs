@@ -1,19 +1,29 @@
 // The Item Trainer's page: scenarios, builds, the item pages and the controls around the arena.
 // engine.mjs plays the fight, view.mjs draws it, probe.mjs answers "what does this item do".
 
+import { rush, steer } from "./motion.mjs";
 import { Sim, TICK, distance, imbuable, imbueSlot, index, itemRules, itemState, scaled } from "./engine.mjs";
-import { SHOWN, facts, imbueDiff, ranking, score, statDiff, withItem, withoutItem } from "./probe.mjs";
+import { bundled, changed, past, span, withOld } from "./patches.mjs";
+import { GUN_SECONDS, SHOWN, facts, gradeDiff, imbueDiff, ranking, score, spellDamage, spellRanking, statChange, statDiff, withItem, withoutItem } from "./probe.mjs";
+import { beside, called } from "./roster.mjs";
 import { SCENARIOS } from "./scenarios.mjs";
+import { person, readLink, writeLink } from "./share.mjs";
+import { ART, iconButton, line } from "./icons.mjs";
+import { ACTIVES, GRADES, SLOTS, invested, isActive, offer, pointsSpent, souls, usedIn } from "./shop.mjs";
 import { Sound } from "./sound.mjs";
 import { STATES, STATS, language, num, pick, secs, setLanguage, statName, statValue, t } from "./text.mjs";
-import { View, load3D } from "./view.mjs";
+import { nameTips } from "./tips.mjs";
+import { Portrait, View, load3D } from "./view.mjs";
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 const TOKEN = new URLSearchParams(location.search).get("t") || "";
 const SAVED = "dlmod-trainer-2";
+const PROJECT = "https://github.com/MrHakan/deadlock-modkit";
+// Links go to the trainer on the web: the address dlmod serves it at opens on this computer alone.
+const WEB = /^(127\.0\.0\.1|localhost|\[::1\])$/.test(location.hostname) ? "https://mrhakan.github.io/deadlock-modkit/" : location.origin + location.pathname;
 
-const [data, book] = await Promise.all(["data.json", "sounds.json"].map(f => fetch(f).then(r => r.json())));
+const [data, book, notes] = await Promise.all(["data.json", "sounds.json", "history.json"].map(f => fetch(f).then(r => r.json())));
 const ix = index(data);
 
 // With a token, dlmod's studio serves this page and can read the installed game.
@@ -28,41 +38,62 @@ let game = null;
 if (TOKEN) {
   try {
     const g = await api("trainer");
-    game = { api, heroes: new Set(g.heroes), build: g.build, values: g.build && g.build !== data.clientVersion ? useValues(g.values) : 0 };
+    game = { api, heroes: new Set(g.heroes), build: g.build, values: g.build && g.build !== data.clientVersion ? useValues(g.values, g.build) : 0 };
   } catch { game = null; }
 }
 // useValues puts the installed game's own numbers in place of the bundled ones, for a game of
 // another build. Most numbers stay the same between builds: when they do not agree, the game's
-// file is read wrong or has changed too much, and the bundled numbers are the better ones.
-function useValues(values) {
+// file is read wrong or has changed too much, and the bundled numbers are the better ones. When the
+// game is the newer one, the bundled numbers become the items' older selves.
+function useValues(values, build) {
   const change = [];
   let same = 0;
   for (const [cls, props] of Object.entries(values)) {
     const row = ix.items.get(cls) || ix.abilities[cls];
-    if (row) for (const [name, v] of Object.entries(props)) if (row.props[name]) { if (Math.abs(row.props[name].v - v) < 1e-3) same++; else change.push([row.props[name], v]); }
+    if (row) for (const [name, v] of Object.entries(props)) if (row.props[name]) { if (Math.abs(row.props[name].v - v) < 1e-3) same++; else change.push([row.props[name], v, cls, name]); }
   }
   if (same < 500 || change.length > same / 4) return 0;
+  const items = change.filter(([prop, , cls]) => ix.items.has(cls) && prop.l !== undefined);
+  if (build > data.clientVersion && items.length) notes.patches.unshift(bundled(build, items.map(([prop, , cls, name]) => ({ cls, name, prop }))));
   for (const [prop, v] of change) prop.v = v;
   return change.length;
 }
 
+const before = past(data, notes, game?.values ? game.build : 0), pastOf = cls => before.get(cls) || [];
+
 // --- state ---
-const person = (id, role, hero, more = {}) => ({ id, role, hero, level: 20, tiers: [1, 1, 1, 1], items: [], imbue: {}, x: 0, y: 0, hpPct: 1, ...more, order: { shoot: false, headshots: 0.1, accuracy: 1, melee: "", cast: [false, false, false, false], use: false, move: "hold", target: null, parry: false, dash: false, ...(more.order || {}) } });
-// item is the one on show and trying says it is only being tried: the next one picked replaces it.
+// item is the one on show. trying says it is only being tried, from a list or a link: the next one
+// replaces it. What the shop sells is yours until you sell it, and opening the shop settles a try.
 // face is whose side of it the card tells; auto lets the item choose the scene that shows it best.
-const fresh = () => ({ scenario: "dummy", auto: true, immortal: true, units: [person("me", "me", "hero_haze", { items: ["upgrade_toxic_bullets"] })], selected: "me", item: "upgrade_toxic_bullets", trying: "upgrade_toxic_bullets", face: "enemy", shelf: "weapon", imbueSlot: 0, lang: "", speed: 1, volume: 0.6, muted: false, pov: null, seconds: 15, sort: "dps", most: 9999, log: "items" });
-let state = fresh();
+const fresh = () => ({ scenario: "dummy", auto: true, immortal: true, units: [person("me", "me", "hero_haze", { items: ["upgrade_toxic_bullets"] })], selected: "me", item: "upgrade_toxic_bullets", trying: null, face: "enemy", shelf: "weapon", imbueSlot: 0, lang: "", speed: 1, volume: 0.6, muted: false, pov: null, seconds: 15, sort: "dps", spell: -1, spellSort: "amount", most: 9999, log: "items" });
+let state = fresh(), own = null, news = ""; // own is your build while a link's is on show; news is what the notice says
 try {
   const old = JSON.parse(localStorage.getItem(SAVED));
   if (old?.units?.[0]?.role === "me" && old.units.every(u => ix.heroes.has(u.hero))) {
     state = { ...state, ...old };
     for (const u of state.units) u.items = u.items.filter(c => ix.items.has(c));
     if (!ix.items.has(state.item)) state.item = state.trying = null;
+    own = state;
   }
 } catch { /* nothing saved, or no storage */ }
-const save = () => { try { localStorage.setItem(SAVED, JSON.stringify(state)); } catch { /* private window */ } };
+const linked = readLink(location.hash, { ix, levels: data.levels.length, scenes: SCENARIOS.map(s => s.id) });
+if (linked) {
+  state = { ...state, ...linked.state };
+  if (own && writeLink(own) === writeLink(state)) own = null;
+  news = linked.lost || own ? "linked" : "";
+} else { own = null; if (location.hash.startsWith("#b=")) news = "badLink"; }
+// save keeps your build for the next visit, a link's only if you have none of your own, and keeps
+// the address a link to what is on the page.
+function save() {
+  const { lang, speed, volume, muted } = state;
+  try { localStorage.setItem(SAVED, JSON.stringify(own ? { ...own, lang, speed, volume, muted } : state)); } catch { /* private window */ }
+  try { history.replaceState(null, "", "#" + writeLink(state)); } catch { /* too many in a row for the browser */ }
+}
+addEventListener("hashchange", () => location.reload()); // another link, opened in the same tab
 setLanguage(state.lang || (navigator.language || "").slice(0, 2));
 
+// versus says which of the item's older selves fights next to today's (null: none); older is that fight.
+let versus = null, older = null, pastView = null, lead = null;
 let sim, view = null, sound = null, running = true, left = 0, log = [], no3d = "", ranks = null, compared = null, job = 0, seen = new Map(), drawer = "";
 const who = id => state.units.find(u => u.id === id);
 const selected = () => who(state.selected) || state.units[0], mine = () => state.units[0];
@@ -80,7 +111,7 @@ const pic = (path, cls = "pic") => path ? `<img class="${cls}" src="${esc(data.a
 const OWN = { investment: "investment", boons: "boons", gun: "gun", melee: "melee", drill: "drill", regen: "regenSrc", bulletlifesteal: "bulletlifesteal", spiritlifesteal: "spiritlifesteal", dashjump: "dashjump", parry: "parry" };
 const sourceName = cls => cls ? pick((ix.items.get(cls) || ix.abilities[cls])?.name) || (OWN[cls] ? t(OWN[cls]) : cls) : "";
 const named = s => s.replace(/\[(\w+)\]/g, (_, c) => ix.heroes.has("hero_" + c) ? pick(ix.heroes.get("hero_" + c).name) : sourceName(ix.abilities[c] ? c : "upgrade_" + c)); // [class] in a text is the name
-const price = u => u.items.reduce((n, c) => n + (ix.items.get(c).cost < 9999 ? ix.items.get(c).cost : 0), 0);
+const price = u => u.items.reduce((n, c) => n + souls(ix.items.get(c)), 0);
 
 // scenario puts the ready-made units on the field; yours keeps its build.
 function scenario(id) {
@@ -96,11 +127,21 @@ function rebuild(aim) {
   for (const u of state.units) for (const c of u.items) if (ix.items.get(c).imbue) u.imbue[c] = imbueSlot(data, ix.items.get(c), u.hero, u.imbue[c] ?? 0);
   save();
   sim = new Sim(data, state, { explain: true });
-  left = 0; log = []; ranks = null; compared = null; job++;
+  older = versus !== null && mine().items.includes(state.item) && pastOf(state.item)[versus] || null;
+  if (older) { older = { ...older, data: withOld(data, older.item), seconds: span(state.seconds, older.item, ix.items.get(state.item)) }; older.sim = new Sim(older.data, state); } else versus = null;
+  document.body.classList.toggle("versus", !!older); $("past").hidden = !older;
+  left = 0; log = []; ranks = null; compared = null; job++; if (drawer === "compare") compare();
   sound?.prepare(cast());
-  if (view) { view.pov = state.pov; view.focus = state.item; view.reset(sim.units); if (aim) view.frame(sim.units, faced()); }
+  if (view) { view.pov = state.pov; view.focus = state.item; view.reset(sim.units); if (aim) view.frame(sim.units, faced()); view.inset(insets()); }
+  if (older && view) {
+    pastView ||= Object.assign(new View($("past"), { ...view.o, floor: () => shade("--past") }), { gameModels: view.gameModels ||= new Map() });
+    Object.assign(pastView, { pov: state.pov, focus: state.item }); pastView.reset(older.sim.units); pastView.inset(pastInsets()); if (aim) pastView.frame(older.sim.units, faced());
+  }
   renderAll();
+  if (older) weigh();
 }
+const shade = name => getComputedStyle(document.body).getPropertyValue(name).trim();
+const views = () => older && pastView ? [view, pastView] : view ? [view] : [];
 const cast = () => state.units.map(u => ({ hero: u.hero, abilities: ix.heroes.get(u.hero).abilities, items: u.items }));
 const change = run => { run(); if (selected() !== mine()) state.auto = false; rebuild(); }; // a changed enemy stays: no item picks another scene over it
 function put(u, cls, slot = 0) { if (!u.items.includes(cls)) { u.items.push(cls); if (ix.items.get(cls).imbue) u.imbue[cls] ??= slot; } }
@@ -111,11 +152,30 @@ const foe = () => who(sim?.targetOf(sim.unit("me"))?.id) || state.units.find(u =
 const faced = () => ({ me: mine(), ally: state.units.find(u => u.role === "ally"), enemy: foe() })[state.face]?.id;
 function look(face) { state.face = face; state.pov = face === "sees" ? (state.units.find(u => u.role === "enemy")?.id ?? null) : null; }
 
-// choose puts an item on show: on you, in place of the one being tried, in a scene that suits it.
-function choose(cls) {
+// buy puts an item into a unit's next slot, or into the slot of the component it is built from. It
+// returns why not, if it cannot be bought.
+function buy(u, cls) {
+  const o = offer(ix, u.items, cls); if (o.why) return o.why;
+  const slot = o.used.map(c => u.imbue[c]).find(n => n !== undefined); // an upgrade stays in its component's ability
+  for (const c of o.used) take(u, c);
+  u.items = o.items; if (ix.items.get(cls).imbue) u.imbue[cls] = slot ?? (u === mine() ? state.imbueSlot : 0);
+  return "";
+}
+// choose tries an item on, in place of the one tried before.
+function choose(cls, old = null) {
   const me = mine();
-  if (!me.items.includes(cls)) { if (state.trying) take(me, state.trying); put(me, cls, state.imbueSlot); state.trying = cls; }
-  state.item = cls; state.shelf = ix.items.get(cls).slot; state.selected = "me";
+  if (!me.items.includes(cls)) {
+    const { why } = offer(ix, me.items.filter(c => c !== state.trying), cls);
+    if (why === "slots" || why === "actives") return told(why);
+    if (state.trying) take(me, state.trying); put(me, cls, state.imbueSlot); state.trying = cls;
+  }
+  show(cls, old);
+}
+// show puts an item you wear on show, in a scene that suits it.
+function show(cls, old = null) {
+  const me = mine();
+  versus = old; scouted = "";
+  state.item = cls; state.shelf = souls(ix.items.get(cls)) ? ix.items.get(cls).slot : "brawl"; state.selected = "me";
   if (drawer !== "details" && drawer !== "compare") drawer = "";
   const f = factsOf(buildOf(me), cls), says = list => list.some(x => !x.always && sentence(x));
   look(itemRules(ix.items.get(cls))?.on === "ally" ? "ally" : says(f.enemy) ? "enemy" : says(f.ally) && !says(f.me) ? "ally" : "me");
@@ -123,24 +183,24 @@ function choose(cls) {
   running = true; rebuild(true);
 }
 // suit sets up the fight in which the item does its thing.
-function suit(f) {
+function suit(f, want) {
   const i = ix.items.get(state.item), def = itemRules(i) || {}, me = mine(), slot = i.imbue ? imbueSlot(data, i, me.hero, me.imbue[i.cls] ?? state.imbueSlot) : 0;
   const good = s => f.me.some(x => x.status === s);
-  const id = good("stealth") ? "stealth" : def.on === "ally" || (!def.aura && f.ally.some(x => x.kind === "heal" || x.kind === "barrier" || (x.kind === "effect" && !x.aura))) ? "support" : def.ccd || def.ward || good("unstoppable") ? "control"
+  const id = want ? want : good("stealth") ? "stealth" : def.on === "ally" || (!def.aura && f.ally.some(x => x.kind === "heal" || x.kind === "barrier" || (x.kind === "effect" && !x.aura))) ? "support" : def.ccd || def.ward || good("unstoppable") ? "control"
     : def.parried ? "melee" : def.foecast ? "burst" : def.guard || def.deflect || good("bulletproof") || def.dying || def.hurt || (f.me.some(x => x.kind === "barrier") && def.active) ? "gun" : def.on === "aoe" || f.me.some(x => x.key === "extraTargets") || f.zones.length || f.beam ? "group" : "dummy";
   scenario(id);
+  if (versus !== null) state.immortal = true; // a fight that goes on, for cooldowns to come round
   const o = me.order, spell = def.cast || def.ability || i.imbue || (def.dealt && !def.bullet && !def.hit);
   Object.assign(o, { shoot: id !== "stealth", use: !!def.active, parry: !!def.parried || !!def.parryup, dash: !!(def.dashjump || def.stamina) });
   if (def.headshot) o.headshots = 0.5;
   if (def.melee || def.swing || def.throughParry) o.melee = "heavy";
-  if (spell) o.cast = i.imbue ? [0, 1, 2, 3].map(n => n === slot) : [true, true, true, false];
+  if (spell) o.cast = i.imbue ? [0, 1, 2, 3].map(n => n === slot) : [true, true, true, versus !== null];
 }
 
 // --- small pieces of page ---
 const option = (value, label, now) => `<option value="${esc(value)}"${String(value) === String(now) ? " selected" : ""}>${esc(label)}</option>`;
 const field = (label, input, out = "") => `<div class="field"><label>${esc(label)}</label>${input}${out ? `<output>${out}</output>` : ""}</div>`;
 const slider = (act, min, max, step, value, label) => `<input type="range" data-act="${act}" min="${min}" max="${max}" step="${step}" value="${value}" aria-label="${esc(label)}">`;
-const heroes = [...data.heroes];
 const tile = (act, attrs, inner, cls = "") => `<button class="tile ${cls}" data-act="${act}" ${attrs}>${inner}</button>`;
 
 // --- the item card ---
@@ -196,12 +256,8 @@ function factsOf(build, cls) {
   if (!seen.has(key)) { if (seen.size > 60) seen.clear(); seen.set(key, facts(data, build, cls)); }
   return seen.get(key);
 }
-function propLine(prop, S) {
-  const l = data.labels[prop.l];
-  if (!l) return "";
-  const v = scaled(prop, S);
-  return `<b>${v > 0 ? esc(l[2] === "-" ? "" : l[2]) : ""}${num(v)}${esc(l[3])}</b><span>${esc(pick(l))}</span>`;
-}
+const propValue = (prop, S) => { const l = data.labels[prop.l], v = scaled(prop, S); return (v > 0 && l[2] !== "-" ? esc(l[2]) : "") + num(v) + esc(l[3]); };
+const propLine = (prop, S) => data.labels[prop.l] ? `<b>${propValue(prop, S)}</b><span>${esc(pick(data.labels[prop.l]))}</span>` : "";
 const diffTable = (rows, name, show) => `<table><tbody>${rows.map(r => `<tr><td>${name(r)}</td><td class="dim">${show(r, r.from)}</td><td>${show(r, r.to)}</td></tr>`).join("")}</tbody></table>`;
 const change1 = (name, from, to) => `<li class="diff"><span>${name}</span><span class="from">${from}</span><b>${to}</b></li>`;
 const unitOf = (a, r) => r.name === "charges" ? "" : data.labels[a.props[r.name]?.l]?.[3] || "";
@@ -210,6 +266,7 @@ const nameOf = (a, r) => esc(r.name === "charges" ? statName("charges") : pick(d
 function renderCard() {
   const u = mine(), i = state.item && ix.items.get(state.item);
   document.body.dataset.slot = i?.slot || "weapon";
+  if (older) { $("card").innerHTML = versusCard(i); $("card").dataset.key = ""; return; }
   if (!i) { $("card").innerHTML = `<h1>${t("title")}</h1><p class="desc">${t("pickItem")}</p><div class="row"><button class="main" data-act="shop">${t("chooseItem")}</button></div>`; return; }
   const def = itemRules(i), build = buildOf(u), has = u.items.includes(i.cls), slot = i.imbue ? imbueSlot(data, i, u.hero, u.imbue[i.cls] ?? state.imbueSlot) : 0;
   if (i.imbue) build.imbue[i.cls] = slot;
@@ -220,50 +277,139 @@ function renderCard() {
   const key = i.cls + language(), picked = $("card").dataset.key !== key; $("card").dataset.key = key;
   $("card").innerHTML = `<h1${picked ? ' class="in"' : ""}>${esc(pick(i.name))}</h1>
     <p class="meta">${t(i.slot)}, ${i.cost < 9999 ? t("cost", num(i.cost, 0)) : t("brawl")}</p>
+    ${pastOf(i.cls).length ? `<button class="link since" data-act="versus" data-n="0">${esc(t(pastOf(i.cls)[0].patch.date ? "versus" : "versusBuild", patchName(pastOf(i.cls)[0].patch)))}</button>` : ""}
     ${words ? `<p class="desc">${esc(words)}</p>` : ""}
-    ${i.imbue ? `<div class="imbue"><p>${t("imbueOn")} <b>${esc(pick(ability.name))}</b></p><div class="row">${ix.heroes.get(u.hero).abilities.map((c, n) => tile("slot", `data-slot="${n}" title="${esc(pick(ix.abilities[c].name))}" aria-pressed="${n === slot}"${imbuable(data, i, u.hero, n) ? "" : " disabled"}`, pic(ix.abilities[c].img, "") + (n === slot ? pic(i.img, "badge") : ""), n === slot ? "on" : "")).join("")}</div>
+    ${i.imbue ? `<div class="imbue"><p>${t("imbueOn")} <b>${esc(pick(ability.name))}</b></p><div class="row">${ix.heroes.get(u.hero).abilities.map((c, n) => tile("slot", `data-slot="${n}" data-hint aria-label="${esc(pick(ix.abilities[c].name))}" aria-pressed="${n === slot}"${imbuable(data, i, u.hero, n) ? "" : " disabled"}`, pic(ix.abilities[c].img, "") + (n === slot ? pic(i.img, "badge") : ""), n === slot ? "on" : "")).join("")}</div>
       ${imb.length ? `<ul>${imb.slice(0, 3).map(r => change1(nameOf(ability, r), num(r.from) + unitOf(ability, r), num(r.to) + unitOf(ability, r))).join("")}</ul>` : ""}</div>` : ""}
     <div class="sides" role="tablist">${["me", "ally", "enemy", "sees"].map(k => `<button role="tab" data-act="face" data-k="${k}" aria-selected="${k === state.face}" class="${sides[k].length ? "" : "empty"}">${t("side_" + k)}</button>`).join("")}</div>
     <ul class="says">${list.slice(0, MOST).join("") || `<li>${t(state.face === "enemy" ? "nothingEnemy" : "nothingAlly")}</li>`}${list.length > MOST ? `<li><button class="link" data-act="open" data-k="details">${t("moreLines", list.length - MOST)}</button></li>` : ""}</ul>
-    <div class="row wrap"><button class="main" data-act="shop">${t("chooseItem")}</button>${!has || state.trying === i.cls ? `<button data-act="keep">${t("keep")}</button>` : `<button data-act="sell" data-cls="${i.cls}">${t("sell")}</button>`}<button class="link" data-act="open" data-k="details">${t("details")}</button></div>
+    <div class="row wrap"><button class="main" data-act="shop">${t("shop")}</button>${!has || state.trying === i.cls ? `<button data-act="keep">${t("keep")}</button>` : `<button data-act="sell" data-cls="${i.cls}">${t("sell")}</button>`}<button class="link" data-act="open" data-k="details">${t("details")}</button></div>
     ${def?.missing || itemState(i) === "stats" ? `<button class="link small" data-act="open" data-k="details">${t("statePart")}</button>` : ""}`;
 }
 
-// --- the bar: you, what you carry, what you can cast ---
+// --- an item against its older self ---
+function patchName({ build, date }) {
+  if (!date) return t("aBuild", build);
+  const day = new Date(date + "T12:00"), far = Date.now() - day > 300 * 864e5;
+  return day.toLocaleDateString(language() === "tr" ? "tr-TR" : "en-US", { day: "numeric", month: "long", ...(far && { year: "numeric" }) });
+}
+const patchTitle = p => p.date ? t("changedOn", patchName(p)) : patchName(p);
+function versusCard(i) {
+  const list = pastOf(i.cls), value = (r, v) => { // as the tooltip writes it
+    if (v === undefined) return t("noValue");
+    const l = data.labels[r.l]; return l && r.part === "v" ? (v > 0 && l[2] !== "-" ? esc(l[2]) : "") + num(v) + esc(l[3]) : r.part === "cost" ? num(v, 0) : num(v, 3);
+  };
+  const rows = changed(older.item, i).map(r => change1(r.part === "cost" ? t("price") : esc(pick(data.labels[r.l])) + (r.part === "v" ? "" : ", " + t("per_" + r.part)), value(r, r.from), value(r, r.to)));
+  const s = older.score, team = state.units.some(u => u.role === "ally"), share = k => Math.abs(s.b[k] - s.a[k]) / Math.max(1, Math.abs(s.a[k]));
+  const differs = s && [...MEASURES, ["foeHeal", "mFoeHeal"]].filter(([k]) => (k !== "foes" || team) && share(k) > 0.001 && measure(k, s.a[k], older.seconds) !== measure(k, s.b[k], older.seconds)).sort(([a], [b]) => share(b) - share(a)).slice(0, 4); // the four that differ most
+  return `<h1>${esc(pick(i.name))}</h1>
+    ${list.length > 1 ? `<div class="whens">${list.map((o, n) => `<button data-act="versus" data-n="${n}" aria-pressed="${n === versus}">${esc(t("beforePatch", patchName(o.patch)))}</button>`).join("")}</div>` : `<p class="meta">${esc(patchTitle(older.patch))}</p>`}
+    <div class="was"><h3>${t("whatChanged")}</h3><ul class="was">${rows.join("")}</ul>
+    <h3>${t("sameSeconds", older.seconds)}</h3>${!s ? `<p>…</p>` : differs.length ? `<ul class="was">${differs.map(([k, name]) => change1(t(name), measure(k, s.a[k], older.seconds), measure(k, s.b[k], older.seconds))).join("")}</ul>` : `<p>${t(scouted ? "sameEverywhere" : "sameFight")}</p>`}</div>
+    ${older.redone ? `<p>${t("redone")}</p>` : ""}<p>${t("restToday")}</p>
+    <div class="row wrap"><button class="main" data-act="versus">${t("endVersus")}</button><button data-act="shop">${t("chooseItem")}</button></div>`;
+}
+// weigh plays both fights ahead, long enough for the item's cooldown to come round. When the scene
+// shows no difference and the item may pick its scene, it looks for the one that shows it best.
+let scouted = "";
+function weigh() {
+  const now = job, o = older, cls = state.item, key = cls + versus, seconds = o.seconds;
+  const play = (setup, seeds) => ({ a: score(o.data, setup, "me", seconds, seeds), b: score(data, setup, "me", seconds, seeds) });
+  const gap = s => Math.max(...Object.keys(s.a).map(k => Math.abs(s.b[k] - s.a[k]) / Math.max(1, Math.abs(s.a[k]), Math.abs(s.b[k]))));
+  const show = s => { o.score = s; renderCard(); }, later = run => setTimeout(() => { if (now === job) run(); }, 20);
+  later(() => {
+    const here = play(state, [7, 21, 42]), f = factsOf(buildOf(mine()), cls);
+    if (!state.auto || scouted === key || gap(here) >= 0.01) return show(here);
+    scouted = key;
+    let best = null;
+    const look = ([s, ...rest]) => {
+      if (!s) { if (!best) return show(here); suit(f, best.id); return rebuild(true); }
+      const real = state; state = structuredClone(real); suit(f, s.id); const found = gap(play(state, [7])); state = real;
+      if (found >= 0.01 && found > (best?.found || 0)) best = { id: s.id, found };
+      later(() => look(rest));
+    };
+    look(SCENARIOS);
+  });
+}
+function updateEras() {
+  if (!older) return;
+  const sums = [older.sim, sim].map(s => s.totals("me")), heals = sums.some(s => s.heal >= 1);
+  [["past", "oldOne", t("beforePatch", patchName(older.patch))], ["arena", "newOne", t("today")]].forEach(([id, name, when], n) => {
+    const html = `<b>${t(name)}</b><span>${esc(when)}</span><span>${t("eraDamage", num(sums[n].damage, 0))}${heals ? ", " + t("eraHeal", num(sums[n].heal, 0)) : ""}</span>`, el = $(id).querySelector(".era");
+    if (el.dataset.html !== html) el.innerHTML = el.dataset.html = html;
+  });
+}
+
+// --- the bar: you and your abilities, with what you have bought of them ---
+// The name of an ability's upgrade: the game's own words, or the numbers it changes.
+function gradeText(a, n) {
+  const said = pick(a.tiers[n - 1]); if (said) return said.replace(/(\d)\.0(?!\d)/g, "$1");
+  return (a.up[n - 1] || []).map(([name, v, how]) => {
+    const l = name === "AbilityCharges" ? ["Charges", statName("charges"), "", ""] : data.labels[a.props[name]?.l];
+    return l ? `${v > 0 ? "+" : "−"}${how ? "×" : ""}${num(Math.abs(v))}${how ? "" : l[3]} ${pick(l)}` : "";
+  }).filter(Boolean).join(", ");
+}
 function renderBar() {
-  const u = mine(), h = ix.heroes.get(u.hero);
+  const u = mine(), h = ix.heroes.get(u.hero), points = data.levels[u.level - 1][2], rest = points - pointsSpent(u.tiers), on = document.activeElement?.closest?.("#bar [id]")?.id;
+  $("bar").innerHTML = `<div class="skill"><button class="swap" data-act="roster" id="swap" data-hint data-key="H" aria-label="${t("changeHero")}">${line("swap")}</button>${tile("unit", `data-id="me" data-hint aria-label="${esc(heroName(u) + ", " + t("level") + " " + u.level)}"`, pic(h.icon, "") + `<span class="n">${u.level}</span>`, "face")}</div>
+    <div class="group">${h.abilities.map((c, i) => {
+      const a = ix.abilities[c], im = u.items.find(x => ix.items.get(x).imbue && (u.imbue[x] ?? 0) === i);
+      return `<div class="skill"><div class="grades" aria-hidden="true">${[3, 2, 1].map(n => `<i${u.tiers[i] >= n ? ' class="has"' : ""}>${u.tiers[i] >= n ? "" : GRADES[n - 1]}</i>`).join("")}</div>${tile("raise", `data-slot="${i}" id="ab${i}" data-tip aria-label="${esc(pick(a.name))}, ${t("gradeOf", u.tiers[i])}"`, `${pic(a.img, "")}<kbd>${i + 1}</kbd>${im ? pic(image(im), "badge") : ""}<span class="n"></span><span class="cd"></span>`)}</div>`;
+    }).join("")}</div><div class="points${rest < 0 ? " over" : ""}" role="img" data-hint aria-label="${esc(t("pointsOf", points - rest, points, u.level))}">${pic(ART.point, "")}${rest}</div>`;
+  if (on) $(on)?.focus({ preventScroll: true });
+  renderHud();
+}
+// grade buys one more upgrade of an ability, or gives the last one back.
+function grade(slot, by, u = mine()) {
+  const n = Math.max(0, Math.min(GRADES.length, u.tiers[slot] + by)); if (n === u.tiers[slot]) return told(by > 0 ? "top" : "bottom");
+  const touch = tip.classList.contains("touch") && tipOf; u.tiers[slot] = n; if (u !== mine()) state.auto = false; rebuild();
+  if (touch) showTip($("ab" + slot), true);
+}
+
+// --- at the bottom left, as in the game: what is invested in each shop section, and what you carry ---
+const BONUS = { weapon: "wp", vitality: "baseHpPct", spirit: "sp" };
+function renderHud() {
+  const u = mine(), spent = sim.unit("me").spent, gain = (k, v) => "+" + num(v) + (k === "spirit" ? "" : "%");
   let n = -1;
-  $("bar").innerHTML = `${tile("unit", `data-id="me" title="${esc(heroName(u))}" aria-label="${esc(heroName(u) + ", " + t("level") + " " + u.level)}"`, pic(h.icon, "") + `<span class="n">${u.level}</span>`, "face")}
-    <div class="group items">${u.items.map(c => {
-      const i = ix.items.get(c), a = i.imbue && abilityOf(u, u.imbue[c] ?? 0), key = itemRules(i)?.active && ++n < 4 ? "ZXCV"[n] : "";
-      return tile("item", `data-cls="${c}" title="${esc(pick(i.name))}"${key ? ` data-key="${key.toLowerCase()}"` : ""}${itemRules(i)?.active ? " data-active" : ""}`, `${pic(i.img, "")}${key ? `<kbd>${key}</kbd>` : ""}${a ? pic(a.img, "badge") : ""}<span class="cd"></span>`, `${i.slot}${c === state.item ? " on" : ""}${c === state.trying ? " try" : ""}`);
-    }).join("")}${tile("shop", `title="${t("addItem")}" aria-label="${t("addItem")}"`, "+", "plus")}</div>
-    <div class="group">${h.abilities.map((c, i) => { const im = u.items.find(x => ix.items.get(x).imbue && (u.imbue[x] ?? 0) === i); return tile("cast", `data-slot="${i}" id="ab${i}" title="${esc(pick(ix.abilities[c].name))}: ${esc(pick(ix.abilities[c].text))}"`, `${pic(ix.abilities[c].img, "")}<kbd>${i + 1}</kbd>${im ? pic(image(im), "badge") : ""}<span class="n"></span><span class="cd"></span>`); }).join("")}</div>`;
+  $("hud").innerHTML = `<div class="invest">${["weapon", "spirit", "vitality"].map(k => {
+    const { bonus, next, share } = invested(data, k, spent[k]), says = t("invested", t(k), num(spent[k], 0), gain(k, bonus), statName(BONUS[k])) + (next ? " " + t("nextStep", num(next[0], 0), gain(k, next[1])) : "");
+    return `<div class="${k}${bonus ? "" : " none"}" role="img" data-hint aria-label="${esc(says)}"><em style="--art:url(${esc(data.assets + ART[k])})"></em><b>${gain(k, bonus)}</b><span>${num(spent[k], 0)}</span><i style="--share:${share}"></i></div>`;
+  }).join("")}</div>
+    <div class="carried">${Array.from({ length: Math.max(SLOTS, u.items.length) }, (_, at) => {
+    const c = u.items[at]; if (!c) return at === u.items.length ? tile("shop", `data-hint data-key="B" aria-label="${t("addItem")}"`, "+", "plus") : `<span class="tile free" data-act="shop"></span>`;
+    const i = ix.items.get(c), a = i.imbue && abilityOf(u, u.imbue[c] ?? 0), key = itemRules(i)?.active && ++n < 4 ? "ZXCV"[n] : "";
+    return tile("item", `data-cls="${c}" data-tip aria-label="${esc(pick(i.name))}"${key ? ` data-key="${key.toLowerCase()}"` : ""}${itemRules(i)?.active ? " data-active" : ""}`, `${pic(i.img, "")}<em>${["", "I", "II", "III", "IV"][i.tier] || ""}</em>${key ? `<kbd>${key}</kbd>` : ""}${a ? pic(a.img, "badge") : ""}<span class="cd"></span>`, `${i.slot}${c === state.item ? " on" : ""}${c === state.trying ? " try" : ""}`);
+  }).join("")}</div>`;
 }
 const setText = (el, s) => { if (el && el.textContent !== s) el.textContent = s; };
 const wait = s => s > 0.05 ? num(s, s < 10 ? 1 : 0) : "";
 function updateBar() {
   const u = sim.unit("me");
   u.abilities.forEach((a, i) => { const el = $("ab" + i); if (!el) return; setText(el.querySelector(".cd"), a.spec.passive ? "" : wait((a.charges < 1 ? a.ready : a.nextUse) - sim.time)); setText(el.querySelector(".n"), a.max > 1 ? String(a.charges) : ""); el.classList.toggle("locked", u.stops("cast") && !u.has("busy")); });
-  document.querySelectorAll("#bar [data-active]").forEach(el => { setText(el.querySelector(".cd"), wait((u.cds[el.dataset.cls] || 0) - sim.time)); el.classList.toggle("locked", u.stops("item")); });
+  document.querySelectorAll("#hud [data-active]").forEach(el => { setText(el.querySelector(".cd"), wait((u.cds[el.dataset.cls] || 0) - sim.time)); el.classList.toggle("locked", u.stops("item")); });
 }
 function renderTools() {
   const s = SCENARIOS.find(s => s.id === state.scenario);
-  $("tools").innerHTML = `<button data-act="open" data-k="scene" aria-expanded="${drawer === "scene"}">${t("scenario")}: <b>${esc(pick(s.name))}</b></button><button data-act="play" id="play"></button><button data-act="restart">${t("restart")}</button>${sound ? `<button data-act="mute" class="icon" aria-pressed="${!state.muted}" aria-label="${t("sound")}" title="${t("sound")} (M)"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="full" d="M4 9.5v5h3.5L12 19V5L7.5 9.5z"/>${state.muted ? `<path d="m16 9.5 5 5m0-5-5 5"/>` : `<path d="M15.5 9a4.2 4.2 0 0 1 0 6M18 6.5a7.8 7.8 0 0 1 0 11"/>`}</svg>${sound.asleep && !state.muted ? `<span>${t("wakeSound")}</span>` : ""}</button>` : ""}<button data-act="open" data-k="more" aria-expanded="${drawer === "more"}">${t("more")}</button>`;
+  const asleep = sound?.asleep && !state.muted, opens = k => `data-k="${k}" aria-expanded="${drawer === k}"`;
+  $("tools").innerHTML = `<button data-act="open" ${opens("scene")} class="icon" data-hint="${t("scenario")}" aria-label="${t("scenario")}: ${esc(pick(s.name))}">${line("scene")}<b>${esc(pick(s.name))}</b></button>${iconButton("play", "pause", t("pause"), 'id="play" data-key="P"')}${iconButton("restart", "restart", t("restart"))}${sound ? iconButton("mute", state.muted ? "silent" : "sound", t(asleep ? "wakeSound" : "sound"), `data-key="M" aria-pressed="${!state.muted}"`, asleep ? '<i class="dot"></i>' : "") : ""}${iconButton("share", "share", t("share"), `data-hint="${t("shareAbout")}"`)}${iconButton("open", "more", t("more"), opens("more"))}`;
   document.documentElement.lang = language(); document.title = "Deadlock Modkit: " + t("title");
   renderPlay();
 }
-const renderPlay = () => setText($("play"), t(running ? "pause" : "play"));
+const renderPlay = () => { const el = $("play"), now = running ? "pause" : "play"; if (el.dataset.now !== now) { el.dataset.now = now; el.innerHTML = line(now); el.setAttribute("aria-label", t(now)); } };
 
 // --- the program's version, and a newer one ---
-let about = null, news = "";
+let about = null;
 function renderNews() {
   const el = $("news");
   el.hidden = !news; if (!news) return;
-  const words = { out: t("newVersion", about.latest), busy: t("updating"), done: t("updated", about.latest) }[news] ?? news;
-  el.innerHTML = `<span class="grow">${esc(words)}</span>${news === "out" ? `<button data-act="update">${t("update")}</button>` : ""}${news === "busy" ? "" : `<button class="link" data-act="later">${t("close")}</button>`}`;
+  if (news === "link") { // the browser did not let the page copy it
+    el.innerHTML = `<input readonly value="${esc(WEB + "#" + writeLink(state))}" aria-label="${t("share")}">${iconButton("later", "close", t("close"))}`;
+    return;
+  }
+  const words = { out: t("newVersion", about?.latest), busy: t("updating"), done: t("updated", about?.latest), linked: t("fromLink") + (linked?.lost ? " " + t("lostItems", linked.lost) : ""), badLink: t("badLink") }[news] ?? news;
+  el.innerHTML = `<span class="grow">${esc(words)}</span>${news === "out" ? `<button data-act="update">${t("update")}</button>` : ""}${news === "linked" && own ? `<button data-act="mine">${t("backToMine")}</button>` : ""}${news === "busy" ? "" : iconButton("later", "close", t("close"))}`;
 }
-if (TOKEN) api("about").then(a => { about = a; if (a.latest) news = "out"; renderNews(); renderDrawer(); }).catch(() => {});
+if (TOKEN) api("about").then(a => { about = a; if (a.latest && !news) news = "out"; renderNews(); renderDrawer(); }).catch(() => {});
 
 // --- the drawer: one thing at a time, over the right side ---
 const drawers = {
@@ -272,61 +418,69 @@ const drawers = {
     return `<label class="check"><input type="checkbox" data-act="auto"${state.auto ? " checked" : ""}> ${t("autoScene")}</label>
       <div class="scenes">${SCENARIOS.map(s => `<button data-act="scene" data-id="${s.id}" aria-pressed="${s.id === state.scenario}"><span class="faces">${faces(s.units)}</span><b>${esc(pick(s.name))}</b>${s.id === state.scenario ? `<span class="about">${esc(named(pick(s.about)))}</span>` : ""}</button>`).join("")}</div>
       <h3>${t("onField")}</h3>
-      <div class="cast">${state.units.map(x => tile("unit", `data-id="${x.id}" title="${esc(unitName(x.id))}"`, pic(ix.heroes.get(x.hero).icon, ""), "face " + x.role)).join("")}</div>
+      <div class="cast">${state.units.map(x => tile("unit", `data-id="${x.id}" data-hint aria-label="${esc(unitName(x.id))}"`, pic(ix.heroes.get(x.hero).icon, ""), "face " + x.role)).join("")}</div>
       <div class="row wrap"><button data-act="add" data-role="enemy">${t("addEnemy")}</button><button data-act="add" data-role="ally">${t("addAlly")}</button></div>
       <label class="check"><input type="checkbox" data-act="immortal"${state.immortal ? " checked" : ""}> ${t("immortal")}</label>`;
   } },
   unit: { title: () => unitName(state.selected), body: unitBody },
   details: { title: () => t("details"), body: detailsBody },
   more: { title: () => t("more"), body() {
-    return `<nav class="menu"><button data-act="open" data-k="compare"><b>${t("tabCompare")}</b><span>${t("compareAbout")}</span></button><button data-act="open" data-k="stats"><b>${t("tabStats")}</b><span>${t("statsAbout")}</span></button><button data-act="open" data-k="log"><b>${t("tabLog")}</b><span>${t("logAbout")}</span></button>${game ? `<a href="/?t=${encodeURIComponent(TOKEN)}"><b>${t("studio")}</b></a>` : ""}</nav>
+    return `<nav class="menu"><button data-act="open" data-k="compare">${line("compare")}<b>${t("tabCompare")}</b><span>${t("compareAbout")}</span></button><button data-act="open" data-k="stats">${line("stats")}<b>${t("tabStats")}</b><span>${t("statsAbout")}</span></button><button data-act="open" data-k="log">${line("log")}<b>${t("tabLog")}</b><span>${t("logAbout")}</span></button>${game ? `<a href="/?t=${encodeURIComponent(TOKEN)}">${line("studio")}<b>${t("studio")}</b></a>` : ""}</nav>
       ${field(t("speed"), `<div class="pips">${[0.25, 0.5, 1, 2].map(v => `<button data-act="speed" data-v="${v}" aria-pressed="${v === state.speed}">${num(v)}×</button>`).join("")}</div>`)}
       ${sound ? field(t("sound"), slider("volume", 0, 1, 0.05, state.muted ? 0 : state.volume, t("sound")), Math.round((state.muted ? 0 : state.volume) * 100) + "%") : ""}
       ${field(t("lang"), `<div class="pips">${[["tr", "Türkçe"], ["en", "English"]].map(([k, n]) => `<button data-act="lang" data-v="${k}" lang="${k}" aria-pressed="${k === language()}">${n}</button>`).join("")}</div>`)}
-      <h3>${t("keysTitle")}</h3><dl class="keys">${[["1–4", "abilities"], ["Z X C V", "keyItems"], ["B", "shop"], ["R", "fire"], ["Q", "lightM"], ["E", "heavyM"], ["F", "parry"], [t("space"), "dash"], ["W A S D", "move"], ["P", "pause"], ["M", "mute"]].map(([k, n]) => `<dt><kbd>${k}</kbd></dt><dd>${t(n)}</dd>`).join("")}</dl>
+      <h3>${t("keysTitle")}</h3><dl class="keys">${[[t("space"), "holdFire"], ["R", "autoFire"], ["1–4", "abilities"], ["Z X C V", "keyItems"], ["B", "shop"], ["H", "changeHero"], ["Q", "lightM"], ["E", "heavyM"], ["F", "parry"], ["Shift", "dash"], ["W A S D", "move"], ["P", "pause"], ["M", "mute"]].map(([k, n]) => `<dt><kbd>${k}</kbd></dt><dd>${t(n)}</dd>`).join("")}</dl>
       <p class="dim">${esc(sourceNote())} ${t("schematic")}</p>
       <button data-act="reset">${t("reset")}</button>
-      <p class="app"><img src="icon.svg" width="28" height="28" alt=""> Deadlock Modkit ${esc(about?.version ?? "")}</p>`;
+      <p class="app"><img src="icon.svg" width="28" height="28" alt=""> ${TOKEN ? "Deadlock Modkit " + esc(about?.version ?? "") : `<span><a href="${PROJECT}">Deadlock Modkit</a> <span class="dim">${t("getApp")}</span></span>`}</p>`;
   } },
   compare: { title: () => t("tabCompare"), back: "more", body: compareBody }, stats: { title: () => t("statsOf", unitName(state.selected)), back: "more", body: statsBody }, log: { title: () => t("tabLog"), back: "more", body: logBody },
 };
 const sourceNote = () => { const from = view && view.sources(); return [no3d || (from?.has("figure") ? "" : t(from?.has("game") ? "modelsGame" : "modelsWeb")), view?.stuck() && t("noClips", view.stuck()), game && game.values ? t("valuesGame", game.build, game.values) : t("valuesData", data.clientVersion)].filter(Boolean).join(". ") + "."; };
 function renderDrawer() {
   const el = $("drawer"), d = drawers[drawer], on = !!d;
-  if (el.classList.toggle("open", on), el.inert = !on, view?.inset(insets()), !on) return;
+  if (el.classList.toggle("open", on), el.inert = !on, view?.inset(insets()), older && pastView?.inset(pastInsets()), !on) return;
   const at = el.scrollTop, key = drawer + (drawer === "unit" ? state.selected : ""), same = el.dataset.key === key;
-  el.innerHTML = `<header>${d.back ? `<button class="link" data-act="open" data-k="${d.back}">${t("back")}</button>` : ""}<h2>${esc(d.title())}</h2><button data-act="close">${t("close")}</button></header>${d.body()}`;
+  el.innerHTML = `<header>${d.back ? iconButton("open", "back", t("back"), `data-k="${d.back}"`) : ""}<h2>${esc(d.title())}</h2>${iconButton("close", "close", t("close"), 'data-key="Esc"')}</header>${d.body()}`;
   el.dataset.key = key; el.scrollTop = same ? at : 0;
 }
-const insets = () => innerWidth <= 820 ? { left: 0, right: 0, bottom: 0 } : { left: 400, right: drawer ? 400 : 0, bottom: 90 };
+// With two arenas the page itself makes room for the drawer, and the card lies on the past one.
+const insets = () => innerWidth <= 820 ? { left: 0, right: 0, bottom: 0 } : older ? { left: 0, right: 0, bottom: 130 } : { left: 400, right: drawer ? 400 : 0, bottom: 130 };
+const pastInsets = () => innerWidth <= 820 ? insets() : { left: 400, right: 0, bottom: 130 };
 
 const opened = new Set(["does"]); // the sections of a character that stand open
 const part = (k, title, inner) => `<details data-k="${k}"${opened.has(k) ? " open" : ""}><summary>${title}</summary>${inner}</details>`;
 function unitBody() {
   const u = selected(), me = mine(), h = ix.heroes.get(u.hero), row = data.levels[u.level - 1], o = u.order, foes = state.units.filter(x => (x.role === "enemy") !== (u.role === "enemy"));
-  const does = (img, name, now, loop, on) => `<div class="does">${img}<span class="grow">${esc(name)}</span>${now ? `<button data-act="${now[0]}" data-slot="${now[1] ?? ""}">${t("once")}</button>` : ""}<button data-act="loop" data-k="${loop}" aria-pressed="${!!on}">${t("always")}</button></div>`;
-  return `<div class="who ${u.role}">${pic(h.icon, "")}<div class="grow"><span class="dim">${t(u.role)}</span><select data-act="hero" aria-label="${t("hero")}">${heroes.sort((a, b) => pick(a.name).localeCompare(pick(b.name))).map(x => option(x.cls, pick(x.name), u.hero)).join("")}</select></div></div>
+  return `<button class="who ${u.role}" data-act="roster" data-for="${u.id}">${pic(h.icon, "")}<span class="grow"><span class="dim">${t(u.role)}</span><b>${esc(heroName(u))}</b><span>${line("swap")}${t("changeHero")}</span></span></button>
     ${field(t("level"), slider("level", 1, data.levels.length, 1, u.level, t("level")), u.level)}
     ${u !== me ? field(t("distance"), slider("distance", 1.5, 60, 0.5, distance(u, me), t("distance")), num(distance(u, me), 1) + " m") : ""}
-    ${part("does", t(u === me ? "ordersMe" : "orders"), `${does("", t("shoot"), null, "shoot", o.shoot)}${h.abilities.map((c, i) => does(pic(ix.abilities[c].img), pick(ix.abilities[c].name), ["cast", i], "cast" + i, o.cast[i])).join("")}${does("", t("heavyM"), ["heavym"], "heavy", o.melee === "heavy")}`)}
-    ${part("items", `${t("items")} <span class="dim">${u.items.length ? t("cost", num(price(u), 0)) : t("none")}</span>`, `<div class="carry">${u.items.map(c => tile("sell", `data-cls="${c}" title="${esc(t("sell") + ": " + pick(ix.items.get(c).name))}"`, pic(image(c), "") + `<span class="x">×</span>`, ix.items.get(c).slot)).join("")}${tile("shop", `data-for="${u.id}" title="${t("addItem")}" aria-label="${t("addItem")}"`, "+", "plus")}</div>
+    ${part("does", t(u === me ? "ordersMe" : "orders"), deeds(u, h))}
+    ${part("items", `${t("items")} <span class="dim">${u.items.length ? t("cost", num(price(u), 0)) : t("none")}</span>`, `<div class="carry">${u.items.map(c => tile("sell", `data-cls="${c}" data-tip aria-label="${esc(t("sell") + ": " + pick(ix.items.get(c).name))}"`, pic(image(c), "") + `<span class="x">×</span>`, ix.items.get(c).slot)).join("")}${tile("shop", `data-for="${u.id}" data-hint aria-label="${t("addItem")}"`, "+", "plus")}</div>
       ${u.items.filter(c => ix.items.get(c).imbue).map(c => field(pick(ix.items.get(c).name), `<select data-act="imbue" data-cls="${c}" aria-label="${t("imbueOn")}">${h.abilities.map((a, i) => !imbuable(data, ix.items.get(c), u.hero, i) ? "" : option(i, pick(ix.abilities[a].name), u.imbue[c] ?? 0)).join("")}</select>`)).join("")}
-      ${u.items.some(c => itemRules(ix.items.get(c))?.active) ? does("", t("autoItems"), null, "use", o.use) : ""}
       <div class="row wrap">${u.items.length ? `<button data-act="clear">${t("clearItems")}</button>` : ""}${state.units.length > 1 ? `<select data-act="copy" aria-label="${t("copyFrom")}">${option("", t("copyFrom"), "")}${state.units.filter(x => x !== u).map(x => option(x.id, unitName(x.id), "")).join("")}</select>` : ""}</div>`)}
-    ${part("tiers", t("tier"), `${h.abilities.map((c, i) => `<div class="does">${pic(ix.abilities[c].img)}<span class="grow">${esc(pick(ix.abilities[c].name))}</span><div class="pips">${[0, 1, 2, 3].map(n => `<button data-act="tier" data-slot="${i}" data-n="${n}" aria-pressed="${u.tiers[i] === n}" title="${esc(n ? pick(ix.abilities[c].tiers[n - 1]) : "")}">${n}</button>`).join("")}</div></div>`).join("")}<p class="dim">${t("levelInfo", num(row[0], 0), row[1], row[2])}</p>`)}
+    ${part("tiers", t("tier"), `${h.abilities.map((c, i) => `<div class="does"><span data-tip data-slot="${i}">${pic(ix.abilities[c].img)}</span><span class="grow">${esc(pick(ix.abilities[c].name))}</span><div class="pips">${[0, 1, 2, 3].map(n => `<button data-act="tier" data-slot="${i}" data-n="${n}" aria-pressed="${u.tiers[i] === n}" ${n ? `data-hint="${esc(gradeText(ix.abilities[c], n))}"` : ""}>${n}</button>`).join("")}</div></div>`).join("")}<p class="dim">${t("levelInfo", num(row[0], 0), row[1], row[2])}</p>`)}
     ${part("fine", t("fine"), `${field(t("startHealth"), slider("hpPct", 0.05, 1, 0.05, u.hpPct, t("startHealth")), Math.round(u.hpPct * 100) + "%")}
       ${field(t("headshots"), slider("headshots", 0, 1, 0.05, o.headshots, t("headshots")), Math.round(o.headshots * 100) + "%")}
       ${field(t("accuracy"), slider("accuracy", 0, 1, 0.05, o.accuracy, t("accuracy")), Math.round(o.accuracy * 100) + "%")}
       ${field(t("move"), `<select data-act="move" aria-label="${t("move")}">${["hold", "approach", "retreat"].map(v => option(v, t(v), o.move)).join("")}</select>`)}
-      ${field(t("target"), `<select data-act="target" aria-label="${t("target")}">${option("", t("nearest"), o.target || "")}${foes.map(x => option(x.id, unitName(x.id), o.target || "")).join("")}</select>`)}
-      ${does("", t("lightM"), ["lightm"], "light", o.melee === "light")}${does("", t("parry"), ["parry"], "parry", o.parry)}${does("", t("dash"), ["dash"], "dash", o.dash)}`)}
-    <div class="row wrap"><button data-act="pov" data-id="${u.id}" aria-pressed="${state.pov === u.id}">${t("eyes")}</button><button data-act="open" data-k="stats">${t("tabStats")}</button>${u !== me ? `<button data-act="remove">${t("remove")}</button>` : ""}</div>`;
+      ${field(t("target"), `<select data-act="target" aria-label="${t("target")}">${option("", t("nearest"), o.target || "")}${foes.map(x => option(x.id, unitName(x.id), o.target || "")).join("")}</select>`)}`)}
+    <div class="row">${iconButton("pov", "eye", t("eyes"), `data-id="${u.id}" aria-pressed="${state.pov === u.id}"`)}${iconButton("open", "stats", t("tabStats"), 'data-k="stats"')}${u !== me ? iconButton("remove", "remove", t("remove")) : ""}</div>`;
+}
+// deeds are the things a character can do, one picture each. A picture does it once or keeps doing
+// it, as the switch above them says; a lit one is being kept up.
+let once = false;
+function deeds(u, h) {
+  const o = u.order, me = u === mine(), use = u.items.find(c => itemRules(ix.items.get(c))?.active);
+  const deed = (k, name, img, key, on, more = "data-hint") => tile("deed", `data-k="${k}" ${more} aria-label="${esc(name)}" aria-pressed="${!!on}"${me && key ? ` data-key="${key}"` : ""}${once && k === "shoot" ? " disabled" : ""}`, `${pic(img, "")}${me && key ? `<kbd>${key}</kbd>` : ""}`);
+  return `<div class="pips">${[[1, "once"], [0, "always"]].map(([v, k]) => `<button data-act="often" data-v="${v}" aria-pressed="${!!v === once}">${t(k)}</button>`).join("")}</div>
+    <div class="deeds">${deed("shoot", t("shoot"), ART.shoot, t("space"), o.shoot && !(me && byHand))}${h.abilities.map((c, i) => deed("cast" + i, pick(ix.abilities[c].name), ix.abilities[c].img, i + 1, o.cast[i], `data-tip data-slot="${i}"`)).join("")}${deed("light", t("lightM"), ART.light, "Q", o.melee === "light")}${deed("heavy", t("heavyM"), ART.heavy, "E", o.melee === "heavy")}${deed("parry", t("parry"), ART.parry, "F", o.parry)}${deed("dash", t("dash"), ART.dash, "Shift", o.dash)}${use ? deed("use", t("autoItems"), image(use), "", o.use) : ""}</div>`;
 }
 
 function detailsBody() {
   const i = state.item && ix.items.get(state.item); if (!i) return "";
   const u = mine(), def = itemRules(i), build = buildOf(u), diff = statDiff(data, build, i.cls), S = sim.unit("me").S, f = factsOf(build, i.cls);
-  const into = data.items.filter(x => x.from?.includes(i.cls)), link = c => `<button data-act="item" data-cls="${c}" class="withpic">${pic(image(c))}${esc(sourceName(c))}</button>`;
+  const into = data.items.filter(x => x.from?.includes(i.cls)), link = c => `<button data-act="item" data-cls="${c}" data-tip class="withpic">${pic(image(c))}${esc(sourceName(c))}</button>`;
   return `<div class="tip ${i.slot}">${pic(i.img, "")}<div><h3>${esc(pick(i.name))}</h3>${language() === "tr" && i.name[0] !== i.name[1] ? `<span class="dim">${esc(i.name[0])}</span>` : ""}</div></div>
     ${def?.missing ? `<p class="warn"><b>${t("statePart")}.</b> ${esc(pick(def.missing))}</p>` : itemState(i) === "stats" ? `<p class="warn">${t("stateStats")}</p>` : ""}${def?.guess ? `<p class="warn"><b>${t("guess")}.</b> ${esc(pick(def.guess))}</p>` : ""}
     ${i.text.map(([kind, en, tr, props]) => `<section>${kind !== "innate" ? `<h3>${t(kind)}</h3>` : ""}${en ? `<p>${esc(pick([en, tr]))}</p>` : ""}<div class="props">${props.map(n => i.props[n] ? propLine(i.props[n], S) : "").join("")}</div></section>`).join("")}
@@ -338,36 +492,42 @@ function detailsBody() {
 
 // --- comparing ---
 const MEASURES = [["dps", "mDps", 1], ["heal", "mHeal", 1], ["taken", "mTaken", -1], ["foes", "mFoes", -1], ["kill", "mKill", -1], ["death", "mDeath", 1]];
-const measure = (k, v) => (k === "kill" || k === "death") ? (v >= state.seconds - 0.01 ? k === "kill" ? t("never", state.seconds) : secs(state.seconds) + "+" : secs(v)) : num(v, 0);
+const measure = (k, v, s = state.seconds) => (k === "kill" || k === "death") ? (v >= s - 0.01 ? k === "kill" ? t("never", s) : secs(s) + "+" : secs(v)) : num(v, older ? undefined : 0);
 function compareBody() {
-  const i = state.item && ix.items.get(state.item), sorts = { dps: "mDps", heal: "mHeal", taken: "mTaken", death: "mDeath", kill: "mKill" };
-  return `${i ? `<p>${esc(t("compareInfo", pick(i.name), state.seconds))}</p>${compared ? `<table><thead><tr><th></th><th>${t("without")}</th><th>${t("with")}</th></tr></thead><tbody>${MEASURES.map(([k, name, way]) => { const a = compared.a[k], b = compared.b[k], d = (b - a) * way; return `<tr><td>${t(name)}</td><td class="dim">${measure(k, a)}</td><td class="${Math.abs(b - a) < Math.max(0.5, Math.abs(a) * 0.005) ? "" : d > 0 ? "ok" : "bad"}">${measure(k, b)}</td></tr>`; }).join("")}</tbody></table>` : `<p class="dim">…</p>`}` : ""}
+  const i = state.item && ix.items.get(state.item), sorts = { dps: "mDps", heal: "mHeal", taken: "mTaken", death: "mDeath", kill: "mKill" }, spell = state.spell;
+  return `${i ? `<p>${esc(t("compareInfo", pick(i.name), state.seconds))}</p>${compared ? `<table><thead><tr><th></th><th>${t("without")}</th><th>${t("with")}</th></tr></thead><tbody>${MEASURES.map(([k, name, way]) => { const a = compared.a[k], b = compared.b[k], d = (b - a) * way; return `<tr><td>${t(name)}</td><td class="dim">${measure(k, a)}</td><td class="${Math.abs(b - a) < Math.max(0.5, Math.abs(a) * 0.005) ? "" : d > 0 ? "ok" : "bad"}">${measure(k, b)}</td></tr>`; }).join("")}</tbody></table>${compared.spells ? spellTable(compared.spells) : ""}` : `<p class="dim">…</p>`}` : ""}
     ${field(t("seconds"), slider("seconds", 5, 40, 5, state.seconds, t("seconds")), state.seconds)}
-    <section><h3>${t("rank")}</h3><p class="dim">${t("rankAbout")}</p>${field(t("sortBy"), `<select data-act="sort" aria-label="${t("sortBy")}">${Object.entries(sorts).map(([k, n]) => option(k, t(n), state.sort)).join("")}</select>`)}
+    <section><h3>${t("rank")}</h3>${spellPicker()}<p class="dim">${spell < 0 ? t("rankAbout") : esc(t("rankSpell", pick(abilityOf(mine(), spell).name)))}</p>${field(t("sortBy"), `<select data-act="sort" aria-label="${t("sortBy")}">${Object.entries(spell < 0 ? sorts : { amount: "sortUse", steady: "sortSteady" }).map(([k, n]) => option(k, t(n), spell < 0 ? state.sort : state.spellSort)).join("")}</select>`)}
     ${field(t("maxCost"), `<select data-act="most" aria-label="${t("maxCost")}">${[800, 1600, 3200, 6400, 9999].map(v => option(v, v === 9999 ? t("anyCost") : t("cost", num(v, 0)), state.most)).join("")}</select>`)}
     <button class="main" data-act="rank">${ranks && !ranks.done ? t("stop") : t("rankGo")}</button></section><div id="ranks">${rankTable()}</div>`;
 }
+// spellPicker chooses what the items are tried on: the whole fight, or one of your abilities.
+const spellPicker = () => `<div class="deeds">${tile("spell", `data-v="-1" data-hint aria-label="${t("wholeFight")}" aria-pressed="${state.spell < 0}"`, line("compare"))}${ix.heroes.get(mine().hero).abilities.map((c, i) => tile("spell", `data-v="${i}" data-hint aria-label="${esc(pick(ix.abilities[c].name))}" aria-pressed="${state.spell === i}"`, pic(ix.abilities[c].img, ""))).join("")}</div>`;
+const spellTable = rows => rows.some(r => r.from || r.to) ? `<table><thead><tr><th>${t("spellDamage")}</th><th>${t("without")}</th><th>${t("with")}</th></tr></thead><tbody>${rows.filter(r => r.from || r.to).map(r => `<tr><td>${pic(abilityOf(mine(), r.slot).img, "")}${spellName(mine(), r)}${sooner(r)}</td><td class="dim">${num(r.from, 0)}</td><td class="${!moved(r.from, r.to) ? "" : r.to > r.from ? "ok" : "bad"}">${num(r.to, 0)}</td></tr>`).join("")}</tbody></table>` : "";
 function rankTable() {
   if (!ranks) return "";
-  const k = state.sort, unit = v => (v > 0 ? "+" : "") + (k === "death" || k === "kill" ? secs(v) : num(v, 1));
+  const spell = state.spell >= 0, k = spell ? state.spellSort : state.sort, unit = v => (v > 0 ? "+" : "") + (k === "death" || k === "kill" ? secs(v) : num(v, spell ? 0 : 1));
   const rows = [...ranks.rows].sort((a, b) => b[k] - a[k]).slice(0, 40);
-  return `${ranks.done ? "" : `<p class="dim">${t("ranking", ranks.rows.length, ranks.n || "…")}</p>`}<table><tbody>${rows.map(r => `<tr class="pick" data-act="item" data-cls="${r.item.cls}"><td>${pic(r.item.img, "")}${esc(pick(r.item.name))}${r.item.imbue ? ` <span class="dim">→ ${r.now.slot + 1}</span>` : ""}</td><td class="dim">${r.item.cost < 9999 ? num(r.item.cost, 0) : ""}</td><td class="${r[k] > 0.5 ? "ok" : r[k] < -0.5 ? "bad" : "dim"}">${unit(r[k])}</td></tr>`).join("")}</tbody></table>`;
+  return `${ranks.done ? "" : `<p class="dim">${t("ranking", ranks.rows.length, ranks.n || "…")}</p>`}<table><tbody>${rows.map(r => `<tr class="pick" data-act="item" data-cls="${r.item.cls}" data-tip><td>${pic(r.item.img, "")}${esc(pick(r.item.name))}${r.item.imbue && !spell ? ` <span class="dim">→ ${r.now.slot + 1}</span>` : ""}</td><td class="dim">${r.item.cost < 9999 ? num(r.item.cost, 0) : ""}</td><td class="${r[k] > (k === "steady" ? 0.005 : 0.5) ? "ok" : r[k] < (k === "steady" ? -0.005 : -0.5) ? "bad" : "dim"}">${k === "steady" ? share(r[k]) || "0" : unit(r[k])}${k === "amount" && moved(r.from, r.to) ? percent(r.from, r.to) : ""}</td></tr>`).join("")}</tbody></table>`;
 }
 function compare() { // the numbers come a moment after the drawer
-  if (!state.item) return;
+  if (!state.item || compared) return;
   const now = job, setup = structuredClone(state), cls = state.item, seeds = [7, 21, 42];
   setTimeout(() => {
     if (now !== job || drawer !== "compare" || compared) return;
     compared = { a: score(data, withoutItem(setup, "me", cls), "me", state.seconds, seeds), b: score(data, withItem(setup, "me", cls, state.imbueSlot), "me", state.seconds, seeds) };
     renderDrawer();
+    const was = compared, u = setup.units[0], items = s => s.units[0].items, to = withItem(setup, "me", cls, state.imbueSlot), run = spellDamage(data, { ...buildOf(u), imbue: to.units[0].imbue }, items(withoutItem(setup, "me", cls)), items(to)), rows = [];
+    const next = () => { if (compared !== was) return; const r = run.next(); if (!r.done) { rows.push(r.value); return setTimeout(next); } was.spells = rows; if (drawer === "compare") renderDrawer(); };
+    setTimeout(next);
   }, 30);
 }
 function rank() {
-  if (ranks && !ranks.done) { ranks.done = true; job++; renderDrawer(); return; }
-  const mine = ++job, run = ranking(data, structuredClone(state), "me", state.seconds, i => state.most === 9999 ? i.cost < 9999 : i.cost <= state.most);
-  ranks = { rows: [], n: 0, done: false }; renderDrawer();
+  if (ranks && !ranks.done) { ranks.done = true; job++; compare(); renderDrawer(); return; }
+  const go = ++job, wanted = i => state.most === 9999 ? i.cost < 9999 : i.cost <= state.most, run = state.spell < 0 ? ranking(data, structuredClone(state), "me", state.seconds, wanted) : spellRanking(data, structuredClone(buildOf(mine())), state.spell, wanted);
+  ranks = { rows: [], n: 0, done: false }; compare(); renderDrawer();
   const more = () => {
-    if (mine !== job) return;
+    if (go !== job) return;
     const until = performance.now() + 40;
     while (performance.now() < until) { const r = run.next(); if (r.done) { ranks.done = true; break; } ranks.rows.push(r.value); ranks.n = r.value.n; }
     if (ranks.done) renderDrawer(); else { if (drawer === "compare" && $("ranks")) $("ranks").innerHTML = rankTable(); setTimeout(more, 10); }
@@ -416,30 +576,280 @@ function logBody() {
   return `<div class="row">${["all", "items"].map(k => `<button data-act="logkind" data-k="${k}" aria-pressed="${state.log === k}">${t(k === "all" ? "logAll" : "logItems")}</button>`).join("")}</div><div class="log">${lines.map(([e, line]) => `<div><time>${num(e.t, 1)}</time><span>${line}${e.n > 1 ? ` <span class="dim">×${e.n}</span>` : ""}</span></div>`).join("") || `<p class="dim">…</p>`}</div>`;
 }
 
-// --- the shop: one section at a time ---
-let find = "", shopFor = "me";
+// --- the shop, laid out as the game's: a page for each section with its four tiers, and your slots ---
+// wanted is an item that waits for a slot, said the line about what just happened.
+let find = "", shopFor = "me", wanted = "", said = "";
+const PAGES = ["weapon", "spirit", "vitality"], HOLDS = { 1: 10, 2: 18, 3: 21, 4: 12 }; // cards that a tier has room for
+const shopper = () => who(shopFor) || mine();
+const swappable = cls => !!wanted && (said !== "why_actives" || isActive(ix.items.get(cls)));
+function shopBuy(cls) {
+  const u = shopper(), host = usedIn(ix, u.items, cls), why = buy(u, cls);
+  wanted = why === "slots" || why === "actives" ? cls : ""; said = why && why !== "owned" ? "why_" + why : "";
+  if (why === "component") said = t("usedIn", sourceName(host));
+  if (why && why !== "owned") renderShop(); else if (u === mine()) show(cls); else if (!why) { state.auto = false; rebuild(); }
+}
+function sellFrom(u, cls) {
+  if (!u?.items.includes(cls)) return;
+  take(u, cls); wanted = said = "";
+  if (u !== mine()) state.auto = false; else if (state.item === cls) { const last = u.items.at(-1); if (last) return show(last); state.item = null; }
+  rebuild();
+}
+function closeShop() { hideTip(); $("shop").close(); }
+function goodCard(i, u, patch) {
+  const o = offer(ix, u.items, i.cls), own = o.why === "owned", gone = o.why === "component", name = esc(pick(i.name));
+  return `<button class="good ${i.slot} t${i.tier}${/[^\s-]{11}/.test(name) ? " long" : ""}${isActive(i) ? " act" : ""}${own ? " own" : ""}${gone ? " gone" : ""}${o.used.length ? " up" : ""}${i.cls === wanted ? " wanted" : ""}" data-act="good" data-cls="${i.cls}" data-tip${patch ? ` data-n="${pastOf(i.cls).findIndex(x => x.patch === patch)}"` : ""} aria-pressed="${own}" aria-label="${name}, ${own ? t("owned") : gone ? esc(t("usedIn", sourceName(usedIn(ix, u.items, i.cls)))) : t("cost", num(o.price, 0))}">${pic(i.img, "")}<span>${name}</span>${isActive(i) ? `<em>${t("active")}</em>` : ""}${own ? `<i>${t("sellHint")}</i>` : ""}</button>`;
+}
 function renderShop() {
-  const u = who(shopFor) || mine(), lower = s => (s || "").toLocaleLowerCase(language()), q = lower(find.trim()), box = $("shop");
-  const list = data.items.filter(i => q ? [...i.name, ...i.text.flatMap(x => [x[1], x[2]])].some(s => lower(s).includes(q)) : i.slot === state.shelf);
-  const first = i => i.name.some(n => lower(n).includes(q)) ? 0 : 1; // names before descriptions
-  if (!box.querySelector("header")) box.innerHTML = `<header><div class="sides shelves" role="tablist"></div><input type="search" id="find" placeholder="${t("search")}" aria-label="${t("search")}"><button data-act="closeshop">${t("close")}</button></header><div class="shelf"></div>`;
-  box.dataset.slot = state.shelf;
-  box.querySelector(".shelves").innerHTML = ["weapon", "vitality", "spirit"].map(k => `<button role="tab" data-act="shelf" data-k="${k}" aria-selected="${!q && k === state.shelf}">${t(k)}</button>`).join("");
-  const goods = l => `<div class="goods">${l.map(i => `<button class="good ${i.slot}" data-act="good" data-cls="${i.cls}" aria-pressed="${u.items.includes(i.cls)}">${pic(i.img, "")}<span>${esc(pick(i.name))}</span></button>`).join("")}</div>`;
-  const byName = (a, b) => pick(a.name).localeCompare(pick(b.name)), costs = [...new Set(list.map(i => i.cost))].sort((a, b) => a - b);
-  box.querySelector(".shelf").innerHTML = (u !== mine() ? `<p>${esc(t("shopFor", unitName(u.id)))}</p>` : "") + (!list.length ? `<p>${esc(t("notFound", find))}</p>` : q ? goods(list.sort((a, b) => first(a) - first(b) || byName(a, b))) : costs.map(c => `<h3>${c < 9999 ? t("cost", num(c, 0)) : t("brawl")}</h3>${goods(list.filter(i => i.cost === c).sort(byName))}`).join(""));
+  const u = shopper(), lower = s => (s || "").toLocaleLowerCase(language()), q = lower(find.trim()), box = $("shop"), on = document.activeElement?.closest?.("#shop [data-cls]");
+  const shelves = [...PAGES, ...(data.items.some(i => !souls(i)) ? ["brawl"] : []), ...(u === mine() && before.size ? ["changed"] : [])], shelf = shelves.includes(state.shelf) ? state.shelf : "weapon";
+  const byName = (a, b) => pick(a.name).localeCompare(pick(b.name)), cards = (l, patch) => `<div class="cards">${l.map(i => goodCard(i, u, patch)).join("")}</div>`;
+  if (!box.querySelector("footer")) box.innerHTML = `<div class="tabs" role="tablist"></div><div class="page"></div><footer><div class="who"></div><div class="slots"></div><p class="said" role="status"></p><input type="search" id="find" placeholder="${t("search")}" aria-label="${t("search")}"><button data-act="closeshop">${t("close")}</button></footer>`;
+  box.querySelector(".tabs").innerHTML = shelves.map(k => `<button role="tab" class="${k}" data-act="shelf" data-k="${k}" aria-selected="${!q && k === shelf}" data-hint aria-label="${t(k === "changed" ? "changedShelf" : k)}"></button>`).join("");
+  const page = box.querySelector(".page"), first = i => i.name.some(n => lower(n).includes(q)) ? 0 : 1; // names before descriptions
+  page.dataset.page = q ? "" : shelf;
+  if (q) {
+    const list = data.items.filter(i => [...i.name, ...i.text.flatMap(x => [x[1], x[2]])].some(s => lower(s).includes(q)));
+    page.innerHTML = list.length ? cards(list.sort((a, b) => first(a) - first(b) || byName(a, b))) : `<p>${esc(t("notFound", find))}</p>`;
+  } else if (shelf === "changed") page.innerHTML = `<p>${t("changedAbout")}</p>` + notes.patches.map(p => [p, data.items.filter(i => pastOf(i.cls).some(o => o.patch === p))]).filter(([, l]) => l.length).map(([p, l]) => `<h3>${esc(patchTitle(p))}</h3>${cards(l, p)}`).join("");
+  else if (shelf === "brawl") page.innerHTML = PAGES.map(k => `<h3>${t(k)}</h3>${cards(data.items.filter(i => !souls(i) && i.slot === k).sort(byName))}`).join("");
+  else page.innerHTML = [1, 2, 3, 4].map(n => {
+    const list = data.items.filter(i => i.slot === shelf && i.tier === n && souls(i)).sort(byName);
+    return list.length ? `<section class="tier tier${n}"${list.length > HOLDS[n] ? ` style="--k:${Math.sqrt(HOLDS[n] / list.length) * 0.94}"` : ""}><h3>${num(list[0].cost, 0)}</h3>${cards(list)}</section>` : "";
+  }).join("");
+  const h = ix.heroes.get(u.hero), purse = data.levels[u.level - 1][0], spent = price(u), actives = u.items.filter(c => isActive(ix.items.get(c))).length;
+  box.querySelector("footer .who").innerHTML = `${pic(h.icon, "")}<span><b>${esc(unitName(u.id))}</b><span class="${spent > purse ? "over" : ""}">${t("spentOf", num(spent, 0), num(purse, 0), u.level)}</span></span>`;
+  box.querySelector(".slots").innerHTML = Array.from({ length: Math.max(SLOTS, u.items.length) }, (_, n) => {
+    const c = u.items[n], i = c && ix.items.get(c);
+    return i ? `<button class="pocket ${i.slot}${swappable(c) ? " swap" : ""}${u === mine() && c === state.item ? " on" : ""}" data-act="pocket" data-cls="${c}" data-tip aria-label="${esc(pick(i.name))}">${pic(i.img, "")}</button>` : `<span class="pocket"></span>`;
+  }).join("");
+  box.querySelector(".said").textContent = said.startsWith("why_") ? t(said) + " " + t("swapHint", sourceName(wanted)) : said || t("shopHint", u.items.length, SLOTS, actives, ACTIVES);
+  if (on) [...box.querySelectorAll(on.classList.contains("pocket") ? ".pocket[data-cls]" : ".good")].find(x => x.dataset.cls === on.dataset.cls)?.focus({ preventScroll: true });
+  hovered();
 }
 
+// --- pointing at an item: the game's own card, and next to it what the item really does for you ---
+const tip = document.createElement("div"); tip.id = "tip"; tip.popover = "manual";
+let tipOf = null, tipWait = 0, tipJob = 0, mouse = null;
+const effects = new Map(); // what was worked out, by build, scene and item
+// rich is a tooltip's text with the phrases the game sets in bold, and its small print.
+function rich(text, marks = []) {
+  let out = "", at = 0;
+  for (const m of marks) {
+    const small = m[0] === "~", s = small ? m.slice(1) : m, k = text.indexOf(s, at); if (k < 0) continue;
+    out += esc(text.slice(at, k)) + (small ? `<small>${esc(s)}</small>` : `<b>${esc(s)}</b>`); at = k + s.length;
+  }
+  return out + esc(text.slice(at));
+}
+const GROWS = { sp: "spirit", boons: "boon", wp: "weapon", bullet: "weapon", melee: "weapon", heavy: "weapon" };
+function gameCard(i, u) {
+  const S = sim.unit(u.id).S, o = offer(ix, u.items, i.cls), host = usedIn(ix, u.items, i.cls), tr = language() === "tr" ? 1 : 0, main = i.text.findIndex(x => x[0] !== "innate");
+  const line = n => `<li><b>${propValue(i.props[n], S)}</b> ${esc(pick(data.labels[i.props[n].l]))}</li>`, shown = n => i.props[n] && data.labels[i.props[n].l];
+  const box = n => { if (Array.isArray(n)) return `<div><b>${esc(pick(n))}</b></div>`; const p = i.props[n], s = p.s; return `<div><b>${propValue(p, S)}</b><span>${esc(pick(data.labels[p.l]))}</span>${s?.[0] && GROWS[s[1]] ? `<i class="${GROWS[s[1]]}">×${num(s[0])}</i>` : ""}</div>`; };
+  const list = (key, l) => l.length ? `<div class="kin"><h5>${t(key)}</h5>${l.map(c => `<span${u.items.includes(c) ? ' class="has"' : ""}>${pic(image(c), "")}${esc(sourceName(c))}</span>`).join("")}</div>` : "";
+  return `<article class="${i.slot}"><header><h3>${esc(pick(i.name))}</h3><p>${o.why === "owned" ? t("owned") : host ? esc(t("usedIn", sourceName(host))) : souls(i) ? `<i class="soul"></i>${num(o.price, 0)}${o.used.length ? ` <s>${num(i.cost, 0)}</s>` : ""}` : t("brawl")}</p></header>
+    ${i.text.map(([kind, en, trText, props, boxes = [], bold = []], n) => {
+      const heads = kind === "innate" ? [] : ["AbilityCooldown", "AbilityChargeUpTime"].filter(p => shown(p) && (props.includes(p) || (p === "AbilityCooldown" && n === main && !i.text.some(x => x[3].includes(p)))));
+      const big = boxes.filter(b => Array.isArray(b) || shown(b)), rest = props.filter(p => shown(p) && !heads.includes(p) && !big.includes(p));
+      return `<section class="${kind}">${kind === "innate" ? "" : `<h4>${t(kind)}<span>${heads.map(p => `<span class="${p === "AbilityCooldown" ? "cool" : "load"}">${propValue(i.props[p], S)}</span>`).join("")}</span></h4>`}${en ? `<p>${rich(tr ? trText : en, bold[tr])}</p>` : ""}
+        ${big.length || rest.length ? `<div class="vals n${Math.min(big.length, 2)}">${big.length ? `<div class="big">${big.map(box).join("")}</div>` : ""}${rest.length ? `<ul>${rest.map(line).join("")}</ul>` : ""}</div>` : ""}</section>`;
+    }).join("")}${list("builds", i.from || [])}${list("buildsInto", data.items.filter(x => x.from?.includes(i.cls)).map(x => x.cls))}</article>`;
+}
+// trial is the scene an item is weighed in: the one that choosing it would set up, or yours if you picked one.
+function trial(u, cls) {
+  const real = state, was = versus; state = structuredClone(real);
+  try { if (u === real.units[0] && real.auto) { versus = null; state.item = cls; put(mine(), cls, real.imbueSlot); suit(factsOf(buildOf(mine()), cls)); } return state; } finally { state = real; versus = was; }
+}
+// weighItem works out what an item changes: your numbers at once, and then the same fight without and with it.
+function weighItem(i, u, done) {
+  const key = [writeLink(state), u.id, i.cls].join(), kept = effects.get(key); if (kept) return done(kept);
+  const me = u === mine(), own = u.items.includes(i.cls), without = u.items.filter(c => c !== i.cls && (own || !me || c !== state.trying)), o = offer(ix, without, i.cls), from = without, to = own ? u.items : o.items;
+  const slot = i.imbue ? imbueSlot(data, i, u.hero, u.imbue[i.cls] ?? o.used.map(c => u.imbue[c]).find(n => n !== undefined) ?? (me ? state.imbueSlot : 0)) : 0, build = { ...buildOf(u), items: to, imbue: { ...u.imbue, ...(i.imbue && { [i.cls]: slot }) } };
+  const e = { own, slot, stats: statChange(data, build, from, to), facts: factsOf(build, i.cls), imbue: i.imbue ? imbueDiff(data, build, i.cls, slot, from, to) : [], spells: [], fight: null };
+  done(e);
+  const scene = trial(u, i.cls), job = tipJob, run = spellDamage(data, build, from, to), rows = [];
+  const next = () => { // an ability at a time, and then the fight
+    if (job !== tipJob) return;
+    const r = run.next(); if (!r.done) { rows.push(r.value); return setTimeout(next); }
+    e.spells = rows; done(e); fight(key, e, scene, u.id, [from, to].map(items => ({ items, imbue: build.imbue })), done);
+  };
+  setTimeout(next);
+}
+// fight plays a scene with a character in each of two states, and writes what that came to in e.
+function fight(key, e, scene, id, states, done) {
+  const job = tipJob, sides = states.map(more => ({ ...scene, units: scene.units.map(x => x.id === id ? { ...x, ...more } : x) })), seeds = [7, 21, 42], sums = [{}, {}];
+  const play = n => { // one short run at a time, so that the arena keeps moving
+    if (job !== tipJob) return;
+    if (n === sides.length * seeds.length) { e.fight = { a: sums[0], b: sums[1], scene: scene.scenario, seconds: state.seconds }; if (effects.size > 200) effects.clear(); effects.set(key, e); return done(e); }
+    const s = score(data, sides[n % 2], id, state.seconds, [seeds[n >> 1]]), sum = sums[n % 2];
+    for (const k in s) sum[k] = (sum[k] || 0) + s[k] / seeds.length;
+    setTimeout(play, 0, n + 1);
+  };
+  setTimeout(play, 0, 0);
+}
+// weighGrade works out what an ability's next upgrade changes, or the last one once all three are bought.
+function weighGrade(u, slot, done) {
+  const key = [writeLink(state), u.id, slot].join(), kept = effects.get(key); if (kept) return done(kept);
+  const from = Math.min(u.tiers[slot], GRADES.length - 1), tiers = n => u.tiers.map((x, i) => i === slot ? n : x), e = { from, diff: gradeDiff(data, buildOf(u), slot, from, from + 1), fight: null };
+  done(e);
+  fight(key, e, state, u.id, [from, from + 1].map(n => ({ tiers: tiers(n), order: { ...u.order, cast: u.order.cast.map((on, i) => on || i === slot) } })), done);
+}
+const percent = (a, b) => a > 0 ? ` <small>${b > a ? "+" : "−"}%${num(Math.abs(b - a) / a * 100, 0)}</small>`.replace(/%([\d.,]+)/, language() === "tr" ? "%$1" : "$1%") : "";
+// spellRows are the abilities whose damage an item changes, by one use or by how soon the next one comes.
+const moved = (a, b) => Math.abs(b - a) > Math.max(0.5, a * 0.01), share = v => percent(1, 1 + v);
+const spellName = (u, r) => esc(pick(abilityOf(u, r.slot).name)) + (r.gun ? ` <small>${t("gunTime", GUN_SECONDS)}</small>` : "");
+const sooner = r => r.from > 0 && Math.abs(r.cooldown[1] - r.cooldown[0]) > 0.05 ? `<small>${t("steady", share(r.steady))}</small>` : "";
+const spellRows = (u, rows) => rows.filter(r => moved(r.from, r.to) || sooner(r)).map(r => `<li class="diff"><span>${spellName(u, r)}</span><span class="from">${moved(r.from, r.to) ? num(r.from, 0) : ""}</span><b class="${!moved(r.from, r.to) ? "" : r.to > r.from ? "ok" : "bad"}">${num(r.to, 0)}${moved(r.from, r.to) ? percent(r.from, r.to) : ""}</b>${sooner(r)}</li>`).join("");
+const gradeDiffs = (a, rows) => rows.map(r => change1(nameOf(a, r), num(r.from) + unitOf(a, r), num(r.to) + unitOf(a, r))).join("");
+function fightPart(f) {
+  const rows = f && [...MEASURES, ["foeHeal", "mFoeHeal", -1]].filter(([k]) => Math.abs(f.b[k] - f.a[k]) > Math.max(0.5, Math.abs(f.a[k]) * 0.01)).map(([k, name, way]) => `<li class="diff"><span>${t(name)}</span><span class="from">${measure(k, f.a[k], f.seconds)}</span><b class="${(f.b[k] - f.a[k]) * way > 0 ? "ok" : "bad"}">${measure(k, f.b[k], f.seconds)}${k === "kill" || k === "death" ? "" : percent(f.a[k], f.b[k])}</b></li>`).join("");
+  return `<h5>${esc(t("inFight", pick(SCENARIOS.find(s => s.id === (f?.scene || state.scenario))?.name), f?.seconds ?? state.seconds))}</h5>${!f ? `<p class="dim">${t("weighing")}</p>` : rows ? `<ul>${rows}</ul>` : `<p class="dim">${t("noFight")}</p>`}`;
+}
+function realCard(i, u, e) {
+  const me = u === mine(), says = (list, n) => [...new Set(list.filter(x => !x.always).map(sentence).filter(Boolean))].slice(0, n).map(s => `<li>${s}</li>`).join("");
+  const part = (title, rows) => rows ? `<h5>${title}</h5><ul>${rows}</ul>` : "", a = e.imbue.length && abilityOf(u, e.slot), flat = k => STATS[k]?.[2] !== "%";
+  return `<aside><h4>${t("realEffect")}</h4><p class="dim">${esc(t(e.own ? "realOwn" : "realNew", unitName(u.id), u.level))}</p>
+    ${part(t("yourNumbers"), e.stats.map(r => change1(esc(statName(r.stat)), statValue(r.stat, r.from), statValue(r.stat, r.to) + (flat(r.stat) ? percent(r.from, r.to) : ""))).join(""))}
+    ${a ? part(esc(pick(a.name)), gradeDiffs(a, e.imbue.slice(0, 4))) : ""}
+    ${part(t("spellDamage"), spellRows(u, e.spells))}
+    ${me ? part(t("toEnemy"), says(e.facts.enemy, 3)) + part(t("toAlly"), says(e.facts.ally, 2)) + part(t("toYou"), says(e.facts.me, 3)) : ""}
+    ${fightPart(e.fight)}
+    ${itemRules(i)?.missing || itemState(i) === "stats" ? `<p class="dim">${t("statePart")}.</p>` : itemRules(i)?.guess ? `<p class="dim">${t("guess")}: ${esc(pick(itemRules(i).guess))}</p>` : ""}</aside>`;
+}
+// abilityCard is the game's card of an ability, with the values your build gives it, and its three upgrades.
+function abilityCard(u, slot, bar, from = sim) {
+  const a = abilityOf(u, slot), unit = from.unit(u.id), S = unit.abilityStats(slot), tr = language() === "tr" ? 1 : 0, tier = u.tiers[slot], label = n => a.props[n] && data.labels[a.props[n].l];
+  const number = n => n === "AbilityCooldown" ? unit.cooldown(slot, S) : unit.value(slot, n, S), value = n => { const l = label(n), v = number(n); return (v > 0 && l[2] !== "-" ? esc(l[2]) : "") + num(v) + esc(l[3]); };
+  const has = n => label(n) && Math.abs(number(n)) > 1e-6, charges = unit.maxCharges(unit.abilities[slot]), cool = has("AbilityCooldown");
+  const box = b => { if (Array.isArray(b)) return `<div><b>${esc(b[tr])}</b>${has(b[2]) ? `<span>${value(b[2])}</span>` : ""}</div>`; const s = a.props[b].s; return `<div><b>${value(b)}</b><span>${esc(pick(label(b)))}</span>${s?.[0] && GROWS[s[1]] ? `<i class="${GROWS[s[1]]}">×${num(s[0])}</i>` : ""}</div>`; };
+  const seen = new Set();
+  const rows = a.text.filter(x => !x[5] || has(x[5])).map(([en, trText, bold, blocks, basics]) => {
+    const parts = blocks.map(([h, hTr, boxes]) => { const list = boxes.filter(b => Array.isArray(b) || has(b)); list.forEach(b => seen.add(Array.isArray(b) ? b[2] : b)); return list.length ? `${h ? `<h5>${esc(tr ? hTr : h)}</h5>` : ""}<div class="vals"><div class="big">${list.map(box).join("")}</div></div>` : ""; }).join("");
+    const rest = basics.filter(n => has(n) && !seen.has(n)).map(n => `<li><b>${value(n)}</b> ${esc(pick(label(n)))}</li>`).join("");
+    return `<section>${en ? `<p>${rich(tr ? trText : en, bold[tr])}</p>` : ""}${parts}${rest ? `<div class="vals"><ul>${rest}</ul></div>` : ""}</section>`;
+  }).join("");
+  return `<article class="ability"><header>${pic(a.img, "")}<h3>${esc(pick(a.name))}</h3><p>${charges > 1 ? `<span>${charges}×</span>` : ""}${cool ? `<span class="cool">${value("AbilityCooldown")}</span>` : ""}</p></header>${rows}
+    <div class="ups">${GRADES.map((cost, n) => `<div${tier > n ? ' class="has"' : ""}><em>${tier > n ? "✓" : pic(ART.point, "") + cost}</em><p>${esc(gradeText(a, n + 1))}</p></div>`).join("")}</div>${bar ? `<p class="how">${t("gradeHint", slot + 1)}</p>` : ""}</article>`;
+}
+function abilityReal(u, slot, e) {
+  const a = abilityOf(u, slot);
+  return `<aside><h4>${t("realEffect")}</h4><p class="dim">${esc(t(u.tiers[slot] > e.from ? "gradeLast" : "gradeNext", e.from + 1))}</p>${e.diff.length ? `<h5>${esc(pick(a.name))}</h5><ul>${gradeDiffs(a, e.diff)}</ul>` : ""}${fightPart(e.fight)}</aside>`;
+}
+function showTip(el, touch = false) {
+  const cls = el.dataset.cls, i = cls && ix.items.get(cls), slot = cls ? null : +el.dataset.slot, hero = el.closest("#roster") && { ...who(castFor), hero: shown }, u = hero || (el.closest("#shop") ? shopper() : el.closest("#drawer") ? selected() : mine()); if (cls && !i) return;
+  tipOf = el; tipJob++;
+  const home = document.querySelector("dialog[open]") || document.body; if (tip.parentNode !== home) home.append(tip);
+  tip.className = touch ? "touch" : ""; tip.style.scale = 1;
+  const button = (act, name, off = false) => `<button data-act="${act}" ${i ? `data-cls="${cls}"` : `data-slot="${slot}"`}${off ? " disabled" : ""}>${name}</button>`, close = iconButton("tipclose", "close", t("close"));
+  const foot = !touch ? "" : `<div class="row">${i ? button(...u.items.includes(cls) ? ["tipsell", t("sell")] : ["tipbuy", t("buy")]) : button("tipgrade", t("upgrade"), u.tiers[slot] >= GRADES.length) + button("tiplower", t("lower"), !u.tiers[slot]) + button("tipcast", t("use"))}${close}</div>`;
+  const card = i ? gameCard(i, u) : abilityCard(u, slot, !!el.closest("#bar") && !touch, hero ? new Sim(data, { ...state, units: [hero] }) : sim);
+  const draw = e => { tip.innerHTML = card + (hero ? "" : !e ? "<aside></aside>" : i ? realCard(i, u, e) : abilityReal(u, slot, e)) + foot; if (!tip.matches(":popover-open")) tip.showPopover(); if (!touch) placeTip(el); };
+  draw(null);
+  if (hero) return; // somebody you only look at
+  const job = tipJob; setTimeout(() => { if (job === tipJob) i ? weighItem(i, u, draw) : weighGrade(u, slot, draw); }, 30);
+}
+function placeTip(el) {
+  tip.classList.remove("left");
+  const fits = Math.min(1, (innerHeight - 16) / tip.offsetHeight); tip.style.scale = fits; // the longest cards in a low window
+  const r = el.getBoundingClientRect(), w = tip.offsetWidth * fits, h = tip.offsetHeight * fits, gap = 10, clamp = (v, size, all) => Math.max(8, Math.min(v, all - size - 8));
+  const low = el.matches("#bar *, .slots *, #roster *"), left = !low && r.right + gap + w > innerWidth - 8 && (r.left - gap - w >= 8 || r.left > innerWidth - r.right);
+  tip.classList.toggle("left", left);
+  tip.style.left = clamp(low ? r.left + r.width / 2 - w / 2 : left ? r.left - gap - w : r.right + gap, w, innerWidth) + "px";
+  tip.style.top = clamp(low ? r.top - gap - h : r.top + r.height / 2 - h / 2, h, innerHeight) + "px";
+}
+function hideTip() { clearTimeout(tipWait); tipJob++; tipOf = null; if (tip.matches(":popover-open")) tip.hidePopover(); }
+function point(el) { // after a moment, so that crossing the shop does not flash every card
+  clearTimeout(tipWait);
+  if (el === tipOf) return;
+  if (!el) return hideTip();
+  tipWait = setTimeout(() => { if (el.isConnected) showTip(el); }, tipOf ? 30 : 120);
+}
+// hovered looks again at what is under the pointer once the page below it was drawn anew.
+function hovered() { if (tipOf && !tipOf.isConnected) { const el = mouse && document.elementFromPoint(...mouse)?.closest("[data-tip]"); if (el) showTip(el); else if (!tip.classList.contains("touch")) hideTip(); } }
+const byTouch = e => e.pointerType === "touch";
+document.addEventListener("pointerover", e => { if (byTouch(e)) return; mouse = [e.clientX, e.clientY]; if (!tip.contains(e.target)) point(e.target.closest?.("[data-tip]") || null); });
+nameTips(); // and the names of the pictures that have no card
+document.documentElement.addEventListener("pointerleave", e => { if (!byTouch(e)) { mouse = null; hideTip(); } });
+document.addEventListener("focusin", e => { const el = e.target.closest?.("[data-tip]"); if (el?.matches(":focus-visible")) point(el); });
+document.addEventListener("focusout", e => { if (tipOf === e.target && !tip.classList.contains("touch")) hideTip(); });
+document.addEventListener("scroll", e => { if (tipOf && !tip.contains(e.target)) hideTip(); }, true);
+$("shop").addEventListener("close", hideTip);
+
+// --- the roster: the game's own screen for changing a hero (panorama/layout/popups/citadel_popup_roster_select) ---
+// castFor is who changes, shown the hero looked at, typed the name being typed.
+// touched is who was looked at when a finger came down: the first tap shows a hero, the next one takes them.
+let castFor = "me", shown = "", touched = "", typed = "", typing = 0, staging = 0, portrait = null;
+const cssUrl = path => `url(${data.assets}${path})`;
+function openRoster(id) {
+  const u = who(id) || mine(), box = $("roster"), list = [...data.heroes].sort((a, b) => pick(a.name).localeCompare(pick(b.name), language()));
+  castFor = u.id; shown = typed = ""; hideTip(); held.clear(); box.className = "";
+  box.innerHTML = `<div class="back"></div><div class="stand"></div>
+    <div class="choose"><header>${u === mine() ? "" : `<p>${t(u.role)}</p>`}<h2 id="whom">${t("selectHero")}</h2></header>
+      <div class="heroes">${list.map(h => `<button class="pick${h.cls === u.hero ? " now" : ""}" data-act="hero" data-cls="${h.cls}" aria-label="${esc(pick(h.name))}"${h.cls === u.hero ? ' aria-current="true"' : ""}><i></i>${pic(h.tall, "")}<em></em></button>`).join("")}</div><p class="how">${t("rosterHint")}</p></div>
+    <div class="lift" aria-hidden="true"><i></i><img alt=""><em></em></div><div class="about"></div><p class="typed" role="status"></p>
+    <button class="out" data-act="leave"><kbd>Esc</kbd>${t("close")}</button>`;
+  box.showModal(); preview(u.hero); box.querySelector(".now").focus({ preventScroll: true });
+}
+function preview(cls, over) {
+  const box = $("roster"), h = ix.heroes.get(cls), lift = box.querySelector(".lift");
+  if (over) { // the card under the pointer, lifted out of the row
+    const r = over.getBoundingClientRect(); lift.querySelector("img").src = data.assets + h.tall; lift.style.left = r.right + "px"; lift.style.top = r.top + r.height / 2 + "px";
+  }
+  lift.classList.toggle("on", !!over);
+  if (cls === shown) return; shown = cls;
+  for (const el of box.querySelectorAll(".pick")) el.classList.toggle("at", el.dataset.cls === cls);
+  const [r, g, b] = h.color, dark = r * 0.299 + g * 0.587 + b * 0.114 > 140; box.style.setProperty("--hue", `rgb(${h.color})`); box.style.setProperty("--on-hue", dark ? "#10130d" : "#ffefd7");
+  box.querySelector(".about").innerHTML = `<h3 aria-label="${esc(pick(h.name))}">${h.logo ? `<i style="--art:${cssUrl(h.logo)}"></i>` : ""}${!h.logo || pick(h.name) !== h.name[0] ? `<span>${esc(pick(h.name))}</span>` : ""}</h3>
+    <p class="tags">${(h.tags || []).map(x => `<span>${esc(pick(x))}</span>`).join("")}</p>
+    <div class="kit">${h.abilities.map((c, n) => `<span data-tip data-slot="${n}" role="img" tabindex="0" aria-label="${esc(pick(ix.abilities[c].name))}" style="--art:${cssUrl(ix.abilities[c].img)}"></span>`).join("")}</div><button class="become" data-act="become">${t("chooseThis")}</button>`;
+  clearTimeout(staging); for (const el of box.querySelectorAll(".back, .stand")) el.classList.remove("on");
+  staging = setTimeout(() => stage(h), 150); // not for every card the pointer crosses
+}
+// stage brings the hero's backdrop and the hero: their card's picture, until the model is there.
+function stage(h) {
+  const box = $("roster"), back = box.querySelector(".back"), stand = box.querySelector(".stand"), still = () => box.open && shown === h.cls && stand.isConnected;
+  if (h.back && innerWidth > 820) { const p = new Image(); p.onload = () => { if (still()) { back.style.backgroundImage = cssUrl(h.back); back.classList.add("on"); } }; p.src = data.assets + h.back; }
+  const art = () => { if (still() && !stand.classList.contains("on")) { stand.innerHTML = pic(h.card, "flat"); stand.classList.add("on"); } };
+  if (!view) return art();
+  const wait = setTimeout(art, 400);
+  (portrait ||= new Portrait(view)).show(h).then(there => { clearTimeout(wait); if (!there || !still()) return; stand.replaceChildren(portrait.renderer.domElement); stand.classList.add("on"); }).catch(e => { console.warn(e); clearTimeout(wait); art(); });
+}
+function become(cls) {
+  const u = who(castFor); $("roster").close(); if (!u || u.hero === cls) return;
+  u.hero = cls; if (u !== mine()) state.auto = false; rebuild();
+}
+function write(s) { // typing anywhere in the roster looks for a hero, and is forgotten after a moment
+  typed = s; clearTimeout(typing);
+  const box = $("roster"), found = called(data.heroes, typed), all = [...box.querySelectorAll(".pick")];
+  box.classList.toggle("finding", !!found.length); for (const el of all) el.classList.toggle("found", found.some(h => h.cls === el.dataset.cls));
+  const say = box.querySelector(".typed"); say.textContent = typed; say.classList.toggle("bad", !!typed && !found.length); say.title = found.length || !typed ? "" : t("noHero");
+  if (!typed) return;
+  typing = setTimeout(() => write(""), 2500); all.find(el => el.classList.contains("found"))?.focus();
+}
+function rosterKey(e) {
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  const all = [...$("roster").querySelectorAll(".pick")], k = e.key, at = all.findIndex(el => el.dataset.cls === shown);
+  if (/^Arrow(Left|Right|Up|Down)$/.test(k)) { e.preventDefault(); all[beside(all.map(el => ({ x: el.offsetLeft, y: el.offsetTop })), Math.max(0, at), k)].focus(); }
+  else if (k === "Enter" && !e.target.closest("button:not(.pick)")) { e.preventDefault(); become(shown); }
+  else if (/^[\p{L}\p{N}]$/u.test(k) || (k === " " && typed)) { e.preventDefault(); write(typed + k); }
+  else if (typed && (k === "Backspace" || k === "Escape")) { e.preventDefault(); write(k === "Escape" ? "" : typed.slice(0, -1)); }
+}
+$("roster").addEventListener("keyup", e => { if (e.key === " " && typed) e.preventDefault(); }); // the space in a name presses no card
+$("roster").addEventListener("pointerover", e => { if (byTouch(e)) return; const el = e.target.closest(".pick"); if (el) { if (document.activeElement !== el) document.activeElement?.blur(); preview(el.dataset.cls, el); } else $("roster").querySelector(".lift")?.classList.remove("on"); });
+$("roster").addEventListener("pointerdown", () => { touched = shown; }, true);
+$("roster").addEventListener("pointermove", e => { if (portrait && !byTouch(e)) portrait.lean = (e.clientX / innerWidth - 0.5) * -0.5; }); // the hero turns a little with the mouse
+$("roster").addEventListener("focusin", e => { const el = e.target.closest(".pick"); if (el && el.dataset.cls !== shown) preview(el.dataset.cls); });
+$("roster").addEventListener("close", () => { hideTip(); clearTimeout(staging); clearTimeout(typing); });
+
 // --- names, health and effects over the units ---
-function updatePlates() {
-  const box = $("plates"), viewer = state.pov && sim.unit(state.pov), key = state.units.map(u => u.id + u.hero).join() + language();
+function updatePlates(box, view, sim) {
+  const viewer = state.pov && sim.unit(state.pov), key = state.units.map(u => u.id + u.hero).join() + language();
   if (box.childElementCount !== sim.units.length || box.dataset.for !== key) {
-    box.innerHTML = sim.units.map(u => `<div class="plate ${u.role}" id="pl-${u.id}"><span class="state"></span><button data-act="unit" data-id="${u.id}">${esc(unitName(u.id))}</button><div class="hp"><i></i><b></b></div><div class="fx"></div></div>`).join("");
+    box.innerHTML = sim.units.map(u => `<div class="plate ${u.role}"><span class="state"></span><button data-act="unit" data-id="${u.id}">${esc(unitName(u.id))}</button><div class="hp"><i></i><b></b></div><div class="fx"></div></div>`).join("");
     box.dataset.for = key;
   }
   const spots = [];
   sim.units.forEach((u, n) => {
-    const el = $("pl-" + u.id), a = view?.actors.get(u.id), p = a ? view.project(view.chest(u.id, 2.75)) : { x: insets().left + 90 + (n % 4) * 170, y: 190 + Math.floor(n / 4) * 110, on: true };
+    const el = box.children[n], a = view?.actors.get(u.id), p = a ? view.project(view.chest(u.id, 2.75)) : { x: (sim === older?.sim ? pastInsets() : insets()).left + 90 + (n % 4) * (older ? 130 : 170), y: 190 + Math.floor(n / 4) * 110, on: true };
     const off = !p.on || (viewer && (u === viewer || (a && !a.visible) || sim.hidden(u, viewer)));
     el.style.display = off ? "none" : ""; if (off) return;
     spots.push({ el, x: p.x, y: p.y });
@@ -470,21 +880,23 @@ function updateNotes() {
   if (key === noteKey) return; noteKey = key;
   $("notes").innerHTML = `${viewer ? `<div class="eyes">${esc(t("through", unitName(viewer.id)))}<button class="link" data-act="pov" data-id="">${t("arena")}</button></div>` : ""}${rows.map(([c, s]) => `<div class="${c}">${esc(s)}</div>`).join("")}${no3d ? `<div>${esc(no3d)}</div>` : ""}`;
 }
-function renderAll() { renderTools(); renderNews(); renderCard(); renderBar(); renderDrawer(); if ($("shop").open) renderShop(); }
+function renderAll() { renderTools(); renderNews(); renderCard(); renderBar(); renderDrawer(); if ($("shop").open) renderShop(); else hovered(); }
 
 // --- acting ---
 let whyUntil = 0;
 function told(why) { if (why) { setText($("why"), t("why_" + why)); whyUntil = performance.now() + 1500; } }
-function act(name, arg, id = "me") {
-  const u = sim.unit(id), foe = sim.targetOf(u); if (!u?.alive) return;
+function act(name, arg, id = "me") { if (older) perform(older.sim, () => {}, name, arg, id); perform(sim, told, name, arg, id); }
+function perform(sim, told, name, arg, id) {
+  const u = sim.unit(id), foe = u && sim.targetOf(u); if (!u?.alive) return;
   if (name === "cast") told(sim.cast(u, arg, u.abilities[arg].spec.on === "ally" ? sim.alliesOf(u).find(o => o !== u) || u : foe));
   else if (name === "use") told(sim.use(u, arg, itemRules(ix.items.get(arg)).on === "ally" ? sim.alliesOf(u).filter(o => o !== u).sort((a, b) => a.hp / a.S.hp - b.hp / b.S.hp)[0] || u : foe));
-  else if (name === "lightm" || name === "heavym") told(sim.melee(u, name === "heavym", foe)); else if (name === "parry") told(sim.parry(u)); else if (name === "dash") told(sim.dash(u));
+  else if (name === "lightm" || name === "heavym") told(sim.melee(u, name === "heavym", foe)); else if (name === "parry") told(sim.parry(u)); else if (name === "dash") told(u.id === "me" ? rush(sim, u, ...(wish() || facing(u, foe))) : sim.dash(u));
 }
 // order changes what a unit keeps doing, in the running fight too.
-function order(key, value, u = selected()) { u.order[key] = value; sim.unit(u.id).order[key] = value; if (u !== mine()) state.auto = false; save(); renderDrawer(); }
+function order(key, value, u = selected()) { u.order[key] = value; for (const s of [sim, older?.sim]) if (s) s.unit(u.id).order[key] = value; if (u !== mine()) state.auto = false; save(); renderDrawer(); }
 const actor = el => el?.closest("#drawer") ? state.selected : "me";
-const refocus = () => view?.frame(sim.units, faced());
+const refocus = () => { for (const v of views()) v.frame(sim.units, faced()); };
+const aim = () => { for (const v of views()) v.pov = state.pov; if (!state.pov) refocus(); };
 
 // loud sets the sound as the state has it, and fetches the sounds a silent page skipped.
 function loud() { sound?.set(state.muted ? 0 : state.volume); if (!state.muted) sound?.prepare(cast()); save(); }
@@ -495,34 +907,52 @@ const clicks = {
   mute(d, el) { if (el && sound.asleep && !state.muted) return; state.muted = !state.muted; if (!state.muted && !state.volume) state.volume = 0.6; loud(); renderTools(); renderDrawer(); },
   lang(d) { state.lang = d.v; setLanguage(d.v); $("shop").innerHTML = ""; save(); renderAll(); }, speed(d) { state.speed = +d.v; save(); renderDrawer(); },
   open(d) { const again = drawer === d.k && !d.k.startsWith("details"); if (d.k === "stats" && drawer !== "unit") state.selected = "me"; drawer = again ? "" : d.k; if (drawer === "compare") compare(); renderTools(); renderDrawer(); if (drawer) $("drawer").querySelector("header button:last-child").focus({ preventScroll: true }); },
+  async share() { try { await navigator.clipboard.writeText(WEB + "#" + writeLink(state)); setText($("why"), t("copied")); whyUntil = performance.now() + 2500; } catch { news = "link"; renderNews(); $("news").firstChild.select(); } },
+  mine() { const { lang, speed, volume, muted } = state; state = { ...own, lang, speed, volume, muted }; own = null; news = ""; drawer = ""; rebuild(true); renderNews(); },
   async update() { news = "busy"; renderNews(); try { await api("selfupdate"); news = "done"; } catch (e) { news = e.message; } renderNews(); }, later() { news = ""; renderNews(); },
   close() { drawer = ""; state.selected = "me"; renderTools(); renderDrawer(); },
   unit(d) { const again = drawer === "unit" && state.selected === d.id; state.selected = again ? "me" : d.id; drawer = again ? "" : "unit"; save(); renderTools(); renderDrawer(); },
   scene(d) { state.auto = false; scenario(d.id); if (state.pov === null && state.face === "sees") state.face = "enemy"; running = true; rebuild(true); },
   add(d) { change(() => { const n = state.units.filter(u => u.role === d.role).length; let k = 1; while (who((d.role === "ally" ? "a" : "e") + k)) k++; const u = person((d.role === "ally" ? "a" : "e") + k, d.role, d.role === "ally" ? "hero_dynamo" : "hero_atlas", { level: mine().level, x: d.role === "ally" ? -1 : 9, y: (n % 2 ? 1 : -1) * (2.5 + n * 1.2) }); state.units.push(u); state.selected = u.id; drawer = "unit"; }); refocus(); },
   remove() { const id = state.selected; state.auto = false; state.units = state.units.filter(u => u.id !== id); for (const u of state.units) if (u.order.target === id) u.order.target = null; if (state.pov === id) look("me"); state.selected = "me"; drawer = "scene"; rebuild(true); },
-  item(d, el) { if (el.dataset.active !== undefined && d.cls === state.item && el.closest("#bar")) act("use", d.cls); else choose(d.cls); },
-  good(d) { if (shopFor === "me") { $("shop").close(); choose(d.cls); } else { const u = who(shopFor); if (u.items.includes(d.cls)) take(u, d.cls); else put(u, d.cls, 0); state.auto = false; rebuild(); } },
-  keep() { if (!mine().items.includes(state.item)) put(mine(), state.item, state.imbueSlot); state.trying = null; rebuild(); },
+  item(d, el) { if (el.dataset.active !== undefined && d.cls === state.item && el.closest("#hud")) act("use", d.cls); else choose(d.cls); },
+  good(d, el, e) { if (byTouch(e)) return showTip(el, true); if (d.n) { closeShop(); choose(d.cls, +d.n); } else shopBuy(d.cls); },
+  pocket(d, el, e) { if (!wanted && byTouch(e)) return showTip(el, true); if (wanted) { if (swappable(d.cls)) { const cls = wanted; take(shopper(), d.cls); shopBuy(cls); } } else if (shopper() === mine()) show(d.cls); },
+  tipbuy(d) { hideTip(); shopBuy(d.cls); }, tipsell(d) { hideTip(); sellFrom(shopper(), d.cls); }, tipclose() { hideTip(); },
+  raise(d, el, e) { if (byTouch(e)) showTip(el, true); else grade(+d.slot, 1); }, tipgrade(d) { grade(+d.slot, 1); }, tiplower(d) { grade(+d.slot, -1); }, tipcast(d) { hideTip(); act("cast", +d.slot); },
+  often(d) { once = d.v === "1"; renderDrawer(); },
+  deed(d, el) {
+    const k = d.k, id = actor(el); if (!once) return clicks.loop({ k });
+    if (k.startsWith("cast")) act("cast", +k[4], id); else if (k === "use") for (const c of who(id).items) { if (itemRules(ix.items.get(c))?.active) act("use", c, id); } else act({ light: "lightm", heavy: "heavym" }[k] || k, null, id);
+  },
+  versus(d) { drawer = ""; choose(state.item, d.n ? +d.n : null); },
+  keep() { const why = mine().items.includes(state.item) ? "" : buy(mine(), state.item); if (why) return told(why); state.trying = null; rebuild(); },
   sell(d, el) { const u = who(actor(el)); if (u !== mine()) state.auto = false; take(u, d.cls); rebuild(); }, clear() { change(() => { for (const c of [...selected().items]) take(selected(), c); }); },
-  shop(d) { shopFor = d.for || "me"; find = ""; $("shop").innerHTML = ""; renderShop(); $("shop").showModal(); $("shop").querySelector(".shelf").scrollTop = 0; if (matchMedia("(hover: hover)").matches) $("find").focus(); }, closeshop() { $("shop").close(); },
-  shelf(d) { state.shelf = d.k; find = $("find").value = ""; save(); renderShop(); $("shop").querySelector(".shelf").scrollTop = 0; },
+  shop(d) { shopFor = d.for || "me"; find = wanted = said = ""; if (shopFor === "me" && state.trying) { state.trying = null; renderCard(); renderBar(); } $("shop").innerHTML = ""; renderShop(); $("shop").showModal(); $("shop").focus(); }, closeshop() { closeShop(); },
+  roster(d) { openRoster(d.for || "me"); }, hero(d, el, e) { if (byTouch(e) && d.cls !== touched) { $("roster").classList.add("touch"); preview(d.cls); } else become(d.cls); }, become() { become(shown); }, leave() { $("roster").close(); },
+  shelf(d) { state.shelf = d.k; find = $("find").value = ""; save(); renderShop(); $("shop").querySelector(".page").scrollTop = 0; },
   tier(d) { change(() => { selected().tiers[+d.slot] = +d.n; }); }, slot(d) { state.imbueSlot = +d.slot; const u = mine(); if (u.items.includes(state.item)) u.imbue[state.item] = +d.slot; if (state.auto) u.order.cast = [0, 1, 2, 3].map(n => n === +d.slot); rebuild(); },
-  loop(d) { const o = selected().order, k = d.k; if (k.startsWith("cast")) order("cast", o.cast.map((v, n) => n === +k[4] ? !v : v)); else if (k === "heavy" || k === "light") order("melee", o.melee === k ? "" : k); else order(k, !o[k]); },
-  face(d) { look(d.k); save(); if (view) { view.pov = state.pov; if (!state.pov) refocus(); } renderCard(); }, logkind(d) { state.log = d.k; renderDrawer(); }, rank,
-  pov(d) { state.pov = d.id && d.id !== state.pov ? d.id : null; if (!state.pov && state.face === "sees") state.face = "enemy"; if (view) { view.pov = state.pov; if (!state.pov) refocus(); } save(); renderCard(); renderDrawer(); }, cast(d, el) { act("cast", +d.slot, actor(el)); },
+  loop(d) { const o = selected().order, k = d.k; if (k === "shoot" && selected() === mine()) return autoFire(); if (k.startsWith("cast")) order("cast", o.cast.map((v, n) => n === +k[4] ? !v : v)); else if (k === "heavy" || k === "light") order("melee", o.melee === k ? "" : k); else order(k, !o[k]); },
+  face(d) { look(d.k); save(); aim(); renderCard(); }, spell(d) { state.spell = +d.v; ranks = null; job++; compare(); save(); renderDrawer(); }, logkind(d) { state.log = d.k; renderDrawer(); }, rank,
+  pov(d) { state.pov = d.id && d.id !== state.pov ? d.id : null; if (!state.pov && state.face === "sees") state.face = "enemy"; aim(); save(); renderCard(); renderDrawer(); },
 };
-for (const k of ["lightm", "heavym", "parry", "dash"]) clicks[k] = (d, el) => act(k, null, actor(el));
-document.addEventListener("click", e => { const el = e.target.closest("[data-act]"); if (el && !["SELECT", "INPUT"].includes(el.tagName)) { clicks[el.dataset.act]?.(el.dataset, el); if (el.closest("#bar")) el.blur(); } else if (e.target === $("shop")) $("shop").close(); });
+document.addEventListener("click", e => { const el = e.target.closest("[data-act]"); if (el && !["SELECT", "INPUT"].includes(el.tagName)) { clicks[el.dataset.act]?.(el.dataset, el, e); if (e.detail && el.closest("#bar, #hud, #tools")) el.blur(); } else if (e.target === $("shop") && !tip.contains(e.target)) { const r = $("shop").getBoundingClientRect(); if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) closeShop(); } });
+// The right button takes back: it sells an item, wherever you see it carried, and lowers an ability.
+document.addEventListener("contextmenu", e => {
+  const skill = e.target.closest("#bar [data-slot]"); if (skill) { e.preventDefault(); if (byTouch(e)) showTip(skill, true); else grade(+skill.dataset.slot, -1); return; }
+  const el = e.target.closest("#shop [data-cls], #hud [data-cls], .carry [data-cls]"); if (!el) return;
+  e.preventDefault(); if (byTouch(e)) return showTip(el, true); // a finger that rests on it
+  sellFrom(el.closest("#shop") ? shopper() : who(actor(el)), el.dataset.cls);
+});
 document.addEventListener("toggle", e => { const k = e.target.dataset?.k; if (k && e.target.tagName === "DETAILS") opened[e.target.open ? "add" : "delete"](k); }, true);
 const changes = {
   auto: (v, el) => { state.auto = el.checked; if (state.auto && state.item) { choose(state.item); drawer = "scene"; renderTools(); renderDrawer(); } else save(); },
-  hero: v => change(() => { selected().hero = v; }), copy: v => v && change(() => { const u = selected(), o = who(v); u.items = [...o.items]; u.imbue = { ...o.imbue }; }),
+  copy: v => v && change(() => { const u = selected(), o = who(v); u.items = [...o.items]; u.imbue = { ...o.imbue }; }),
   level: v => change(() => { selected().level = +v; }), hpPct: v => change(() => { selected().hpPct = +v; }), immortal: (v, el) => change(() => { state.immortal = el.checked; }),
   distance: v => { change(() => { const u = selected(), me = mine(), far = distance(u, me) || 1, x = far > 0.1 ? (u.x - me.x) / far : 1, y = far > 0.1 ? (u.y - me.y) / far : 0; u.x = me.x + x * v; u.y = me.y + y * v; }); if (!state.pov) refocus(); },
   imbue: (v, el) => change(() => { selected().imbue[el.dataset.cls] = +v; }), headshots: v => order("headshots", +v), accuracy: v => order("accuracy", +v), move: v => order("move", v), target: v => order("target", v || null),
   volume: v => { state.volume = +v; state.muted = !+v; loud(); renderTools(); },
-  seconds: v => { state.seconds = +v; compared = null; ranks = null; job++; compare(); renderDrawer(); }, sort: v => { state.sort = v; renderDrawer(); }, most: v => { state.most = +v; ranks = null; job++; renderDrawer(); },
+  seconds: v => { state.seconds = +v; compared = null; ranks = null; job++; compare(); if (older) rebuild(); renderDrawer(); }, sort: v => { state[state.spell < 0 ? "sort" : "spellSort"] = v; renderDrawer(); }, most: v => { state.most = +v; ranks = null; job++; compare(); renderDrawer(); },
 };
 document.addEventListener("change", e => {
   const el = e.target, d = el.dataset;
@@ -536,56 +966,76 @@ document.addEventListener("input", e => {
   if (out) out.textContent = ["hpPct", "headshots", "accuracy", "volume"].includes(a) ? Math.round(v * 100) + "%" : a === "distance" ? num(v, 1) + " m" : v;
 });
 const held = new Set();
+// Space is the trigger: from the first time you hold it you shoot by hand, until R hands the gun back.
+let byHand = false, pulled = false, byKeys = false;
+function autoFire() { const on = byHand || !mine().order.shoot; byHand = false; order("shoot", on, mine()); }
+function pull() { if (!byHand) { byHand = true; if (mine().order.shoot) { setText($("why"), t("byHand")); whyUntil = performance.now() + 3000; } if (drawer === "unit") renderDrawer(); } held.add(" "); pulled = true; }
+addEventListener("pointerdown", () => { byKeys = false; }, true);
 addEventListener("keydown", e => {
+  if (e.key === "Tab") byKeys = true;
+  if ($("roster").open) return rosterKey(e);
+  const slot = (e.key === "Delete" || e.key === "Backspace") && e.target.closest?.("#bar [data-slot]"); if (slot) { e.preventDefault(); grade(+slot.dataset.slot, -1); return; }
+  const good = (e.key === "Delete" || e.key === "Backspace") && e.target.closest?.("#shop [data-cls], #hud [data-cls]"); if (good) { e.preventDefault(); sellFrom(good.closest("#shop") ? shopper() : mine(), good.dataset.cls); return; }
   if (e.ctrlKey || e.metaKey || e.altKey || $("shop").open || /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName) && e.target.type !== "checkbox") return;
-  const k = e.key.toLowerCase(), button = e.target.closest?.("button, summary, a");
+  const k = e.key.toLowerCase(), button = e.target.closest?.("button, summary, a, input");
   if (k.length === 1 && "wasd".includes(k)) { held.add(k); return; }
+  if (k === " ") { if (button && byKeys) return; e.preventDefault(); button?.blur(); if (!e.repeat) pull(); return; } // a button reached with Tab keeps its Space
   if (e.repeat) return;
-  const acts = { q: "lightm", e: "heavym", f: "parry", " ": "dash" }, use = document.querySelector(`#bar [data-key="${CSS.escape(k)}"]`);
+  const acts = { q: "lightm", e: "heavym", f: "parry", shift: "dash" }, use = document.querySelector(`#hud button[data-key="${CSS.escape(k)}"]`);
   if (k.length === 1 && k >= "1" && k <= "4") act("cast", +k - 1);
-  else if (k === " " && button) return;
-  else if (acts[k]) { e.preventDefault(); act(acts[k]); } else if (k === "r") order("shoot", !mine().order.shoot, mine()); else if (k === "p") clicks.play(); else if (k === "m" && sound) clicks.mute(); else if (k === "b") { e.preventDefault(); clicks.shop({}); } else if (k === "escape" && drawer) clicks.close(); else if (use) act("use", use.dataset.cls);
+  else if (acts[k]) { e.preventDefault(); act(acts[k]); } else if (k === "r") autoFire(); else if (k === "p") clicks.play(); else if (k === "m" && sound) clicks.mute(); else if (k === "b") { e.preventDefault(); clicks.shop({}); } else if (k === "h") { e.preventDefault(); openRoster("me"); } else if (k === "escape" && drawer) clicks.close(); else if (k === "escape" && older) clicks.versus({}); else if (use) act("use", use.dataset.cls);
 });
 addEventListener("keyup", e => held.delete(e.key.toLowerCase())); addEventListener("blur", () => held.clear());
+addEventListener("keyup", e => { if (e.key === "Meta") held.clear(); }); // a Mac does not tell of keys let go while Cmd is down
 function walk(dt) {
-  if (!held.size) return;
-  const u = sim.unit("me"); if (!u?.alive || u.stops("move")) return;
-  const [fx, fy] = view ? view.ahead() : [1, 0], f = held.has("w") - held.has("s"), r = held.has("d") - held.has("a"), x = fx * f - fy * r, y = fy * f + fx * r, n = Math.hypot(x, y);
-  if (n) { u.x += x / n * u.S.speed * dt; u.y += y / n * u.S.speed * dt; }
+  if (byHand) { for (const s of [sim, older?.sim]) { const u = s?.unit("me"); if (u) u.order.shoot = pulled || held.has(" "); } pulled = false; }
+  const [x, y] = wish() || [0, 0];
+  for (const s of [sim, older?.sim]) if (s) { for (const u of s.units) u.was = [u.x, u.y]; steer(s, s.unit("me"), x, y, dt); }
 }
+// wish is where the keys want to go, seen from the camera, and facing where a hero looks.
+function wish() {
+  const f = held.has("w") - held.has("s"), r = held.has("d") - held.has("a"); if (!f && !r) return null;
+  const [x, y] = view ? view.ahead() : [1, 0];
+  return [x * f - y * r, y * f + x * r];
+}
+const facing = (u, foe) => foe ? [foe.x - u.x, foe.y - u.y] : view ? view.ahead() : [1, 0];
 
 // A click on a character opens it; a drag turns the camera.
 let down = null;
 $("arena").addEventListener("pointerdown", e => { down = [e.clientX, e.clientY]; });
 $("arena").addEventListener("pointerup", e => {
   if (!view || !down || e.target.tagName !== "CANVAS" || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 5) return;
-  const hit = sim.units.map(u => { const p = view.project(view.chest(u.id, 1.2)); return [u.id, p.on && u.id !== state.pov ? Math.hypot((p.x - e.clientX) * 1.4, p.y - e.clientY) : 1e9]; }).sort((a, b) => a[1] - b[1])[0];
+  const left = $("arena").getBoundingClientRect().left, hit = sim.units.map(u => { const p = view.project(view.chest(u.id, 1.2)); return [u.id, p.on && u.id !== state.pov ? Math.hypot((p.x + left - e.clientX) * 1.4, p.y - e.clientY) : 1e9]; }).sort((a, b) => a[1] - b[1])[0];
   if (hit && hit[1] < 80) clicks.unit({ id: hit[0] }); else if (drawer) clicks.close();
 });
-addEventListener("resize", () => view?.inset(insets()));
+addEventListener("resize", () => { view?.inset(insets()); if (older) pastView?.inset(pastInsets()); });
 
 // --- running ---
 let last = performance.now(), slowAt = 0;
 function frame(now) {
   requestAnimationFrame(frame);
   const real = Math.min(0.1, (now - last) / 1000), dt = real * state.speed; last = now;
-  if (running) { left += dt; while (left >= TICK) { left -= TICK; walk(TICK); sim.step(); } }
+  if ($("roster").open) { portrait?.draw(real); return; } // it covers the arena, where the fight waits
+  if (running) { left += dt; while (left >= TICK - 1e-9) { left -= TICK; walk(TICK); sim.step(); older?.sim.step(); } }
+  if (older) for (const e of older.sim.events.splice(0)) pastView?.event(e, older.sim);
   for (const e of sim.events.splice(0)) { view?.event(e, sim); sound?.mixer.event(e, sim); if (e.type !== "shot" && !e.quiet) log.push(e); }
   if (log.length > 3000) log.splice(0, 1500);
-  view?.draw(sim, dt, running);
-  updatePlates();
+  if (older && pastView && !state.pov && lead?.held) (lead === view ? pastView : view).match(lead); // one camera for both
+  view?.draw(sim, dt, running, left / TICK); if (older) pastView?.draw(older.sim, dt, running, left / TICK);
+  updatePlates($("arena").querySelector(".plates"), view, sim); if (older) updatePlates($("past").querySelector(".plates"), pastView, older.sim);
   if (now - slowAt > 100) {
-    slowAt = now; updateBar(); updateNotes();
+    slowAt = now; updateBar(); updateNotes(); updateEras();
     if (now > whyUntil) setText($("why"), "");
     if (running && (drawer === "stats" || drawer === "log") && (frame.n = (frame.n || 0) + 1) % 4 === 0 && !$("drawer").matches(":active")) renderDrawer();
   }
 }
 try { sound = new Sound(book, { game, assets: data.assets, volume: state.muted ? 0 : state.volume }); sound.context.onstatechange = renderTools; } catch (e) { console.warn(e); } // a browser without sound still trains
-if (state.units.length === 1 && state.item) choose(state.item); else rebuild();
+if (!linked && state.units.length === 1 && state.item) choose(state.item); else rebuild();
 requestAnimationFrame(frame);
 try {
   await load3D();
-  view = new View($("arena"), { assets: data.assets, game, hints: hero => ix.heroes.get(hero).abilities.map(c => [c, ix.abilities[c].name[0], ...(book.sources[c]?.acts || [])]), picture: image, kind: kindOf, color: () => null, floor: () => getComputedStyle(document.body).getPropertyValue("--floor").trim() });
+  view = new View($("arena"), { assets: data.assets, game, hints: hero => ix.heroes.get(hero).abilities.map(c => [c, ix.abilities[c].name[0], ...(book.sources[c]?.acts || [])]), picture: image, kind: kindOf, color: () => null, floor: () => shade("--floor"), grabbed: v => { lead = v; } });
   view.pov = state.pov; view.focus = state.item; view.inset(insets()); view.reset(sim.units); view.frame(sim.units, faced());
+  if (older) rebuild(true);
 } catch (e) { console.warn(e); no3d = t("no3d"); view = null; }
-window.trainer = { get sim() { return sim; }, get state() { return state; }, get view() { return view; }, get sound() { return sound; }, data }; // for tests and the curious
+window.trainer = { get sim() { return sim; }, get state() { return state; }, get view() { return view; }, get older() { return older; }, get sound() { return sound; }, data }; // for tests and the curious

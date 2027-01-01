@@ -1,7 +1,8 @@
 // Questions the page asks the simulation without showing it: what an item does to whom, what it
 // changes about the hero's stats and abilities, and which item helps most in a scenario.
 
-import { Sim, imbuable, itemRules, scaled } from "./engine.mjs";
+import { Sim, imbuable, index, itemRules, scaled } from "./engine.mjs";
+import { offer } from "./shop.mjs";
 
 const other = (hero, a, b) => hero === a ? b : a;
 
@@ -88,11 +89,15 @@ export function facts(data, build, cls) {
 const still = (data, build, items) => new Sim(data, { units: [{ id: "me", role: "me", ...build, order: {}, x: 0, items }] }, { explain: true, quiet: true }).unit("me");
 export const SHOWN = ["hp", "regen", "oocRegen", "sp", "wp", "fr", "clip", "reload", "bullet", "dps", "light", "heavy", "bres", "sres", "mres", "blife", "slife", "healOut", "healIn", "cdr", "icdr", "ultCdr", "range", "radius", "dur", "speed", "sprint", "stamina", "tenacity", "slowRes", "dmgOut", "falloff", "bulletSpeed", "charges"];
 
+// statChange is a hero's numbers with one set of items and with another.
+export function statChange(data, build, from, to) {
+  const a = still(data, build, from).S, b = still(data, build, to).S;
+  return SHOWN.filter(k => Math.abs((b[k] || 0) - (a[k] || 0)) > 1e-6).map(k => ({ stat: k, from: a[k] || 0, to: b[k] || 0 }));
+}
 // statDiff is a hero's numbers without and with an item.
 export function statDiff(data, build, cls) {
   const rest = (build.items || []).filter(c => c !== cls);
-  const a = still(data, build, rest).S, b = still(data, build, [...rest, cls]).S;
-  return SHOWN.filter(k => Math.abs((b[k] || 0) - (a[k] || 0)) > 1e-6).map(k => ({ stat: k, from: a[k] || 0, to: b[k] || 0 }));
+  return statChange(data, build, rest, [...rest, cls]);
 }
 
 // abilityValues are the numbers of one ability as its owner has them now.
@@ -104,15 +109,75 @@ export function abilityValues(unit, slot) {
 }
 
 // imbueDiff is an ability's numbers without and with an item, imbued to it where the item can be.
-export function imbueDiff(data, build, cls, slot) {
-  const rest = (build.items || []).filter(c => c !== cls);
-  const a = abilityValues(still(data, build, rest), slot), b = abilityValues(still(data, { ...build, imbue: { ...build.imbue, [cls]: slot } }, [...rest, cls]), slot);
+export function imbueDiff(data, build, cls, slot, from = (build.items || []).filter(c => c !== cls), to = [...from, cls]) {
+  const a = abilityValues(still(data, build, from), slot), b = abilityValues(still(data, { ...build, imbue: { ...build.imbue, [cls]: slot } }, to), slot);
   return Object.keys(b).filter(k => Math.abs(b[k] - (a[k] || 0)) > 1e-6).map(k => ({ name: k, from: a[k] || 0, to: b[k] }));
+}
+
+// gradeDiff is an ability's numbers with one number of its upgrades bought and with another.
+export function gradeDiff(data, build, slot, from, to) {
+  const at = n => abilityValues(still(data, { ...build, tiers: build.tiers.map((x, i) => i === slot ? n : x) }, build.items || []), slot), a = at(from), b = at(to);
+  return Object.keys(b).filter(k => Math.abs(b[k] - (a[k] || 0)) > 1e-6).map(k => ({ name: k, from: a[k] || 0, to: b[k] }));
+}
+
+// What an ability adds to a hero's damage: what one use does to a single enemy without armor,
+// everything it sets off included, or, where it works through the gun, what it adds to GUN_SECONDS
+// of shooting. Each is played with and without the ability, so whatever the items do by themselves
+// drops out.
+export const GUN_SECONDS = 10;
+function meter(data, build) {
+  const foe = plain(data), kept = new Map();
+  const play = (items, imbue, slot, gun, seed) => {
+    const sim = new Sim(data, { immortal: true, units: [{ id: "me", role: "me", ...build, items, imbue, x: 0, order: { shoot: gun, headshots: 0.25, use: true } }, { id: "foe", role: "enemy", hero: foe, level: build.level, x: 3, order: {} }] }, { quiet: true, seed });
+    const me = sim.unit("me"); for (const a of me.abilities) if (a.slot !== slot) a.spec = [];
+    for (let n = (gun ? GUN_SECONDS : 15) * 20, todo = slot >= 0 && !me.abilities[slot].spec.passive; n > 0; n--) { if (todo && sim.time >= 1) todo = !!sim.cast(me, slot); sim.step(); }
+    const own = new Set(me.items.filter(i => itemRules(i)?.active).map(i => i.cls)); // what an item does when used is its own, whenever that is
+    return Object.entries(sim.dealt.me || {}).reduce((n, [src, r]) => own.has(src) ? n : n + r.bullet + r.spirit + r.melee + r.pure, 0);
+  };
+  const without = (items, imbue, gun, seed) => { const key = [items, gun, seed].join(); if (!kept.has(key)) kept.set(key, play(items, imbue, -1, gun, seed)); return kept.get(key); };
+  return {
+    adds(items, slot, gun, imbue = build.imbue) { const seeds = gun ? [7, 21, 42] : [7], sum = seeds.reduce((n, s) => n + play(items, imbue, slot, gun, s) - without(items, imbue, gun, s), 0) / seeds.length; return sum < 0.5 ? 0 : sum; },
+    wait(items, slot, imbue = build.imbue) { const u = still(data, { ...build, imbue }, items); return u.abilities[slot].spec.passive ? 0 : u.cooldown(slot); },
+    viaGun(slot) { const { spec } = still(data, build, []).abilities[slot]; return !!spec.passive || spec.some?.(([op]) => op === "bullets") || false; },
+  };
+}
+// steady is how much more damage an ability does over time, when it is used as soon as it is ready.
+const steady = (from, to, [a, b]) => from > 0 ? to / from * (a > 0 && b > 0 ? a / b : 1) - 1 : to > 0 ? 1 : 0;
+
+// spellDamage yields, ability by ability, its damage with one set of items and with another.
+export function* spellDamage(data, build, from, to) {
+  const m = meter(data, build);
+  for (const slot of [0, 1, 2, 3]) {
+    const both = gun => [m.adds(from, slot, gun), m.adds(to, slot, gun)];
+    let gun = m.viaGun(slot), [a, b] = both(gun);
+    if (!gun && !a && !b) [a, b] = both(gun = true);
+    const cooldown = [m.wait(from, slot), m.wait(to, slot)];
+    yield { slot, gun, from: a, to: b, cooldown, steady: steady(a, b, cooldown) };
+  }
+}
+// spellRanking tries each item on one ability, bought as the shop would sell it, and yields what it
+// did to the ability's damage. Items that imbue go on that ability where they can.
+export function* spellRanking(data, build, slot, wanted) {
+  const ix = index(data), m = meter(data, build), list = data.items.filter(i => !offer(ix, build.items, i.cls).why.match(/owned|component/) && wanted(i));
+  let gun = m.viaGun(slot), from = m.adds(build.items, slot, gun);
+  if (!gun && !from) from = m.adds(build.items, slot, gun = true);
+  const was = m.wait(build.items, slot);
+  for (const item of list) {
+    const to = offer(ix, build.items, item.cls).items, on = item.imbue && imbuable(data, item, build.hero, slot) ? slot : 0, imbue = { ...build.imbue, [item.cls]: on };
+    const now = m.adds(to, slot, gun, imbue), cooldown = [was, m.wait(to, slot, imbue)];
+    yield { item, n: list.length, gun, from, to: now, amount: now - from, cooldown, steady: steady(from, now, cooldown) };
+  }
+}
+// plain is the hero whose own resistances come closest to none.
+const plains = new WeakMap();
+function plain(data) {
+  const armor = cls => { const S = new Sim(data, { units: [{ id: "u", hero: cls, level: 20 }] }).unit("u").S; return Math.abs(S.bres) + Math.abs(S.sres) + Math.abs(S.mres); };
+  return plains.get(data) ?? plains.set(data, data.heroes.map(h => [h.cls, armor(h.cls)]).reduce((a, b) => b[1] < a[1] ? b : a)[0]).get(data);
 }
 
 // score plays a scenario and adds up how it went for one unit.
 export function score(data, setup, id, seconds, seeds = [7]) {
-  const sum = { dps: 0, heal: 0, taken: 0, foes: 0, kill: 0, death: 0 };
+  const sum = { dps: 0, heal: 0, taken: 0, foes: 0, foeHeal: 0, kill: 0, death: 0 };
   for (const seed of seeds) {
     const sim = new Sim(data, setup, { quiet: true, seed }), me = sim.unit(id);
     let kill = seconds, death = seconds;
@@ -123,7 +188,7 @@ export function score(data, setup, id, seconds, seeds = [7]) {
     }
     const t = sim.totals(id), lived = Math.min(seconds, sim.time);
     sum.dps += t.damage / lived; sum.heal += t.heal / lived; sum.taken += t.taken / lived; sum.kill += kill; sum.death += death;
-    sum.foes += sim.units.filter(u => u.team !== me.team).reduce((n, u) => n + sim.totals(u.id).damage, 0) / lived;
+    for (const u of sim.units) if (u.team !== me.team) { const o = sim.totals(u.id); sum.foes += o.damage / lived; sum.foeHeal += o.heal / lived; }
   }
   for (const k in sum) sum[k] /= seeds.length;
   return sum;

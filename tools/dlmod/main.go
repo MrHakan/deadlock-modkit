@@ -54,6 +54,8 @@ Usage:
   dlmod search <words> [-hero H] [-category C]
                                search the online mod catalog (deadlockmods.app, from GameBanana)
   dlmod get <id|GameBanana URL>  download and install a mod from GameBanana
+  dlmod share [profile]        make a code of the mods that are on (or a profile's) for a friend
+  dlmod get <code>             download the mods of a friend's code and switch on exactly those
   dlmod updates                look for files uploaded to GameBanana after the ones you installed
   dlmod updates <mod>          install a mod's new file; the current one stays as a switched-off previous version
   dlmod extract <path prefix> [folder]
@@ -103,8 +105,8 @@ Usage:
   dlmod profile delete <name>  forget a profile
 
 When it is opened, dlmod asks GitHub whether a newer version is out (set DLMOD_NO_UPDATE_CHECK=1 to
-stop that); it changes nothing by itself. Otherwise only "selfupdate", "update", "search", "get" and
-"updates" (and v, u, b and g in the full-screen view), the studio's character creator, the trainer's
+stop that); it changes nothing by itself. Otherwise only "selfupdate", "update", "search", "get", "share"
+and "updates" (and v, u, b, f and g in the full-screen view), the studio's character creator, the trainer's
 page and VoiceStudio use the network, through the curl that comes with Windows 10 and later.
 .rar and .7z archives are opened with Windows' tar.exe or 7-Zip. "dlmod deps" checks for them.
 
@@ -245,7 +247,7 @@ var commands = map[string]bool{
 	"install": true, "list": true, "status": true, "on": true, "enable": true, "off": true,
 	"disable": true, "remove": true, "move": true, "updates": true, "merge": true, "split": true, "check": true, "fix": true, "upgrade": true, "attach": true, "accessory": true, "accessories": true, "animation": true, "animations": true, "painting": true, "uninstall": true, "patch": true, "repair": true,
 	"unpatch": true, "play": true, "help": true, "update": true, "profile": true, "profiles": true,
-	"search": true, "get": true, "extract": true, "model": true, "image": true, "prop": true, "effects": true, "paint": true, "skin": true, "text": true, "select": true, "icons": true, "meshy": true, "apply": true, "studio": true, "trainer": true, "pack": true, "unpack": true, "deps": true,
+	"search": true, "get": true, "share": true, "extract": true, "model": true, "image": true, "prop": true, "effects": true, "paint": true, "skin": true, "text": true, "select": true, "icons": true, "meshy": true, "apply": true, "studio": true, "trainer": true, "pack": true, "unpack": true, "deps": true,
 }
 
 // palette holds escape sequences; every field is empty when colours are off (NO_COLOR, old consoles).
@@ -482,10 +484,24 @@ func execute(ui *UI, game Game, command string, args []string, opts options) err
 	if err != nil {
 		return err
 	}
-	if command != "list" && command != "status" && command != "studio" && command != "check" && !(command == "updates" && len(args) == 0) && !(command == "attach" && (len(args) == 1 || len(args) > 0 && args[0] == "find")) && !(command == "painting" && len(args) == 0) && !((command == "accessory" || command == "accessories" || command == "animation" || command == "animations") && len(args) == 1) && command != "deps" && !(command == "paint" && opts.preview != "") && command != "skin" && gameRunning() {
+	if command != "list" && command != "status" && command != "studio" && command != "check" && !(command == "updates" && len(args) == 0) && !(command == "attach" && (len(args) == 1 || len(args) > 0 && args[0] == "find")) && !(command == "painting" && len(args) == 0) && !((command == "accessory" || command == "accessories" || command == "animation" || command == "animations") && len(args) == 1) && command != "deps" && command != "share" && !(command == "paint" && opts.preview != "") && command != "skin" && gameRunning() {
 		return errRunning
 	}
+	if command == "get" || command == "install" { // a friend's code works wherever a mod does
+		set, found, err := findCode(strings.Join(args, " "))
+		if found && err == nil {
+			if err := store.receive(ui, set); err != nil {
+				return err
+			}
+			return ensurePatched(ui, game)
+		}
+		if found && command == "get" {
+			return err
+		}
+	}
 	switch command {
+	case "share":
+		return shareCommand(ui, store, args)
 	case "list", "status":
 		return showStatus(ui, game, store)
 	case "install":
@@ -851,7 +867,7 @@ func menu(ui *UI, game Game) int {
 		var failure error
 		switch choice {
 		case "1":
-			if file := ui.ask("Drag the mod file into this window, then press Enter: "); file != "" {
+			if file := ui.ask("Drag the mod file into this window (or paste a friend's code), then press Enter: "); file != "" {
 				failure = execute(ui, game, "install", []string{file}, options{})
 			}
 		case "2", "3":

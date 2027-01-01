@@ -131,9 +131,14 @@ export const ABILITIES = {
       if (need && row.hits >= need) { row.hits = 0; pay(k, k.to, k.v("ProcDamage")); }
     },
   }),
-  ability_bullet_flurry: aoe("Radius", ["buff", "AbilityDuration", "BonusFireRate", "WeaponDamageBonus", "EvasionPercent"], ["endless", 1, "AbilityDuration"], ["run", (k, foes) => {
-    const every = 1 / k.me.S.rps, dur = k.v("AbilityDuration");
-    for (let t = 0; t < dur; t += every) k.sim.after(t, () => { const near = k.sim.near(k.me, k.v("Radius"), k.sim.enemiesOf(k.me)); if (near.length && k.me.alive && !k.me.stops("shoot")) k.sim.shot(k.me, near[Math.floor(k.sim.random() * near.length)]); });
+  ability_bullet_flurry: aoe("Radius", ["buff", "AbilityDuration", "BonusFireRate", "WeaponDamageBonus", "EvasionPercent"], ["endless", 1, "AbilityDuration"], ["run", k => { // shots at the gun's own pace, which the dance itself quickens; only being stopped by others ends them
+    const end = k.sim.time + k.v("AbilityDuration"); let at = k.sim.time;
+    const shoot = () => {
+      const me = k.me, near = k.sim.near(me, k.v("Radius"), k.sim.enemiesOf(me));
+      if (near.length && me.alive && !me.stops("act") && !me.has("disarm") && !me.has("curse")) k.sim.shot(me, near[Math.floor(k.sim.random() * near.length)]);
+      at += 1 / me.S.rps; if (at < end) k.sim.after(at - k.sim.time, shoot);
+    };
+    k.sim.after(0, shoot);
   }], ["self", "busy", "AbilityDuration"]),
   // Holliday
   ability_explosive_barrel: enemy(["wait", 0.6], ["around", "Radius"], ["hit", "ImpactDamage"], ["dot", "DPS", "BurnDuration"], ["lift", 0.4]),

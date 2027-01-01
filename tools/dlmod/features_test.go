@@ -346,8 +346,8 @@ func TestProfilesInTheFullScreenView(t *testing.T) {
 	store, _ := openStore(game.Game)
 	installVPK(t, game, store, "Alpha", "sounds/alpha.vsnd_c")
 	installVPK(t, game, store, "Bravo", "sounds/bravo.vsnd_c")
-	// f opens the dialog; Down + Enter picks "Save the mods that are on now…"; then type a name.
-	ui := newTestTUI(t, game.Game, "\x1b[B", "\r")
+	// f opens the dialog; without profiles "Save the mods that are on now…" comes first; then type a name.
+	ui := newTestTUI(t, game.Game, "\r")
 	ui.handle([]byte("f"))
 	if ui.mode != modePrompt || ui.purpose != "profile" {
 		t.Fatalf("expected the profile name prompt, mode %d purpose %q", ui.mode, ui.purpose)

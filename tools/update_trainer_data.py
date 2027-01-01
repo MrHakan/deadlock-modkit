@@ -1,4 +1,6 @@
-"""Write the item trainer's data (tools/dlmod/trainer/data.json) for an explicit client version.
+"""Write the item trainer's data (tools/dlmod/trainer/data.json) for an explicit client version, and
+keep what the items were before it (history.json), for the trainer's comparison of an item with
+its older self.
 
 Heroes, guns, abilities and shop items with every value the trainer's simulation reads, in English
 and Turkish, from the same deadlock-api catalog as update_catalog.py. Texts lose their HTML; values
@@ -9,11 +11,13 @@ import json
 import re
 from pathlib import Path
 import tempfile
+from urllib.request import Request, urlopen
 
-from update_catalog import CATEGORIES, fetch, seasonal
+from update_catalog import API, CATEGORIES, fetch, seasonal
 
 ASSETS = "https://assets-bucket.deadlock-api.com/assets-api-res/"
 OUTPUT = Path(__file__).resolve().parent / "dlmod" / "trainer" / "data.json"
+KEEP = 10  # patches in history.json
 INCH = 0.0254  # the guns' ranges are in game units, one inch each
 
 # How a value grows, by the game's name for the stat: a stat it adds a share of, or a stat that
@@ -55,6 +59,12 @@ def text(html):
     plain = re.sub(r"<[^>]*>", "", plain).replace("&nbsp;", " ").replace("&amp;", "&")
     plain = re.sub(r"\s+", " ", plain).strip()
     return re.sub(r"\s+([.,;:])", r"\1", plain)
+
+
+def marks(html):
+    """The phrases a tooltip sets in bold, in their order; one it sets small starts with "~"."""
+    found = re.findall(r'<span class="(highlight|inline-attribute-label|diminish)[^"]*">(.*?)</span>', re.sub(r"<svg.*?</svg>", "", html or "", flags=re.S), flags=re.S)
+    return [("~" if kind == "diminish" else "") + text(words) for kind, words in found if text(words)]
 
 
 def image(url):
@@ -138,10 +148,19 @@ def item(english, turkish, labels):
             names = [name for key in ("elevated_properties", "important_properties", "properties")
                      for name in block.get(key) or []]
             said = text(block.get("loc_string"))
+            # The values the tooltip puts in boxes; a state, like Stunned, is its two names and has no value.
+            states = {state["name"]: [state["localized_name"]] for state in block.get("important_properties_with_icon") or []}
+            for state in translated[0].get("important_properties_with_icon") or []:
+                if state["name"] in states:
+                    states[state["name"]].append(state["localized_name"])
+            boxes = [states.get(name, name) for name in block.get("important_properties") or []]
+            bold = [marks(row.get("loc_string")) for row in (block, translated[0])]
             sections.append([section.get("section_type") or "passive", said,
-                             text(translated[0].get("loc_string")) or said, list(dict.fromkeys(names))])
+                             text(translated[0].get("loc_string")) or said,
+                             list(dict.fromkeys(name for name in names if name not in states)),
+                             *([boxes, bold] if boxes or any(bold) else [])])
     known = properties(english["properties"], turkish["properties"], labels)
-    innate = {name for kind, _, _, names in sections if kind == "innate" for name in names}
+    innate = {name for kind, _, _, names, *_ in sections if kind == "innate" for name in names}
     for name in innate & known.keys():
         known[name]["i"] = 1  # listed as a plain stat of the item
     row = {"id": english["id"], "cls": english["class_name"], "name": [english["name"], turkish["name"]],
@@ -155,7 +174,55 @@ def item(english, turkish, labels):
     return row
 
 
-def ability(english, turkish, labels):
+def states(catalogs):
+    """What the game calls a state such as Stunned in a box, by the box's name: {name: [English, Turkish]}."""
+    out = {"StatusEffectSleep": ["Sleep", "Uyku"]}  # the one that only ever shows its picture
+    for at, rows in enumerate(catalogs):
+        for row in rows:
+            for section in (row.get("tooltip_details") or {}).get("info_sections") or []:
+                for block in section.get("properties_block") or []:
+                    for box in block.get("properties") or []:
+                        if box.get("status_effect_name"):
+                            out.setdefault(box["important_property"], [""] * len(catalogs))[at] = box["status_effect_name"]
+            for section in row.get("tooltip_sections") or []:
+                for block in section.get("section_attributes") or []:
+                    for box in block.get("important_properties_with_icon") or []:
+                        out.setdefault(box["name"], [""] * len(catalogs))[at] = box["localized_name"]
+    return {name: [words[0], words[1] or words[0]] for name, words in out.items() if words[0]}
+
+
+def card(english, turkish, named):
+    """An ability's card in the game: [[English, Turkish, bold, [[English, Turkish, boxes]], values, needs], ...].
+
+    A box is a property, or [English, Turkish, property or ""] for a state and how long it lasts. What a section
+    needs is a property that an upgrade has to bring first; most need none."""
+    sections, other = [], (turkish.get("tooltip_details") or {}).get("info_sections") or []
+    for index, section in enumerate((english.get("tooltip_details") or {}).get("info_sections") or []):
+        same, blocks = other[index] if index < len(other) else {}, []
+        for at, block in enumerate(section.get("properties_block") or []):
+            heads = (same.get("properties_block") or [])[at:at + 1] or [{}]
+            boxes = []
+            for box in block.get("properties") or []:
+                name = box.get("important_property")
+                if name in named:
+                    boxes.append([*named[name], box.get("status_effect_value") if box.get("show_property_value") else ""])
+                elif name:
+                    boxes.append(name)
+            if boxes:
+                blocks.append([text(block.get("loc_string")), text(heads[0].get("loc_string")) or text(block.get("loc_string")), boxes])
+        said = text(section.get("loc_string"))
+        row = [said, text(same.get("loc_string")) or said, [marks(part.get("loc_string")) for part in (section, same)],
+               blocks, section.get("basic_properties") or []]
+        if section.get("property_upgrade_required"):
+            row.append(section["property_upgrade_required"])
+        sections.append(row)
+    if sections:
+        return sections
+    said = (english.get("description") or {}).get("desc"), (turkish.get("description") or {}).get("desc")
+    return [[text(said[0]), text(said[1]) or text(said[0]), [marks(part) for part in said], [], []]]
+
+
+def ability(english, turkish, labels, named):
     upgrades = []
     for tier in english.get("upgrades") or []:
         changes = []
@@ -172,7 +239,7 @@ def ability(english, turkish, labels):
     described, translated = english.get("description") or {}, turkish.get("description") or {}
     behaviours = {b.removeprefix("CITADEL_ABILITY_BEHAVIOR_").lower() for b in english.get("behaviours") or []}
     return {"cls": english["class_name"], "name": [english["name"], turkish["name"]],
-            "text": [text(described.get("desc")), text(translated.get("desc")) or text(described.get("desc"))],
+            "text": card(english, turkish, named),
             "tiers": [[text(described.get(f"t{n}_desc")), text(translated.get(f"t{n}_desc"))] for n in (1, 2, 3)],
             "img": image(english.get("image_webp")),
             "is": sorted(behaviours & {"channelled", "projectile", "movement", "flying", "can_heal_players", "no_target"}),
@@ -210,6 +277,9 @@ def hero(english, turkish, by_class):
                         for name, row in (english.get("scaling_stats") or {}).items()},
             "gun": gun(by_class[kit["weapon_primary"]]), "abilities": abilities,
             "color": (english.get("colors") or {}).get("ui") or [200, 200, 200],
+            "tags": [list(pair) for pair in zip(english.get("tags") or [], turkish.get("tags") or english.get("tags") or [])],
+            "tall": image(images.get("top_bar_vertical_image_webp")), "logo": image(images.get("name_image")),
+            "back": image(images.get("background_image_webp")),
             "card": image(images.get("icon_hero_card_webp")), "icon": image(images.get("icon_image_small_webp")),
             "model": image((english.get("models") or {}).get("hero_select"))}
 
@@ -239,17 +309,68 @@ def assemble(version, items, heroes):
     turkish_heroes = {row["id"]: row for row in heroes[1]}
     roster = [hero(row, turkish_heroes[row["id"]], by_class) for row in heroes[0]]
     roster = sorted(filter(None, roster), key=lambda row: row["name"][0])
-    abilities = {}
+    abilities, named = {}, states(items)
     for row in roster:
         for name in row["abilities"]:
             english = by_class[name]
-            abilities[name] = ability(english, turkish.get(english["id"], english), labels)
+            abilities[name] = ability(english, turkish.get(english["id"], english), labels, named)
     if not shop_items or not roster:
         raise ValueError("deadlock-api returned no items or no heroes")
     bonuses = heroes[0][0]["cost_bonuses"]
     return {"clientVersion": version, "assets": ASSETS, "labels": labels.rows, "levels": levels(heroes[0]),
             "investment": {slot: [[row["gold_threshold"], number(row["bonus"])] for row in bonuses[slot]] for slot in CATEGORIES},
             "items": shop_items, "heroes": roster, "abilities": abilities}
+
+
+def differences(old, new):
+    """What the items of the old data had that the new data's do not: {class: {cost, props}}, with the
+    old values alone. None stands for a property the old item did not have. A change no tooltip names
+    (a sound's pitch) or a new tooltip over the same values is none."""
+    before, out = {row["cls"]: row for row in old["items"]}, {}
+    for row in new["items"]:
+        was = before.get(row["cls"])
+        if not was:
+            continue
+        props = {}
+        for name in [*was["props"], *(name for name in row["props"] if name not in was["props"])]:
+            a, b = was["props"].get(name), row["props"].get(name)
+            if "l" not in (a or b) or (a and b and all(a.get(key) == b.get(key) for key in "vst")):
+                continue
+            if a and b:
+                props[name] = {key: a[key] for key in "vst" if key in a}
+            else:  # its label may be gone from the new data too, so it comes along
+                props[name] = a and {**a, "l": old["labels"][a["l"]]}
+        entry = {**({"cost": was["cost"]} if was["cost"] != row["cost"] else {}), **({"props": props} if props else {})}
+        if entry:
+            out[row["cls"]] = entry
+    return out
+
+
+def remember(history, old, new, date):
+    """history with the step from old to new put first: {"patches": [{build, date, items}]}, newest first."""
+    changed = differences(old, new) if old["clientVersion"] < new["clientVersion"] else {}
+    step = [{"build": new["clientVersion"], "date": date, "items": changed}] if changed else []
+    return {"patches": (step + history["patches"])[:KEEP]}
+
+
+def released(version):
+    """The day a build came out, as 2026-12-19; empty when it cannot be told, for the page to say the build."""
+    request = Request(f"{API}/steam-info?client_version={version}", headers={"User-Agent": "deadlock-counter-intelligence"})
+    try:
+        with urlopen(request, timeout=30) as response:
+            return json.load(response)["version_datetime"][:10]
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        print(f"Warning: no date for build {version}: {error}")
+        return ""
+
+
+def write_history(path, history):
+    """One item a line, like the data."""
+    def dump(value):
+        return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+    patches = [f'{{"build":{p["build"]},"date":{dump(p["date"])},"items":{{\n'
+               + ",\n".join(f"{dump(k)}:{dump(v)}" for k, v in p["items"].items()) + "\n}}" for p in history["patches"]]
+    path.write_text('{"patches":[' + ",\n".join(patches) + "]}\n", encoding="utf-8")
 
 
 def write(path, data):
@@ -278,7 +399,15 @@ def main():
     try:
         items = [fetch("items", args.client_version, language) for language in ("english", "turkish")]
         heroes = [fetch("heroes", args.client_version, language, only_active="true") for language in ("english", "turkish")]
-        write(args.output, assemble(args.client_version, items, heroes))
+        data = assemble(args.client_version, items, heroes)
+        past = args.output.with_name("history.json")
+        history = json.loads(past.read_text(encoding="utf-8")) if past.exists() else {"patches": []}
+        if args.output.exists():
+            old = json.loads(args.output.read_text(encoding="utf-8"))
+            if old["clientVersion"] < args.client_version and differences(old, data):
+                history = remember(history, old, data, released(args.client_version))
+        write(args.output, data)
+        write_history(past, history)
     except (ValueError, OSError, KeyError, TypeError) as error:
         parser.exit(1, f"Trainer data update failed: {type(error).__name__}: {error}\n")
 

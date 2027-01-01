@@ -1,6 +1,6 @@
 # <img src="../tools/dlmod/trainer/icon.svg" width="36" height="36" align="top" alt=""> dlmod
 
-`dlmod` is the program of Deadlock Modkit, which is the name its window, its pages and Windows show. It is a 12 MB program in [`tools/dlmod`](../tools/dlmod). It uses only Go's standard library and has no installer or background service. It finds Deadlock through Steam, copies mods into `game/citadel/addons` under free `pakNN_dir.vpk` names, and edits `gameinfo.gi` so the game loads that folder. It works with any VPK mod and installs `.zip`, `.rar` and `.7z` downloads. It goes online to look for its own updates when it opens, and otherwise only when you browse or download mods or update the HUD (and, when you use them, for the character creator and a VoiceStudio of your own), through the `curl` that comes with Windows 10 and later, which keeps dlmod half the size it would be with its own HTTPS code. `.rar` and `.7z` archives are opened with the `tar.exe` that also comes with Windows (or 7-Zip, if installed). `dlmod deps`, or the studio's Setup tab, checks for each of these and says where to get what is missing.
+`dlmod` is the program of Deadlock Modkit, which is the name its window, its pages and Windows show. It is a 12 MB program in [`tools/dlmod`](../tools/dlmod). It uses only Go's standard library and has no installer or background service. It finds Deadlock through Steam, copies mods into `game/citadel/addons` under free `pakNN_dir.vpk` names, and edits `gameinfo.gi` so the game loads that folder. It works with any VPK mod and installs `.zip`, `.rar` and `.7z` downloads. It goes online to look for its own updates when it opens, and otherwise only when you browse, download or share mods or update the HUD (and, when you use them, for the character creator and a VoiceStudio of your own), through the `curl` that comes with Windows 10 and later, which keeps dlmod half the size it would be with its own HTTPS code. `.rar` and `.7z` archives are opened with the `tar.exe` that also comes with Windows (or 7-Zip, if installed). `dlmod deps`, or the studio's Setup tab, checks for each of these and says where to get what is missing.
 
 It also builds mods of its own: [custom characters](custom-characters.md) (models, hero select screens, cards, icons, ability models, effects, text) and custom sounds, including a hero's voice lines said in another voice.
 
@@ -23,7 +23,7 @@ The selected mod, *Big Numbers HUD*, changes the same file as the Counter Intell
 | `g` | Look on GameBanana for files uploaded after the ones you installed; `G` installs the selected mod's new file |
 | `c` | Check the mods against the installed game build, then offer to repair them and update older hero models |
 | `d` | Delete the selected mod, after a confirmation |
-| `f` | Profiles: switch to a saved set of mods, save the mods that are on now, or delete a profile |
+| `f` | Profiles: switch to a saved set of mods, save the mods that are on now, or delete a profile. [Sharing mods](#sharing-mods-with-a-friend) is here too. |
 | `v` | Update dlmod itself (see [Updating dlmod](#updating-dlmod)) |
 | `u` | Download the Counter Intelligence HUD for your game build and replace the old one (asks first) |
 | `r` | Repair `gameinfo.gi` after a game update |
@@ -51,6 +51,18 @@ The selected mod's preview is drawn in the terminal. dlmod draws pictures itself
 dlmod starts with kitty in kitty and Ghostty and sixel in WezTerm and foot. Elsewhere it starts with blocks and asks the terminal which graphics it draws (its device attributes). Windows Terminal 1.22 and later answer that they draw sixel, and previews switch to full resolution on their own. `v` (or `Space`) shows a big preview that fills the screen, which makes block pictures much sharper; a smaller terminal font gives more cells and sharper blocks too. Set `DLMOD_IMAGES=sixel` (or `blocks`, `kitty`, `off`) to choose a mode. Previews are cached in `game/dlmod/catalog/previews`.
 
 ![dlmod's big preview (v) of the same skin in sixel](images/dlmod-preview.png)
+
+## Sharing mods with a friend
+
+Press `f` and pick **Share the mods that are on now**. dlmod makes one line of text that starts with `DLMOD` and copies it. Send it to a friend. They paste it into their dlmod window, see which mods it has and how much there is to download, and get the same mods in the same load order.
+
+- The code holds no mod files. It names the exact file of each mod on GameBanana, and dlmod downloads it from there, also when the author has archived it for a newer one. It is short enough for one Discord message.
+- The Counter Intelligence HUD and Olde chat come from this project's releases, in the version for your friend's game build.
+- Mods that did not come from GameBanana through dlmod cannot be downloaded: your own skins and sounds, or files you dropped on the window. Your friend sees their names. If you send the file, they install it and use the code again, which then finds it. If such a mod is on GameBanana, install it once from there (`b` or `dlmod get`), and it is in your next code.
+- Your friend's own mods stay. The ones not in the code are switched off, and a profile called *Before …* switches back to them.
+- A merged mod is shared as the mods it was made from.
+
+`dlmod share` and `dlmod get <code>` do the same from a command line.
 
 ## Replacing sounds
 
@@ -181,6 +193,7 @@ Offline, the check is silent. `DLMOD_NO_UPDATE_CHECK=1` in the environment turns
 | `dlmod search <words> [-hero H] [-category C]` | Search the online catalog, for example `dlmod search -hero wraith` or `dlmod search catgirl`. |
 | `dlmod get <id or GameBanana address>` | Download and install a mod, for example `dlmod get https://gamebanana.com/mods/634614`. |
 | `dlmod profile save <name>` / `use <name>` / `delete <name>` | Remember which mods are on, switch on exactly that set later (everything else is switched off, not deleted), or forget a profile. `dlmod profile` lists them. |
+| `dlmod share [profile]` / `dlmod get <code>` | Make a [code](#sharing-mods-with-a-friend) of the mods that are on, or of a profile's, and install the mods of a friend's code. |
 | `dlmod extract <path> [folder]` | Copy files out of the game's archive, for example `dlmod extract models/heroes_staging/haze`. |
 | `dlmod studio`, or drop a model on dlmod | Open the model studio to put a `.glb`, `.gltf` or `.obj` model on a hero, and to paint skins, wear accessories and change animations. |
 | `dlmod trainer` | Open the [item trainer](trainer.md): try items on any hero in your browser, without the game. |

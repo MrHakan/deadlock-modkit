@@ -112,10 +112,11 @@ func splitPaste(data []byte) (typed []byte, pasted string, ok bool) {
 }
 
 // looksPasted recognises a dropped file in consoles without bracketed paste: several characters
-// in one burst that contain a path separator. Nobody types that fast.
+// in one burst that contain a path separator, or a friend's code. Nobody types that fast.
 func looksPasted(data []byte) bool {
 	text := strings.TrimRight(string(data), "\r\n")
-	return len(text) >= 3 && !strings.ContainsAny(text, "\x1b\x03") && strings.ContainsAny(text, `\/`)
+	return len(text) >= 3 && !strings.ContainsAny(text, "\x1b\x03") &&
+		(strings.ContainsAny(text, `\/`) || len(text) > 20 && strings.HasPrefix(text, codePrefix))
 }
 
 // droppedFiles turns pasted text into file paths. Windows quotes dropped paths that contain
@@ -240,6 +241,7 @@ const (
 	modeQuestion
 	modeBrowse
 	modeSounds
+	modeShare
 )
 
 const (
@@ -267,7 +269,7 @@ type tui struct {
 
 	selected, top int
 	mode          int
-	purpose       string // what the text prompt is for: "install" or "profile"
+	purpose       string // what the text prompt is for: "install", "profile", "code" or "sound"
 	profile       string // the profile whose mods are exactly the ones switched on
 	input         []rune
 	question      string
@@ -285,8 +287,9 @@ type tui struct {
 	previewDone chan previewResult
 	loadImage   func(string) (image.Image, error) // tests replace the download
 	imageAt     imageArea
-	under       int      // the mode a question or the help screen covers
-	studioURL   string   // the model studio, once m started it
+	under       int    // the mode a question or the help screen covers
+	studioURL   string // the model studio, once m started it
+	shared      sharedCode
 	latest      *release // a newer dlmod, once the check at the start found one
 	restart     bool     // dlmod was updated and must start again
 
@@ -443,6 +446,18 @@ func (t *tui) paste(text string) {
 	if t.mode != modeList && t.mode != modePrompt {
 		return
 	}
+	if set, found, err := findCode(text); found && err == nil {
+		t.receive(set)
+		return
+	} else if found && strings.HasPrefix(strings.TrimSpace(text), codePrefix) {
+		t.notes = nil
+		t.note(toneBad, err.Error())
+		return
+	}
+	if t.mode == modePrompt && t.purpose == "code" {
+		t.input = append(t.input, []rune(strings.TrimSpace(text))...)
+		return
+	}
 	files := droppedFiles(text)
 	ready := len(files) > 0
 	for _, file := range files {
@@ -472,6 +487,9 @@ func (t *tui) press(k key) bool {
 			t.mode = modeSounds
 		}
 		t.under = modeList
+		return false
+	case modeShare:
+		t.mode = modeList
 		return false
 	case modeBrowse:
 		if k.name == "char" && (k.r == '?' || k.r == 'h') && !t.browse.typing {
@@ -503,6 +521,20 @@ func (t *tui) press(k key) bool {
 						}
 						return err
 					})
+				}
+				return false
+			}
+			if t.purpose == "code" {
+				text := string(t.input)
+				t.mode, t.input, t.notes = modeList, nil, nil
+				set, found, err := findCode(text)
+				switch {
+				case found && err == nil:
+					t.receive(set)
+				case found:
+					t.note(toneBad, err.Error())
+				case strings.TrimSpace(text) != "":
+					t.note(toneBad, "That is not a code. A code starts with "+codePrefix+"; copy all of it.")
 				}
 				return false
 			}
@@ -861,8 +893,8 @@ func (t *tui) updateProgram() bool {
 	return true
 }
 
-// profiles lists the saved profiles: Enter switches to one, d deletes it, and the last option
-// saves the mods that are on now under a new name.
+// profiles lists the saved profiles: Enter switches to one and d deletes it. The options after them
+// save the mods that are on now under a new name, make a code of them, and take a friend's code.
 func (t *tui) profiles() {
 	names := t.store.profileNames()
 	options := make([]string, 0, len(names)+1)
@@ -873,7 +905,8 @@ func (t *tui) profiles() {
 		}
 		options = append(options, label)
 	}
-	options = append(options, "Save the mods that are on now as a new profile…")
+	options = append(options, "Save the mods that are on now as a new profile…",
+		"Share the mods that are on now: make a code for a friend", "Use a friend's code…")
 	restore := t.ask("Profiles: Enter switches to the selected profile, d deletes it.", options)
 	defer restore()
 	for {
@@ -903,11 +936,80 @@ func (t *tui) profiles() {
 			restore()
 			t.mode, t.purpose, t.input, t.notes = modePrompt, "profile", nil, nil
 			return
+		case k.name == "enter" && t.choice == len(names)+1:
+			restore()
+			t.share()
+			return
+		case k.name == "enter" && t.choice == len(names)+2:
+			restore()
+			t.mode, t.purpose, t.input, t.notes = modePrompt, "code", nil, nil
+			return
 		case k.name == "enter":
 			name := names[t.choice]
 			restore()
 			t.act(func() error { return t.store.useProfile(t, name) })
 			return
+		}
+	}
+}
+
+// sharedCode is what the sharing screen shows.
+type sharedCode struct {
+	text    string
+	online  int
+	offline []string
+	copied  bool
+}
+
+// share makes a code of the mods that are on and shows it.
+func (t *tui) share() {
+	t.notes = nil
+	t.busy = "Looking up where your mods came from…"
+	t.render()
+	code, online, offline, err := t.store.shareMods("")
+	t.busy = ""
+	if err != nil {
+		t.note(toneBad, err.Error())
+		return
+	}
+	t.shared = sharedCode{code, online, offline, copyText(code) == nil}
+	t.mode = modeShare
+}
+
+// receive installs the mods of a friend's code.
+func (t *tui) receive(set sharedSet) {
+	t.mode, t.input = modeList, nil
+	t.act(func() error {
+		t.busy = "Looking up the mods of this code…"
+		t.render()
+		if err := t.store.receive(t, set); err != nil {
+			return err
+		}
+		return ensurePatched(t, t.game)
+	})
+}
+
+func (t *tui) drawShare(c *canvas) {
+	p := t.p
+	c.line(seg{fmt.Sprintf(" A code for %s", plural(t.shared.online, "%d mod", "%d mods")), p.bold})
+	c.blank()
+	for code := t.shared.text; code != ""; { // over several lines; findCode puts them together again
+		n := min(len(code), c.width-2)
+		c.line(seg{" " + code[:n], p.cyan})
+		code = code[n:]
+	}
+	c.blank()
+	tell := "Select the code to copy it, and send it to your friend."
+	if t.shared.copied {
+		tell = "It is copied. Send it to your friend."
+	}
+	for _, line := range wrap(tell+" They open "+appName+", paste it into the window, and get the same mods in the same order.", c.width-2) {
+		c.line(seg{" " + line, ""})
+	}
+	if len(t.shared.offline) > 0 {
+		c.blank()
+		for _, line := range wrap(offlineNote(t.shared.offline), c.width-2) {
+			c.line(seg{" " + line, p.yellow})
 		}
 	}
 }
@@ -1030,6 +1132,7 @@ func (t *tui) waitKey() (key, bool) {
 func (t *tui) ask(question string, options []string) func() {
 	saved := t.mode
 	t.under = saved
+	t.busy = "" // it is the person's turn
 	t.mode, t.question, t.options, t.choice = modeQuestion, question, options, 0
 	done := false
 	return func() {
@@ -1217,6 +1320,8 @@ func (t *tui) lines() []string {
 	switch {
 	case t.mode == modeHelp:
 		t.drawHelp(middle)
+	case t.mode == modeShare:
+		t.drawShare(middle)
 	case t.showingBrowser():
 		t.drawBrowse(middle, room)
 		t.imageAt.row += len(top.lines)
@@ -1438,6 +1543,8 @@ func (t *tui) drawBottom(c *canvas, compact bool) {
 	case modePrompt:
 		if t.purpose == "profile" {
 			c.line(seg{" Name for the new profile (the mods that are on now):", p.bold})
+		} else if t.purpose == "code" {
+			c.line(seg{" Paste the code your friend sent you:", p.bold})
 		} else if t.purpose == "sound" && t.sounds != nil {
 			c.line(seg{" Replace " + filepath.Base(t.sounds.replacing) + ": drag a .wav or .mp3 file into this window, or type its path.", p.bold})
 		} else {
@@ -1487,7 +1594,7 @@ func (t *tui) drawBottom(c *canvas, compact bool) {
 		if t.purpose == "profile" {
 			hints[0][1] = "save"
 		}
-	case modeHelp:
+	case modeHelp, modeShare:
 		hints = [][2]string{{"any key", "back"}}
 	case modeBrowse:
 		hints = t.browseHints()
@@ -1576,7 +1683,7 @@ func (t *tui) drawHelp(c *canvas) {
 		{"i", "install a mod; dragging a .zip, .rar, .7z or .vpk file into the window works too"},
 		{"d  Delete", "delete the selected mod"},
 		{"[  ]", "load the selected mod earlier or later; when mods change the same file, the earlier one wins"},
-		{"f", "profiles: switch between saved sets of mods, or save the current one"},
+		{"f", "profiles: switch between saved sets of mods, or save the current one; share it with a friend as a code"},
 		{"g  G", "ask GameBanana for new files of your downloaded mods (↑ marks them); G installs the selected mod's"},
 		{"u", "download the Counter Intelligence HUD for your game build"},
 		{"v", "update " + appName + " itself (this is " + version + ")"},

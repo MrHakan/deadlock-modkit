@@ -28,6 +28,7 @@ Read this before you change the repository. People should read [README.md](READM
 | Command line, help text | `tools/dlmod/main.go` |
 | Terminal UI, keys | `tools/dlmod/tui.go`; online browser: `browse.go`, `catalog.go`, `preview.go` |
 | Install, switch, remove mods | `mods.go`, `archive.go`, `vpk.go`, `loadorder.go`, `merge.go`, `profiles.go` |
+| Codes that share mods with a friend | `share.go` |
 | `gameinfo.gi` patch | `gameinfo.go` |
 | Checks and repairs after a game update | `checkmods.go`, `modelupdate.go` |
 | Self-update, HUD update | `selfupdate.go`, `update.go` |
@@ -36,8 +37,9 @@ Read this before you change the repository. People should read [README.md](READM
 | Animations | `animation.go`, `source2/anim.go`, `clipwrite.go` |
 | Sounds, voice lines | `sounds.go`, `voicestudio.go`, `studio_voices.go`, `source2/sound.go` |
 | Meshy character creator | `creator*.go`, `meshy_client.go`, `workspace*.go` (off with build tag `nomeshy`) |
-| Trainer rules | `trainer/engine.mjs`; items: `items.mjs`; hero abilities: `abilities.mjs`; scenes: `scenarios.mjs` |
-| Trainer page | `trainer/app.mjs`, `view.mjs`, `sound.mjs`, `trainer.css`; its own text, English and Turkish: `text.mjs` |
+| Trainer rules | `trainer/engine.mjs`; items: `items.mjs`; hero abilities: `abilities.mjs`; scenes: `scenarios.mjs`; shop rules and investments: `shop.mjs`; items before a patch: `patches.mjs` |
+| Trainer links (*Share*), trainer on the web | `trainer/share.mjs`; `.github/workflows/pages.yml` |
+| Trainer page | `trainer/app.mjs`, `view.mjs`, `sound.mjs`, `roster.mjs` (hero select), `icons.mjs`, `tips.mjs`, `trainer.css`; its own text, English and Turkish: `text.mjs` |
 | HUD suggestions | `src/engine.js` (logic, no Panorama), `src/observer.js` (reads the game's panels), `src/hud.js` (draws) |
 | Counter picks | `src/counters.json` (edited by hand) |
 | HUD text, English and Turkish | `src/text.json`; English item tags are in `src/counters.json` |
@@ -52,7 +54,7 @@ Paths without a folder are in `tools/dlmod/`.
 | `src/catalog.json` | `tools/update_catalog.py <build>` |
 | `src/stats.json`, `docs/counter-data.md` | `tools/update_counter_stats.py` |
 | `src/patches.json` | `tools/patch_notes.py` |
-| `tools/dlmod/trainer/data.json` | `tools/update_trainer_data.py <build>` |
+| `tools/dlmod/trainer/data.json`, `history.json` (items before each patch) | `tools/update_trainer_data.py <build>` |
 | `tools/dlmod/trainer/sounds.json` | `tools/update_trainer_sounds.py <build>` |
 | `tools/dlmod/hero_abilities.go` | `go run ./internal/genabilities <build>` in `tools/dlmod` |
 | `tools/dlmod/trainer/icon.svg`, `rsrc_windows_amd64.syso` | `go run ./winres` in `tools/dlmod` |
@@ -126,6 +128,9 @@ It stops when the live game build is not `clientVersion`. Every release shows a 
 - deadlock-api marks free event items as shopable with a price. `seasonal()` in `tools/update_catalog.py` leaves them out.
 - `src/counters.json` also drives the "enemy bought an item against you" alerts, so removing a pick removes an alert.
 - Internal hero names differ from the shown ones (`hero_atlas` is Abrams, `hero_gigawatt` is Seven). See `tools/dlmod/heroes.go`.
+
+- A push made by a workflow starts no other workflow, so `game-update.yml` starts `release.yml` and `pages.yml` itself.
+- Trainer links (`trainer/share.mjs`) are kept by people: add fields at the end, never change what one means.
 
 ## Documentation style
 

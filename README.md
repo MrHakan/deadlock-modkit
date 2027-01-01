@@ -37,11 +37,13 @@ On Linux, use [dlmod-linux-amd64](https://github.com/MrHakan/deadlock-modkit/rel
 
 See all your mods in one list. `Space` switches one on or off, `d` deletes it and `?` shows every key. [Guide](docs/dlmod.md)
 
+**Play with the same mods as a friend:** press `f`, pick *Share* and send them the code. They paste it into their window and get the same mods.
+
 ![The list of installed mods, three on and one off](docs/images/mod-list.png)
 
 ### Item trainer
 
-Try any item on any hero in your browser, without starting the game. Press `t`. [Guide](docs/trainer.md)
+Try any item on any hero in your browser, without starting the game. Press `t`, or [open it on the web](https://mrhakan.github.io/deadlock-modkit/) with nothing to install. *Share* gives you a link to your build. [Guide](docs/trainer.md)
 
 ![Haze trying Tesla Bullets on three enemies](docs/images/trainer.png)
 

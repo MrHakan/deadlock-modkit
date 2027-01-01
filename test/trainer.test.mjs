@@ -5,17 +5,23 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { ABILITIES } from "../tools/dlmod/trainer/abilities.mjs";
-import { STATUS, Sim, imbuable, imbueSlot, investment, itemRules, itemState } from "../tools/dlmod/trainer/engine.mjs";
+import { STATUS, Sim, TICK, imbuable, imbueSlot, index, investment, itemRules, itemState } from "../tools/dlmod/trainer/engine.mjs";
 import { ITEMS } from "../tools/dlmod/trainer/items.mjs";
-import { facts, imbueDiff, score, statDiff, withItem } from "../tools/dlmod/trainer/probe.mjs";
+import { facts, gradeDiff, imbueDiff, score, spellDamage, spellRanking, statChange, statDiff, withItem } from "../tools/dlmod/trainer/probe.mjs";
+import { ART, LINE_ICONS, iconButton } from "../tools/dlmod/trainer/icons.mjs";
+import { beside, called } from "../tools/dlmod/trainer/roster.mjs";
+import { ACTIVES, SLOTS, components, invested, isActive, offer, pointsSpent, souls } from "../tools/dlmod/trainer/shop.mjs";
+import { EDGE, rush, steer } from "../tools/dlmod/trainer/motion.mjs";
 import { moves } from "../tools/dlmod/trainer/moves.mjs";
+import { bundled, changed, past, span, withOld } from "../tools/dlmod/trainer/patches.mjs";
 import { SCENARIOS } from "../tools/dlmod/trainer/scenarios.mjs";
+import { person, readLink, writeLink } from "../tools/dlmod/trainer/share.mjs";
 import { Mixer } from "../tools/dlmod/trainer/sound.mjs";
 import { STATES, TEXT } from "../tools/dlmod/trainer/text.mjs";
 import { loose, upper } from "../tools/dlmod/trainer/view.mjs";
 
 const read = name => fs.readFileSync(new URL("../tools/dlmod/trainer/" + name, import.meta.url), "utf8");
-const data = JSON.parse(read("data.json")), book = JSON.parse(read("sounds.json"));
+const data = JSON.parse(read("data.json")), book = JSON.parse(read("sounds.json")), history = JSON.parse(read("history.json"));
 const item = cls => data.items.find(i => i.cls === "upgrade_" + cls);
 const near = (a, b, slack = 1e-6) => assert.ok(Math.abs(a - b) <= slack * Math.max(1, Math.abs(b)), `${a} is not ${b}`);
 const fight = (me = {}, foe = {}, more = {}, options = {}) => new Sim(data, {
@@ -141,6 +147,15 @@ test("the same seed plays the same fight, and items change it", () => {
   assert.ok(statDiff(data, setup.units[0], "upgrade_rapid_rounds").some(r => r.stat === "fr" && r.to > r.from));
 });
 
+test("the roster finds a hero by either name, and with the arrows", () => {
+  const named = s => called(data.heroes, s).map(h => h.cls);
+  assert.deepEqual(named("duman"), ["hero_haze"]); assert.deepEqual(named("HAZE"), ["hero_haze"]); assert.deepEqual(named("mo k"), ["hero_krill"]); assert.deepEqual(named("king"), ["hero_ratking"]);
+  assert.deepEqual(named("sarmasik"), named("Sarmaşık")); assert.equal(named("zzq").length + named(" ").length, 0);
+  for (const h of data.heroes) { assert.ok(named(h.name[0]).includes(h.cls), h.name[0]); for (const k of ["tall", "logo", "back", "card"]) assert.ok(h[k], `${h.name[0]}: ${k}`); }
+  const spots = Array.from({ length: 14 }, (_, i) => ({ x: i % 9 * 83, y: Math.floor(i / 9) * 133 })), go = (at, key) => beside(spots, at, "Arrow" + key);
+  assert.deepEqual([go(0, "Left"), go(8, "Right"), go(2, "Down"), go(11, "Up"), go(8, "Down"), go(3, "Up")], [0, 9, 11, 2, 13, 3]);
+});
+
 test("the scenarios and the page's words", () => {
   const classes = new Set([...data.items, ...data.heroes].map(x => x.cls)), named = new Set([...classes, ...Object.keys(data.abilities)]);
   for (const s of SCENARIOS) {
@@ -159,6 +174,23 @@ test("the scenarios and the page's words", () => {
 // game is drawn in inches, lying down in the middle of the arena (issue 25).
 test("the installed game's heroes keep their size and place", () => {
   assert.match(read("view.mjs"), /mesh\.bindMode = THREE\.DetachedBindMode; mesh\.bind\(/);
+});
+
+test("a hero moved by hand speeds up, sprints, slows down to shoot and dashes as far as the game says", () => {
+  const go = (sim, seconds, x = 0, y = -1) => { const u = sim.unit("me"); for (let n = Math.round(seconds / TICK); n > 0; n--) { steer(sim, u, x, y, TICK); sim.step(); } return Math.hypot(...u.v); };
+  const start = (items = [], order = {}) => { const sim = fight({ items, order }); return [sim, sim.unit("me")]; };
+  let [sim, me] = start();
+  assert.ok(go(sim, TICK) < me.S.speed / 2, "not at full speed at once");
+  near(go(sim, 1), me.S.speed + me.S.sprint); near(go(sim, 1, 0, 0), 0);
+  sim.damage(sim.unit("foe"), me, 10, "spirit", { src: "x" }); near(go(sim, 1), me.S.speed); near(go(sim, 3), me.S.speed + me.S.sprint); // no sprint for 3 s after being hurt
+  [sim, me] = start(["upgrade_sprint_booster"]); assert.ok(me.S.sprint > 2.5); near(go(sim, 0.5), me.S.speed + 2.5, 0.1); near(go(sim, 9), me.S.speed + me.S.sprint);
+  [sim, me] = start([], { shoot: true }); near(go(sim, 1), me.S.speed * 0.7);
+  [sim, me] = start(["upgrade_fleetfoot_boots"], { shoot: true }); near(go(sim, 1), me.S.speed); // that is what Fleetfoot is for
+  const dash = slow => { [sim, me] = start(); if (slow) sim.effect(me, { src: "x", by: me, mods: { dashSlow: slow }, dur: 9 }); assert.equal(rush(sim, me, 0, -3), ""); while (me.rush) go(sim, TICK, 0, 0); return -me.y; };
+  assert.ok(dash() > 9.9 && dash() < 11, `${dash()} m`); assert.ok(dash(0.2) < 9);
+  [sim, me] = start(); sim.effect(me, { src: "x", by: me, status: "immobilize", dur: 9 }); assert.equal(rush(sim, me, 0, 1), "stopped"); go(sim, 1); near(me.y, 0);
+  [sim, me] = start(); go(sim, 3, 1, 0); assert.ok(me.x < 5.01, "not through the enemy at 6 m"); go(sim, 30); assert.ok(Math.hypot(me.x, me.y) <= EDGE + 1e-9);
+  finite(sim);
 });
 
 // The lists are the clips these heroes have in the game (build 6965), less those that play no part here.
@@ -207,4 +239,155 @@ test("a fight is heard", () => {
   assert.ok(shots > 10); assert.equal(times("Haze.Wpn.Fire.Main"), shots, "every shot");
   for (const name of [book.sources.upgrade_metal_skin.cast, book.sources[data.heroes.find(h => h.cls === "hero_haze").abilities[0]].cast, book.guns.hero_haze.light, book.page.crit, book.guns.hero_inferno.shot]) assert.ok(times(name), name);
   assert.ok(mixer.names([{ hero: "hero_haze", abilities: [], items: ["upgrade_metal_skin"] }]).includes(book.sources.upgrade_metal_skin.cast));
+});
+
+test("items as they were before a patch", () => {
+  const sample = { clientVersion: 9, labels: [["Cooldown", "Dolum", "", "s"]], items: [{ cls: "a", cost: 800, props: { AbilityCooldown: { v: 40, l: 0 }, Heal: { v: 5, s: [1.25, "sp", []], l: 0 }, New: { v: 1, l: 0 } } }, { cls: "b", cost: 800, props: {} }] };
+  const patches = { patches: [{ build: 9, date: "", items: { a: { props: { AbilityCooldown: { v: 30 }, New: null } }, gone: { cost: 1 } } }, { build: 7, date: "", items: { a: { cost: 500, props: { Heal: { v: 5, s: [1, "sp", []] }, Lost: { v: 2, l: ["Lost", "Kayıp", "", ""] } } } } }] };
+  const [last, first] = past(sample, patches).get("a"), today = sample.items[0];
+  assert.deepEqual([last.item.cost, last.item.props.AbilityCooldown.v, last.item.props.New, last.item.props.Heal.s[0]], [800, 30, undefined, 1.25]);
+  assert.deepEqual([first.item.cost, first.item.props.AbilityCooldown.v, first.item.props.Heal.s[0], sample.labels[first.item.props.Lost.l][1]], [500, 30, 1, "Kayıp"]);
+  assert.equal(today.props.AbilityCooldown.v, 40, "today's item stays as it is");
+  assert.deepEqual(changed(last.item, today).map(r => [r.name, r.part, r.from, r.to]), [["AbilityCooldown", "v", 30, 40], ["New", "v", undefined, 1]]);
+  assert.deepEqual(changed(first.item, today).map(r => r.part), ["cost", "v", "sp", "v", "v"]);
+  assert.equal(past(sample, patches, 8).get("a").length, 1, "an older game does not have the newest patch");
+  assert.equal(withOld(sample, first.item).items[0].cost, 500);
+  assert.equal(past(sample, { patches: [bundled(10, [{ cls: "a", name: "AbilityCooldown", prop: { v: 40 } }])] }).get("a")[0].item.props.AbilityCooldown.v, 40);
+  assert.equal(span(15, last.item, today), 90); assert.equal(span(15, { props: {} }), 15);
+});
+
+test("every older item plays, and differs from today's in something the page can name", () => {
+  for (const [cls, list] of past(data, history)) for (const { item, patch } of list) {
+    const rows = changed(item, data.items.find(i => i.cls === cls));
+    if (item === list[0].item) assert.ok(rows.length, `${cls} before ${patch.build}`);
+    for (const r of rows) assert.ok(r.part === "cost" || data.labels[r.l]?.[0], `${cls} ${r.name}`);
+    for (const r of rows) assert.ok(["cost", "v"].includes(r.part) || TEXT["per_" + r.part], `${cls} grows with ${r.part}`);
+    const old = withOld(data, item), order = { shoot: true, use: true, headshots: 0.4, cast: [true, true, true, true] };
+    const sim = new Sim(old, { immortal: true, units: [{ id: "me", role: "me", hero: "hero_haze", level: 20, items: [cls], order }, { id: "foe", role: "enemy", hero: "hero_atlas", level: 20, x: 8, items: [cls], order }] });
+    sim.runFor(8);
+    finite(sim);
+  }
+});
+
+// --- links ---
+const known = { ix: index(data), levels: data.levels.length, scenes: SCENARIOS.map(s => s.id) };
+const page = (units, more = {}) => ({ scenario: "duel", auto: false, immortal: true, imbueSlot: 2, item: null, trying: null, face: "me", pov: null, selected: "me", units, ...more });
+
+test("a link opens the same build and scene", () => {
+  const imbued = data.items.find(i => i.imbue).cls, items = data.items.slice(0, 12).map(i => i.cls).filter(c => c !== imbued);
+  const state = page([
+    person("me", "me", "hero_haze", { level: 31, tiers: [0, 3, 2, 1], items: [...items, imbued], imbue: { [imbued]: 3 }, hpPct: 0.35, order: { shoot: true, headshots: 0.55, accuracy: 0.8, melee: "heavy", cast: [true, false, false, true], use: true, move: "approach", target: "e2", parry: true, dash: true } }),
+    person("a1", "ally", "hero_dynamo", { x: -2, y: 4, order: { melee: "light", move: "retreat" } }),
+    person("e2", "enemy", "hero_atlas", { level: 1, x: 7.25, y: -3.5, order: { target: "a1", headshots: 0, accuracy: 0 } }),
+  ], { item: imbued, trying: imbued, face: "sees", pov: "e2", auto: true });
+  for (const s of state.units) for (const c of s.items) if (data.items.find(i => i.cls === c).imbue) s.imbue[c] ??= 0;
+  const link = writeLink(state);
+  assert.deepEqual(readLink("#" + link, known), { lost: 0, state });
+  assert.deepEqual(readLink("#" + encodeURIComponent(link), known).state, state, "a chat app may escape it");
+  assert.match(link, /^[\w=/.,-]+[a-z0-9]$/, "nothing in it that ends a link in a chat");
+  assert.ok(link.length < 700, `${link.length} characters`);
+});
+
+test("links that were given out keep their meaning", () => {
+  const { state } = readLink("#b=1/group.it2.toxic_bullets.enemy/me.haze.20.1111.toxic_bullets.s1/e1.atlas.20.1111......900.-250", known);
+  assert.deepEqual([state.scenario, state.auto, state.immortal, state.imbueSlot, state.item, state.trying, state.face], ["group", false, true, 2, "upgrade_toxic_bullets", "upgrade_toxic_bullets", "enemy"]);
+  const [me, foe] = state.units;
+  assert.deepEqual([me.hero, me.items, me.order.shoot, me.order.cast, me.order.headshots], ["hero_haze", ["upgrade_toxic_bullets"], true, [true, false, false, false], 0.1]);
+  assert.deepEqual([foe.role, foe.hero, foe.x, foe.y], ["enemy", "hero_atlas", 9, -2.5]);
+});
+
+test("a link takes over nothing the page does not know", () => {
+  for (const bad of ["", "#", "#b=1", "#b=1/", "#b=2/duel/me.haze", "#b=1/duel/me.nobody", "#b=1/duel/e1.haze", "#b=1/%E0%A4%A", "#t=abc"]) assert.equal(readLink(bad, known), null, bad);
+  const { lost, state } = readLink('#b=1/<b>.x."onload.zz.e9/me.haze.999.9x.gone_item,toxic_bullets,toxic_bullets-7.?.-5.1e999.NaN.1e9.-1e9.e7/me.haze/e1.nobody/e1"><i>.haze/e1.haze/e1.atlas', known);
+  assert.equal(lost, 1);
+  assert.deepEqual(state, page([person("me", "me", "hero_haze", { level: 36, items: ["upgrade_toxic_bullets"], hpPct: 0.05, x: 100, y: -100 }), person("e1", "enemy", "hero_haze")], { scenario: SCENARIOS[0].id, immortal: false, imbueSlot: 0 }));
+  new Sim(data, state).step();
+});
+
+// --- the shop, the cards and what is invested ---
+const shop = index(data);
+
+test("the shop fills twelve slots and no more than four active items", () => {
+  const plain = data.items.filter(i => !isActive(i) && !i.from && souls(i)), active = data.items.filter(i => isActive(i) && !i.from && souls(i));
+  let items = [];
+  for (const i of active.slice(0, ACTIVES)) items = offer(shop, items, i.cls).items;
+  assert.equal(items.length, ACTIVES);
+  assert.equal(offer(shop, items, active[ACTIVES].cls).why, "actives");
+  for (const i of plain.slice(0, SLOTS - ACTIVES)) { const o = offer(shop, items, i.cls); assert.equal(o.why, ""); assert.equal(o.price, i.cost); items = o.items; }
+  assert.equal(items.length, SLOTS);
+  assert.equal(offer(shop, items, plain[SLOTS].cls).why, "slots");
+  assert.equal(offer(shop, items, items[3]).why, "owned");
+});
+
+test("an upgrade takes its component's slot and costs the difference", () => {
+  const item = data.items.find(i => i.from && souls(i) && !isActive(i)), [part] = item.from, before = data.items.find(i => i.cls !== part && !i.from && i.cls !== item.cls).cls;
+  const o = offer(shop, [part, before], item.cls);
+  assert.deepEqual([o.why, o.used, o.items, o.price], ["", [part], [item.cls, before], item.cost - shop.items.get(part).cost]);
+  assert.equal(offer(shop, o.items, part).why, "component", "what was used up cannot be bought again");
+  const full = [part, ...data.items.filter(i => !i.from && i.cls !== part && !isActive(i) && !components(shop, item.cls).has(i.cls)).slice(0, SLOTS - 1).map(i => i.cls)];
+  assert.equal(offer(shop, full, item.cls).why, "", "a full build still takes an upgrade");
+});
+
+test("investments follow the game's steps", () => {
+  assert.deepEqual(invested(data, "weapon", 0), { bonus: 0, next: data.investment.weapon[0], share: 0 });
+  for (const slot of ["weapon", "vitality", "spirit"]) for (const souls of [0, 799, 800, 5000, 99999]) assert.equal(invested(data, slot, souls).bonus, investment(data, slot, souls));
+  const [[first], [second]] = data.investment.spirit, top = invested(data, "spirit", 99999);
+  assert.deepEqual([invested(data, "spirit", (first + second) / 2).share, top.next, top.share], [0.5, null, 1]);
+  assert.equal(pointsSpent([0, 1, 2, 3]), 1 + 3 + 8);
+});
+
+test("the cards have something to say, and name only what is there", () => {
+  const values = (owner, names) => { for (const n of names) if (Array.isArray(n)) assert.ok(n[0] && n[1], owner); };
+  for (const i of data.items) for (const [kind, en, tr, , boxes = []] of i.text) { assert.ok(["innate", "passive", "active"].includes(kind), i.cls); assert.equal(!en, !tr, i.cls); values(i.cls, boxes); }
+  for (const h of data.heroes) for (const c of h.abilities) {
+    const a = data.abilities[c];
+    assert.ok(a.text.length, c);
+    for (const [, , bold, blocks] of a.text) { assert.equal(bold.length, 2); for (const [, , boxes] of blocks) values(c, boxes); }
+  }
+});
+
+test("an ability's upgrade changes its own numbers", () => {
+  const build = { hero: "hero_haze", level: 20, tiers: [0, 0, 0, 0], items: [], imbue: {} };
+  let tried = 0;
+  for (const h of data.heroes) h.abilities.forEach((c, slot) => data.abilities[c].up.forEach((changes, n) => {
+    for (const [name, v, how] of changes) { // one that grows with nothing else, and only once in this upgrade
+      const p = data.abilities[c].props[name]; if (how || p?.l === undefined || p.s || !v || changes.filter(x => x[0] === name).length > 1) continue;
+      const row = gradeDiff(data, { ...build, hero: h.cls }, slot, n, n + 1).find(r => r.name === name); tried++;
+      assert.ok(Math.abs(row.to - row.from - v) < 1e-6, `${c}: ${name}`);
+    }
+  }));
+  assert.ok(tried > 50);
+  assert.deepEqual(gradeDiff(data, build, 0, 2, 2), []);
+  assert.deepEqual(build.tiers, [0, 0, 0, 0]);
+  const cls = data.items.find(i => i.slot === "weapon" && souls(i)).cls;
+  assert.deepEqual(statChange(data, build, [], [cls]), statDiff(data, build, cls));
+});
+
+test("an item's card says what it does to each ability's damage", () => {
+  const build = { hero: "hero_haze", level: 20, tiers: [0, 0, 0, 0], items: [], imbue: { upgrade_magic_tempo: 0 } };
+  const rows = (from, to) => [...spellDamage(data, build, from, to)], unit = new Sim(data, { units: [{ id: "me", role: "me", ...build }] }).unit("me");
+  const same = rows([], []), slot = unit.abilities.findIndex(a => a.cls === "ability_sleep_dagger"), dance = unit.abilities.findIndex(a => a.cls === "ability_bullet_flurry"), fixation = unit.abilities.findIndex(a => a.cls === "ability_stacking_damage");
+  assert.deepEqual(same.map(r => r.slot), [0, 1, 2, 3]);
+  for (const r of same) { assert.equal(r.from, r.to); assert.equal(r.steady, 0); }
+  near(same[slot].from, unit.value(slot, "Damage"), 0.16); // one hit, but for what the target resists
+  assert.ok(same[fixation].gun && same[fixation].from > 0, "a passive of the gun counts while shooting");
+  const spirit = rows([], ["upgrade_boundless_spirit"]), tempo = rows([], ["upgrade_magic_tempo"])[slot];
+  assert.ok(spirit[slot].to > spirit[slot].from * 1.1);
+  assert.ok(tempo.cooldown[1] < tempo.cooldown[0] && tempo.steady > tempo.to / tempo.from - 1, "a shorter cooldown counts on top");
+  const few = new Set(["upgrade_boundless_spirit", "upgrade_magic_tempo"]), ranked = [...spellRanking(data, build, slot, i => few.has(i.cls))];
+  assert.equal(ranked.length, 2);
+  for (const r of ranked) near(r.to, r.item.cls === "upgrade_magic_tempo" ? tempo.to : spirit[slot].to);
+  assert.ok(same[dance].from > 0);
+});
+
+test("Bullet Dance shoots although the hero is busy dancing, and stops when stunned", () => {
+  const run = stun => { const sim = fight({}, { x: 3, hero: "hero_atlas" }), me = sim.unit("me"), slot = me.abilities.findIndex(a => a.cls === "ability_bullet_flurry"); assert.equal(sim.cast(me, slot), ""); sim.runFor(0.5); if (stun) sim.effect(me, { src: "x", by: sim.unit("foe"), status: "stun", key: "stun", bad: true, dur: 9 }); sim.runFor(2.5); return sim.totals("me").damage; };
+  assert.ok(run(false) > run(true) * 2 && run(true) > 0);
+});
+
+test("every picture of the page is drawn, and a button always has its name", () => {
+  for (const name of LINE_ICONS) assert.match(iconButton("x", name, "Name"), /data-hint aria-label="Name".*<path d="M[^"]+"/);
+  for (const path of Object.values(ART)) assert.match(path, /^(icons|images)\/[\w/]+\.(svg|webp)$/);
+  const used = [...read("app.mjs").matchAll(/\bline\("(\w+)"\)|iconButton\("\w+", "(\w+)"/g)].map(m => m[1] || m[2]);
+  assert.ok(used.length > 8); for (const name of used) assert.ok(LINE_ICONS.includes(name), name);
 });

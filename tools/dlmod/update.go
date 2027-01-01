@@ -38,12 +38,27 @@ var releasesURL = "https://api.github.com/repos/MrHakan/deadlock-modkit/releases
 // releasesPerPage matches per_page in releasesURL; maxReleasePages bounds how far back to look.
 const releasesPerPage, maxReleasePages = 100, 20
 
-// hudAssetName is a HUD in a release: the game build and the language it is for.
-var hudAssetName = regexp.MustCompile(`^deadlock-counter-intelligence-(\d+)-hud-([a-z]{2})\.zip$`)
+var (
+	hudAssetName  = regexp.MustCompile(`^deadlock-counter-intelligence-(\d+)-hud-(?:en|tr)\.zip$`)
+	chatAssetName = regexp.MustCompile(`^deadlock-olde-chat-(\d+)\.zip$`)
+)
 
 // installedHUD is the file an installed HUD came from, also when the browser saved it under a name
 // such as "...-hud-tr (1).zip".
 var installedHUD = regexp.MustCompile(`(?i)^deadlock-counter-intelligence-\d+-hud-(en|tr).*\.zip$`)
+
+// projectMod is a mod this project releases for each game build.
+type projectMod struct {
+	name  string         // what it is installed as, before the release's version
+	short string         // for messages
+	asset *regexp.Regexp // its file in a release; the number in it is the game build
+}
+
+// projectMods are the project's mods, by what they are in a code of shared mods (share.go).
+var projectMods = map[byte]projectMod{
+	sharedHUD:  {"Deadlock Counter Intelligence", "HUD", hudAssetName},
+	sharedChat: {"Olde chat", "Olde chat", chatAssetName},
+}
 
 // releaseAsset is one file attached to a GitHub release. GitHub publishes each file's SHA-256 as
 // its digest.
@@ -224,9 +239,9 @@ func newestFirst(releases []release) {
 	sort.SliceStable(releases, func(i, j int) bool { return stamp(releases[i]).After(stamp(releases[j])) })
 }
 
-// hudRelease finds the newest published release with a HUD for the game build in a language, and
-// otherwise reports the newest build any release covers in it.
-func hudRelease(releases []release, build int, language string) (release, releaseAsset, int, string) {
+// buildRelease finds the newest published release with a file for the game build, such as the HUD,
+// and otherwise reports the newest build any release covers.
+func buildRelease(releases []release, name *regexp.Regexp, build int) (release, releaseAsset, int, string) {
 	newestFirst(releases)
 	newest, newestTag := 0, ""
 	for _, candidate := range releases {
@@ -234,8 +249,8 @@ func hudRelease(releases []release, build int, language string) (release, releas
 			continue
 		}
 		for _, file := range candidate.Assets {
-			match := hudAssetName.FindStringSubmatch(file.Name)
-			if match == nil || match[2] != language {
+			match := name.FindStringSubmatch(file.Name)
+			if match == nil {
 				continue
 			}
 			assetBuild, _ := strconv.Atoi(match[1])
@@ -295,6 +310,10 @@ func releaseChecksum(found release, file releaseAsset) (string, error) {
 	return sum, nil
 }
 
+// updateHUD installs the HUD release for the installed game build, replacing an older version
+// in its slot. Installing the same version again changes nothing.
+func (s *Store) updateHUD(p prompter) error { return s.installProjectMod(p, sharedHUD) }
+
 // hudLanguage is the language of the installed HUD, which an update keeps, or else "en". Of two
 // HUDs, the one that is switched on counts.
 func (s *Store) hudLanguage() (string, error) {
@@ -317,19 +336,22 @@ func (s *Store) hudLanguage() (string, error) {
 	return language, nil
 }
 
-// updateHUD installs the HUD release for the installed game build, replacing an older version
-// in its slot. Installing the same version again changes nothing.
-func (s *Store) updateHUD(p prompter) error {
+// installProjectMod installs the release file of one of projectMods for the installed game build.
+func (s *Store) installProjectMod(p prompter, kind byte) error {
+	mod := projectMods[kind]
+	if kind == sharedHUD {
+		language, err := s.hudLanguage()
+		if err != nil {
+			return err
+		}
+		mod.asset = regexp.MustCompile(`^deadlock-counter-intelligence-(\d+)-hud-` + language + `\.zip$`)
+	}
 	build := s.game.Version()
 	if build == 0 {
 		return errors.New("the game build is unknown because game/citadel/steam.inf is missing")
 	}
-	language, err := s.hudLanguage()
-	if err != nil {
-		return err
-	}
 	// GitHub lists up to 100 releases a page, newest first; older pages are read only until one has
-	// a HUD for this build (a game update brings a release a day, so an old build's may be far back).
+	// a file for this build (a game update brings a release a day, so an old build's may be far back).
 	var releases []release
 	var found release
 	var asset releaseAsset
@@ -352,16 +374,16 @@ func (s *Store) updateHUD(p prompter) error {
 			return fmt.Errorf("unexpected answer from GitHub: %v", err)
 		}
 		releases = append(releases, batch...)
-		if found, asset, newest, newestTag = hudRelease(releases, build, language); asset.Name != "" || len(batch) < releasesPerPage {
+		if found, asset, newest, newestTag = buildRelease(releases, mod.asset, build); asset.Name != "" || len(batch) < releasesPerPage {
 			break
 		}
 	}
 	if asset.Name == "" {
 		if newest > 0 {
-			return fmt.Errorf("there is no HUD for game build %d yet; the newest release (%s) is for build %d. "+
-				"A new one usually follows a game update within a day", build, newestTag, newest)
+			return fmt.Errorf("there is no %s for game build %d yet; the newest release (%s) is for build %d. "+
+				"A new one usually follows a game update within a day", mod.short, build, newestTag, newest)
 		}
-		return fmt.Errorf("no release has a HUD for game build %d", build)
+		return fmt.Errorf("no release has a file of the %s for game build %d", mod.short, build)
 	}
 	want, err := releaseChecksum(found, asset)
 	if err != nil {
@@ -384,6 +406,6 @@ func (s *Store) updateHUD(p prompter) error {
 	if sum != want {
 		return errors.New("the download does not match the checksum published with the release; nothing was installed")
 	}
-	p.say("Downloaded the HUD for build %d from release %s.", build, found.Tag)
-	return s.install(p, target, "Deadlock Counter Intelligence "+found.Tag)
+	p.say("Downloaded the %s for build %d from release %s.", mod.short, build, found.Tag)
+	return s.install(p, target, mod.name+" "+found.Tag)
 }

@@ -94,7 +94,7 @@ export const ITEMS = {
     },
     guess: ["The active reload is always hit perfectly.", "Aktif şarjör her seferinde tam zamanında yapılmış sayılır."],
   },
-  fleetfoot_boots: { active(c) { c.buff(["ActiveBonusMoveSpeed", "SlowResistancePercent"], c.p("AbilityDuration")); }, wants: inFight },
+  fleetfoot_boots: { always: ["MoveWhileShootingSpeedPenaltyReductionPercent"], active(c) { c.buff(["ActiveBonusMoveSpeed", "SlowResistancePercent"], c.p("AbilityDuration")); }, wants: inFight },
   intensifying_clip: { while: c => ({ wp: c.me.shootingSince < 0 ? 0 : Math.min(1, (c.t - c.me.shootingSince) / c.p("ShootDurationForMax")) * c.p("BaseAttackDamagePercentAtMaxDuration") / 100 }) },
   kinetic_sash: { dashjump(c) { c.buff(["BonusFireRate", "BonusClipSize"], c.p("AbilityDuration"), { untilReload: true }); c.me.ammo += c.p("BonusClipSize"); } },
   long_range: { bullet(c) { if (c.far >= c.p("LongRangeBonusWeaponPowerMinRange")) c.shot.wp += c.p("LongRangeBonusWeaponPower") / 100; } },
@@ -363,7 +363,7 @@ export const ITEMS = {
   fury_trance: {
     active(c) {
       const d = c.p("AbilityDuration");
-      c.buff({ ...c.mods("TechResist", "ActiveBonusMoveSpeed"), fr: c.p("ActiveBonusFireRate") / 100 }, d);
+      c.buff({ ...c.mods("TechResist", "ActiveBonusMoveSpeed", "MoveWhileShootingSpeedPenaltyReductionPercent"), fr: c.p("ActiveBonusFireRate") / 100 }, d);
       c.status(c.me, "silence", d); c.status(c.me, "nostamina", d);
     },
     wants: inFight,
@@ -560,7 +560,7 @@ export const ITEMS = {
   imbued_duration_extender: { always: ["BonusAbilityDurationPercent"] },
   magic_storm: {
     ability: (c, slot) => c.imbued(slot) ? c.mods("ImbuedTechPower") : null,
-    cast(c) { if (c.imbued(c.slot) && c.ready()) c.buff(["BonusMoveSpeed", "FireRateBonus"], c.p("MovementSpeedBonusDuration")); },
+    cast(c) { if (c.imbued(c.slot) && c.ready()) c.buff(["BonusMoveSpeed", "FireRateBonus", "MoveWhileShootingSpeedPenaltyReductionPercent"], c.p("MovementSpeedBonusDuration")); },
   },
   tech_damage_pulse: {
     tick(c) { const foes = near(c, "DamagePulseRadius").slice(0, 2); if (foes.length && c.ready()) for (const to of foes) c.damage(to, c.p("DamagePulseAmount")); },
