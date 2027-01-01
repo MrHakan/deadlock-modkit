@@ -9,13 +9,17 @@ import { meter, plain } from "./probe.mjs";
 export const GOALS = ["all", "gun", 0, 1, 2, 3, "tough"];
 export const SECONDS = 20; // how long the fights are in which damage is measured
 
+// standing keeps the enemy from dying, which is no part of a goal: items that grow with each kill,
+// or heal from it, would count as if somebody fell every few seconds.
+const standing = foe => { if (foe.hp < foe.S.hp / 2) foe.hp = foe.S.hp; };
+
 // damage is the damage per second to one enemy without armor: with the gun alone, or with every
 // ability as well, used as soon as it is ready.
 export function damage(data, build, all = false, seeds = [7, 21]) {
   let sum = 0;
   for (const seed of seeds) {
     const sim = new Sim(data, { immortal: true, units: [{ id: "me", role: "me", ...build, x: 0, order: { shoot: true, headshots: 0.25, use: true, cast: Array(4).fill(all) } }, { id: "foe", role: "enemy", hero: plain(data), level: build.level, x: 6, order: {} }] }, { quiet: true, seed });
-    for (let n = SECONDS * 20; n > 0; n--) sim.step();
+    for (let n = SECONDS * 20, foe = sim.unit("foe"); n > 0; n--) { standing(foe); sim.step(); }
     sum += sim.totals("me").damage / SECONDS;
   }
   return sum / seeds.length;
@@ -33,7 +37,7 @@ export function toughness(data, build, seeds = [7]) {
         const hit = (25 + n / 4) / 2, left = me.hp + me.barrier(), dealt = sim.damage(foe, me, hit, type, { src: "gun" });
         sum += me.alive ? hit : hit * Math.min(1, left / dealt); // of the last hit, what it took
       }
-      sim.step();
+      standing(foe); sim.step();
     }
   }
   return sum / seeds.length;
