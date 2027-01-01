@@ -14,7 +14,7 @@ import { replay, valueAt, wanted as ordered } from "./order.mjs";
 import { beside, called } from "./roster.mjs";
 import { FACE, SCENARIOS, field as others, sceneOf } from "./scenarios.mjs";
 import { person, readLink, writeLink } from "./share.mjs";
-import { ART, iconButton, line } from "./icons.mjs";
+import { ART, drawing, iconButton, line } from "./icons.mjs";
 import { ACTIVES, GRADES, SLOTS, invested, isActive, offer, pointsSpent, souls, usedIn } from "./shop.mjs";
 import { Sound } from "./sound.mjs";
 import { STATES, STATS, language, num, pick, secs, setLanguage, statName, statValue, t } from "./text.mjs";
@@ -501,13 +501,21 @@ function updateBar() {
   document.querySelectorAll("#hud [data-active]").forEach(el => { setText(el.querySelector(".cd"), wait((u.cds[el.dataset.cls] || 0) - sim.time)); el.classList.toggle("locked", u.stops("item")); });
 }
 function renderTools() {
-  const s = sceneOf(state.scenario);
-  const asleep = sound?.asleep && !state.muted, opens = k => `data-k="${k}" aria-expanded="${drawer === k}"`;
-  $("tools").innerHTML = `<button data-act="open" ${opens("scene")} class="icon" data-hint="${t("scenario")}" aria-label="${t("scenario")}: ${esc(pick(s.name))}">${line("scene")}<b>${esc(pick(s.name))}</b></button>${iconButton("play", "pause", t("pause"), 'id="play" data-key="P"')}${iconButton("restart", "restart", t("restart"))}${sound ? iconButton("mute", state.muted ? "silent" : "sound", t(asleep ? "wakeSound" : "sound"), `data-key="M" aria-pressed="${!state.muted}"`, asleep ? '<i class="dot"></i>' : "") : ""}${iconButton("share", "share", t("share"), `data-hint="${t("shareAbout")}"`)}${iconButton("open", "build", t("buildMenu"), opens("builds"))}${iconButton("open", "more", t("more"), opens("more"))}<a class="icon star" href="${PROJECT}" target="_blank" rel="noopener" data-hint aria-label="${t("starRepo")}">${line("star")}</a>`;
+  const box = $("tools"), name = pick(sceneOf(state.scenario).name), made = language() + !!sound;
+  if (box.dataset.made !== made) { // from then on the buttons stay, so that what a press changes is seen moving
+    box.dataset.made = made;
+    box.innerHTML = `<button data-act="open" data-k="scene" class="icon" data-hint="${t("scenario")}">${line("scene")}<b></b></button>${iconButton("play", "pause", t("pause"), 'id="play" data-key="P"')}${iconButton("restart", "restart", t("restart"), 'id="restart"')}${sound ? iconButton("mute", "sound", t("sound"), 'id="mute" data-key="M"', '<i class="dot"></i>') : ""}${iconButton("share", "share", t("share"), `id="share" data-hint="${t("shareAbout")}"`)}${iconButton("open", "build", t("buildMenu"), 'data-k="builds"')}${iconButton("open", "more", t("more"), 'data-k="more"')}<a class="icon star" href="${PROJECT}" target="_blank" rel="noopener" data-hint aria-label="${t("starRepo")}">${line("star")}</a>`;
+  }
+  for (const el of box.querySelectorAll("[data-k]")) el.setAttribute("aria-expanded", drawer === el.dataset.k);
+  const scene = box.firstElementChild; scene.setAttribute("aria-label", t("scenario") + ": " + name); setText(scene.lastElementChild, name);
+  if (sound) { const asleep = sound.asleep && !state.muted, el = $("mute"); el.setAttribute("aria-pressed", !state.muted); el.setAttribute("aria-label", t(asleep ? "wakeSound" : "sound")); el.classList.toggle("asleep", asleep); }
   document.documentElement.lang = language(); document.title = "Deadlock Modkit: " + t("title");
   renderPlay();
 }
-const renderPlay = () => { const el = $("play"), now = running ? "pause" : "play"; if (el.dataset.now !== now) { el.dataset.now = now; el.innerHTML = line(now); el.setAttribute("aria-label", t(now)); } };
+const renderPlay = () => { const el = $("play"), now = running ? "pause" : "play"; el.querySelector("path").setAttribute("d", drawing(now)[0][1]); el.setAttribute("aria-label", t(now)); };
+// flick plays what trainer.css moves under this class, from the start at each press.
+const flicks = new Map();
+function flick(el, name, ms) { clearTimeout(flicks.get(name)); el.classList.remove(name); void el.offsetWidth; el.classList.add(name); flicks.set(name, setTimeout(() => el.classList.remove(name), ms)); }
 
 // --- the program's version, and a newer one ---
 let about = null;
@@ -1164,12 +1172,12 @@ function loud() { sound?.set(state.muted ? 0 : state.volume); if (!state.muted) 
 
 const clicks = {
   control() { takeControl(); }, resume() { control.take(); }, letgo() { control.leave(); },
-  play() { running = !running; renderPlay(); }, restart() { running = true; rebuild(); },
+  play() { running = !running; renderPlay(); }, restart(d, el) { const i = el.firstElementChild; i.style.rotate = (parseFloat(i.style.rotate) || 0) - 360 + "deg"; running = true; rebuild(); },
   reset() { state = { ...fresh(), ...habits(), speed: 1 }; drawer = ""; choose(state.item); },
-  mute(d, el) { if (el && sound.asleep && !state.muted) return; state.muted = !state.muted; if (!state.muted && !state.volume) state.volume = 0.6; loud(); renderTools(); renderDrawer(); },
+  mute(d, el) { if (el && (sound.asleep || sound.woken) && !state.muted) { sound.woken = false; return flick(el, "woke", 600); } state.muted = !state.muted; if (!state.muted && !state.volume) state.volume = 0.6; loud(); renderTools(); renderDrawer(); },
   lang(d) { state.lang = d.v; setLanguage(d.v); $("shop").innerHTML = ""; save(); renderAll(); }, speed(d) { state.speed = +d.v; save(); renderDrawer(); },
   open(d) { const again = drawer === d.k && !d.k.startsWith("details"); if (d.k === "stats" && drawer !== "unit") state.selected = "me"; drawer = again ? "" : d.k; if (drawer === "compare") compare(); if (drawer === "order") workOut(); renderTools(); renderDrawer(); if (drawer) $("drawer").querySelector("header button:last-child").focus({ preventScroll: true }); },
-  async share() { try { await navigator.clipboard.writeText(WEB + "#" + writeLink(state)); setText($("why"), t("copied")); whyUntil = performance.now() + 2500; } catch { news = "link"; renderNews(); $("news").firstChild.select(); } },
+  async share() { const el = $("share"); el.classList.remove("copied"); flick(el, "tug", 400); try { await navigator.clipboard.writeText(WEB + "#" + writeLink(state)); flick(el, "copied", 2000); setText($("why"), t("copied")); whyUntil = performance.now() + 2500; } catch { news = "link"; renderNews(); $("news").firstChild.select(); } },
   mine() { state = { ...own, ...habits() }; own = null; news = ""; drawer = ""; rebuild(true); renderNews(); },
   duel() { const foe = mine(); state = { ...own, ...habits() }; own = null; rivalry(foe); }, endduel: endDuel, samelevel() { state.rival.level = mine().level; const foe = state.scenario === FACE && who("e1"); if (foe) foe.level = mine().level; rebuild(); },
   saveanims: saveAnims, async dropanims() { await pack.forget().catch(() => {}); clips = null; await view?.recast(); sayAnims(""); },

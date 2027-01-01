@@ -132,7 +132,8 @@ export class Sound {
     this.context = new AudioContext();
     this.master = this.context.createGain(); this.set(volume);
     const even = this.context.createDynamicsCompressor(); this.master.connect(even); even.connect(this.context.destination);
-    const wake = () => { if (this.context.state === "suspended") this.context.resume(); };
+    this.woken = false; // whether the press that is going on woke the sound, which is awake before the click it ends in
+    const wake = e => { if (e.type !== "click") this.woken = this.asleep; if (this.context.state === "suspended") this.context.resume(); };
     for (const k of ["pointerdown", "keydown", "click"]) addEventListener(k, wake, true);
     document.addEventListener("visibilitychange", () => { if (document.hidden) { this.hush(); for (const m of this.mouths.values()) this.fade(m); } });
   }
