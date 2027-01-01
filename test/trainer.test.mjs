@@ -18,7 +18,8 @@ import { ACTIVES, SLOTS, components, invested, isActive, offer, pointsSpent, sou
 import { EDGE, rush, steer } from "../tools/dlmod/trainer/motion.mjs";
 import { moves } from "../tools/dlmod/trainer/moves.mjs";
 import { bundled, changed, past, span, withOld } from "../tools/dlmod/trainer/patches.mjs";
-import { SCENARIOS } from "../tools/dlmod/trainer/scenarios.mjs";
+import { BOUTS, better, bouts } from "../tools/dlmod/trainer/duel.mjs";
+import { FACE, SCENARIOS, field, sceneOf } from "../tools/dlmod/trainer/scenarios.mjs";
 import { person, readLink, writeLink } from "../tools/dlmod/trainer/share.mjs";
 import { Mixer } from "../tools/dlmod/trainer/sound.mjs";
 import { STATES, TEXT } from "../tools/dlmod/trainer/text.mjs";
@@ -275,7 +276,7 @@ test("every older item plays, and differs from today's in something the page can
 
 // --- links ---
 const known = { ix: index(data), levels: data.levels.length, scenes: SCENARIOS.map(s => s.id) };
-const page = (units, more = {}) => ({ scenario: "duel", auto: false, immortal: true, imbueSlot: 2, item: null, trying: null, face: "me", pov: null, selected: "me", units, ...more });
+const page = (units, more = {}) => ({ scenario: "duel", auto: false, immortal: true, imbueSlot: 2, item: null, trying: null, face: "me", pov: null, selected: "me", units, rival: null, ...more });
 
 test("a link opens the same build and scene", () => {
   const imbued = data.items.find(i => i.imbue).cls, items = data.items.slice(0, 12).map(i => i.cls).filter(c => c !== imbued);
@@ -309,6 +310,31 @@ test("a link takes over nothing the page does not know", () => {
 });
 
 // --- the shop, the cards and what is invested ---
+test("a link keeps the rival of a duel apart from who is on the field", () => {
+  const build = hero => { const { level, tiers, items, imbue } = person("", "", hero, { level: 24, tiers: [3, 0, 2, 1], items: ["upgrade_magic_reach", "upgrade_fervor"], imbue: { upgrade_magic_reach: 2 } }); return { hero, level, tiers, items, imbue }; };
+  const state = page([person("me", "me", "hero_haze"), person("e1", "enemy", "hero_atlas", { x: 8 })], { rival: build("hero_wraith") });
+  const link = writeLink(state);
+  assert.deepEqual(readLink(link, known), { lost: 0, state });
+  assert.match(link, /^b=1\/[^/]+\/me\.haze[^/]*\/r1\.wraith/, "after you, where pages that know no duels skip it");
+  assert.equal(readLink(writeLink({ ...state, scenario: FACE }), known).state.scenario, FACE);
+  assert.notEqual(readLink(writeLink({ ...state, scenario: FACE, rival: null }), known).state.scenario, FACE, "nobody to meet");
+});
+
+test("a duel finds the better build, whichever side it is on", () => {
+  const build = (items, hero = "hero_haze") => ({ hero, level: 20, tiers: [1, 1, 1, 1], items: items.map(i => "upgrade_" + i), imbue: {} });
+  const run = (a, b) => [...bouts(data, a, b)].filter(Boolean), bare = build([]), armed = build(["rapid_rounds", "fervor", "vampire", "headshot_booster"]);
+  const rows = run(bare, armed), back = run(armed, bare), wins = (l, n) => l.filter(r => r.better === n).length;
+  assert.deepEqual(rows.map(r => r.id), [FACE, ...BOUTS.map(s => s.id)]);
+  assert.ok(wins(rows, 1) > rows.length / 2 && wins(rows, -1) <= 1, JSON.stringify(rows.map(r => [r.id, r.better])));
+  assert.deepEqual(back.map(r => r.better), rows.map(r => 0 - r.better || 0));
+  assert.ok(run(armed, armed).every(r => r.better === 0), "a build is as good as itself");
+  const end = (won, died, wonAt, dps) => ({ n: 3, won, died, wonAt, dps });
+  assert.equal(better(end(1, 2, 9, 500), end(2, 1, 20, 100)), 1, "wins before damage");
+  assert.equal(better(end(0, 3, 0, 500), end(0, 0, 0, 100)), 1, "alive before damage");
+  assert.equal(better(end(3, 0, 9, 500), end(3, 0, 12, 600)), -1, "the faster win");
+  assert.deepEqual(field(sceneOf("support"), 12).map(u => [u.id, u.level, u.order.target]), [["a1", 12, null], ["e1", 12, "a1"], ["e2", 12, "a1"]]);
+});
+
 const shop = index(data);
 
 test("the shop fills twelve slots and no more than four active items", () => {

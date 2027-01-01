@@ -4,13 +4,14 @@
 import { crew, find as findBest } from "./best.mjs";
 import { DAYS, earned, outfit, popular, upgraded } from "./builds.mjs";
 import { rush, steer } from "./motion.mjs";
+import { bouts, everything, opponent, DUEL_SECONDS } from "./duel.mjs";
 import { Sim, TICK, distance, imbuable, imbueSlot, index, itemRules, itemState, levelOf, scaled } from "./engine.mjs";
 import { bundled, changed, past, span, withOld } from "./patches.mjs";
 import { GUN_SECONDS, SHOWN, facts, gradeDiff, imbueDiff, ranking, score, spellDamage, spellRanking, statChange, statDiff, withItem, withoutItem } from "./probe.mjs";
 import { GOALS } from "./goals.mjs";
 import { replay, valueAt, wanted as ordered } from "./order.mjs";
 import { beside, called } from "./roster.mjs";
-import { SCENARIOS } from "./scenarios.mjs";
+import { FACE, SCENARIOS, field as others, sceneOf } from "./scenarios.mjs";
 import { person, readLink, writeLink } from "./share.mjs";
 import { ART, iconButton, line } from "./icons.mjs";
 import { ACTIVES, GRADES, SLOTS, invested, isActive, offer, pointsSpent, souls, usedIn } from "./shop.mjs";
@@ -69,18 +70,19 @@ const before = past(data, notes, game?.values ? game.build : 0), pastOf = cls =>
 // item is the one on show. trying says it is only being tried, from a list or a link: the next one
 // replaces it. What the shop sells is yours until you sell it, and opening the shop settles a try.
 // face is whose side of it the card tells; auto lets the item choose the scene that shows it best.
-const fresh = () => ({ scenario: "dummy", auto: true, immortal: true, units: [person("me", "me", "hero_haze", { items: ["upgrade_toxic_bullets"] })], selected: "me", item: "upgrade_toxic_bullets", trying: null, face: "enemy", shelf: "weapon", imbueSlot: 0, lang: "", speed: 1, volume: 0.6, muted: false, pov: null, seconds: 15, sort: "dps", spell: -1, spellSort: "amount", most: 9999, goal: "all", once: false, budget: 0, log: "items" });
+const fresh = () => ({ scenario: "dummy", auto: true, immortal: true, units: [person("me", "me", "hero_haze", { items: ["upgrade_toxic_bullets"] })], selected: "me", item: "upgrade_toxic_bullets", trying: null, face: "enemy", shelf: "weapon", imbueSlot: 0, lang: "", speed: 1, volume: 0.6, muted: false, pov: null, seconds: 15, rival: null, sort: "dps", spell: -1, spellSort: "amount", most: 9999, goal: "all", once: false, budget: 0, log: "items" });
 let state = fresh(), own = null, news = ""; // own is your build while a link's is on show; news is what the notice says
 try {
   const old = JSON.parse(localStorage.getItem(SAVED));
   if (old?.units?.[0]?.role === "me" && old.units.every(u => ix.heroes.has(u.hero))) {
     state = { ...state, ...old };
     for (const u of state.units) u.items = u.items.filter(c => ix.items.has(c));
+    if (!ix.heroes.has(state.rival?.hero)) state.rival = null; else state.rival.items = state.rival.items.filter(c => ix.items.has(c));
     if (!ix.items.has(state.item)) state.item = state.trying = null;
     own = state;
   }
 } catch { /* nothing saved, or no storage */ }
-const linked = readLink(location.hash, { ix, levels: data.levels.length, scenes: SCENARIOS.map(s => s.id) });
+const known = { ix, levels: data.levels.length, scenes: SCENARIOS.map(s => s.id) }, linked = readLink(location.hash, known);
 if (linked) {
   state = { ...state, ...linked.state };
   if (own && writeLink(own) === writeLink(state)) own = null;
@@ -119,22 +121,23 @@ const price = u => u.items.reduce((n, c) => n + souls(ix.items.get(c)), 0);
 
 // scenario puts the ready-made units on the field; yours keeps its build.
 function scenario(id) {
-  const s = SCENARIOS.find(s => s.id === id) || SCENARIOS[0], me = mine(), count = { ally: 0, enemy: 0 };
+  const s = sceneOf(id), me = mine();
   Object.assign(me, { x: 0, y: 0, hpPct: 1, order: person("", "me", me.hero, { order: { ...s.order, headshots: me.order.headshots, accuracy: me.order.accuracy } }).order });
-  const units = s.units.map(u => person((u.role === "ally" ? "a" : "e") + ++count[u.role], u.role, u.hero, { ...structuredClone(u), level: me.level }));
-  for (const u of units) if (u.order.target === "ally") u.order.target = units.find(o => o.role === "ally")?.id || null;
+  if (state.rival) Object.assign(me.order, everything());
+  const units = s.id === FACE && state.rival ? [opponent(state.rival, me.order)] : others(s, me.level);
   Object.assign(state, { scenario: s.id, immortal: !!s.immortal, units: [me, ...units], selected: "me", pov: null });
   if (s.view === "enemy") look("sees");
 }
 
 function rebuild(aim) {
   for (const u of state.units) for (const c of u.items) if (ix.items.get(c).imbue) u.imbue[c] = imbueSlot(data, ix.items.get(c), u.hero, u.imbue[c] ?? 0);
+  if (state.rival) { versus = null; const foe = state.scenario === FACE && who("e1"); if (foe) state.rival = structuredClone(buildOf(foe)); } // where they meet, the rival can be changed like any enemy
   save();
   sim = new Sim(data, state, { explain: true });
-  older = versus !== null && mine().items.includes(state.item) && pastOf(state.item)[versus] || null;
-  if (older) { older = { ...older, data: withOld(data, older.item), seconds: span(state.seconds, older.item, ix.items.get(state.item)) }; older.sim = new Sim(older.data, state); } else versus = null;
-  document.body.classList.toggle("versus", !!older); $("past").hidden = !older;
-  left = 0; log = []; ranks = null; compared = null; job++; unseek(); if (drawer === "compare") compare(); if (drawer === "order") workOut();
+  older = state.rival ? state.scenario === FACE ? null : { rival: true, data, sim: new Sim(data, rivalSide()) } : versus !== null && mine().items.includes(state.item) && pastOf(state.item)[versus] || null;
+  if (older && !older.rival) { older = { ...older, data: withOld(data, older.item), seconds: span(state.seconds, older.item, ix.items.get(state.item)) }; older.sim = new Sim(older.data, state); } else if (!older) versus = null;
+  document.body.classList.toggle("versus", !!older); document.body.classList.toggle("rivals", !!older?.rival); $("past").hidden = !older;
+  left = 0; log = []; ranks = null; compared = null; verdict = null; job++; unseek(); if (drawer === "compare") compare(); if (drawer === "order") workOut();
   sound?.prepare(cast());
   if (view) { view.pov = state.pov; view.focus = state.item; view.reset(sim.units); if (aim) view.frame(sim.units, faced()); view.inset(insets()); }
   if (older && view) {
@@ -142,7 +145,7 @@ function rebuild(aim) {
     Object.assign(pastView, { pov: state.pov, focus: state.item }); pastView.reset(older.sim.units); pastView.inset(pastInsets()); if (aim) pastView.frame(older.sim.units, faced());
   }
   renderAll();
-  if (older) weigh();
+  if (state.rival) judge(); else if (older) weigh();
 }
 const shade = name => getComputedStyle(document.body).getPropertyValue(name).trim();
 const views = () => older && pastView ? [view, pastView] : view ? [view] : [];
@@ -180,6 +183,7 @@ function show(cls, old = null) {
   const me = mine();
   versus = old; scouted = "";
   state.item = cls; state.shelf = souls(ix.items.get(cls)) ? ix.items.get(cls).slot : "brawl"; state.selected = "me";
+  if (state.rival) return rebuild(); // a duel stays in its scene
   if (!["details", "compare", "popular", "best", "order"].includes(drawer)) drawer = "";
   const f = factsOf(buildOf(me), cls), says = list => list.some(x => !x.always && sentence(x));
   look(itemRules(ix.items.get(cls))?.on === "ally" ? "ally" : says(f.enemy) ? "enemy" : says(f.ally) && !says(f.me) ? "ally" : "me");
@@ -285,6 +289,7 @@ const nameOf = (a, r) => esc(r.name === "charges" ? statName("charges") : pick(d
 function renderCard() {
   const u = mine(), i = state.item && ix.items.get(state.item);
   document.body.dataset.slot = i?.slot || "weapon";
+  if (state.rival) { $("card").innerHTML = duelCard(); $("card").dataset.key = ""; return; }
   if (older) { $("card").innerHTML = versusCard(i); $("card").dataset.key = ""; return; }
   if (!i) { $("card").innerHTML = `<h1>${t("title")}</h1><p class="desc">${t("pickItem")}</p><div class="row"><button class="main" data-act="shop">${t("chooseItem")}</button></div>`; return; }
   const def = itemRules(i), build = buildOf(u), has = u.items.includes(i.cls), slot = i.imbue ? imbueSlot(data, i, u.hero, u.imbue[i.cls] ?? state.imbueSlot) : 0;
@@ -352,11 +357,94 @@ function weigh() {
 }
 function updateEras() {
   if (!older) return;
+  if (older.rival) return updateSides();
   const sums = [older.sim, sim].map(s => s.totals("me")), heals = sums.some(s => s.heal >= 1);
   [["past", "oldOne", t("beforePatch", patchName(older.patch))], ["arena", "newOne", t("today")]].forEach(([id, name, when], n) => {
     const html = `<b>${t(name)}</b><span>${esc(when)}</span><span>${t("eraDamage", num(sums[n].damage, 0))}${heals ? ", " + t("eraHeal", num(sums[n].heal, 0)) : ""}</span>`, el = $(id).querySelector(".era");
     if (el.dataset.html !== html) el.innerHTML = el.dataset.html = html;
   });
+}
+
+// --- your build against another one ---
+// state.rival is the other build. It fights next to yours, in the same scene with the same orders,
+// or as your enemy in the scene where the two meet. verdict is how the tests went so far.
+let verdict = null;
+const judged = new Map();
+const rivalSide = () => ({ ...state, units: state.units.map(u => u === mine() ? { ...u, ...state.rival } : u) });
+function rivalry(build) {
+  state.trying = null; state.auto = false; state.rival = structuredClone({ hero: build.hero, level: build.level, tiers: build.tiers, items: build.items, imbue: build.imbue });
+  if ([FACE, "support", "stealth"].includes(state.scenario)) scenario("dummy"); else Object.assign(mine().order, everything());
+  look("enemy"); news = drawer = ""; state.selected = "me"; running = true; rebuild(true);
+}
+function endDuel() {
+  state.rival = null; drawer = "";
+  if (state.scenario === FACE) scenario("dummy"); else mine().order = person("", "me", mine().hero, { order: sceneOf(state.scenario).order }).order;
+  rebuild(true);
+}
+// readRival starts a duel with the build of a link, whatever the chat wrote around it.
+let badRival = "";
+function readRival(text) {
+  const found = text.match(/b(?:=|%3D)1\S+/i), link = found && readLink("#" + found[0], known);
+  badRival = link ? "" : t("badLink"); if (!link) return renderDrawer();
+  rivalry(link.state.units[0]); if (link.lost) { setText($("why"), t("lostItems", link.lost)); whyUntil = performance.now() + 4000; }
+}
+// judge plays the tests ahead, a fight at a time so that the arena keeps moving: first the scene
+// that is on, then all of them.
+function judge() {
+  const now = job, me = mine(), aim = { headshots: me.order.headshots, accuracy: me.order.accuracy }, a = state.rival, b = structuredClone(buildOf(me)), key = JSON.stringify([a, b, aim]), kept = judged.get(key);
+  const mineNow = structuredClone(state), rivalNow = structuredClone(rivalSide()), seeds = [7, 21, 42], sums = [{}, {}];
+  const v = verdict = { rows: kept || [], done: !!kept, here: null }, run = kept ? null : bouts(data, a, b, aim);
+  const draw = () => { renderCard(); if (drawer === "duel" && $("bouts")) $("bouts").innerHTML = boutRows(); };
+  let n = older ? 0 : 6;
+  const step = () => { // false once there is nothing left to play
+    if (n < 6) {
+      const s = score(data, n % 2 ? mineNow : rivalNow, "me", DUEL_SECONDS, [seeds[n >> 1]]), sum = sums[n++ % 2];
+      for (const k in s) sum[k] = (sum[k] || 0) + s[k] / seeds.length;
+      if (n === 6) { v.here = { a: sums[0], b: sums[1] }; draw(); }
+      return true;
+    }
+    const r = run?.next();
+    if (r?.value) { v.rows.push(r.value); if (drawer === "duel") draw(); }
+    if (r && !r.done) return true;
+    if (r) { v.done = true; if (judged.size > 60) judged.clear(); judged.set(key, v.rows); }
+    draw();
+  };
+  const next = () => {
+    const until = performance.now() + 12;
+    while (now === job) { if (!step()) return; if (performance.now() > until) return setTimeout(next); }
+  };
+  setTimeout(next, 20);
+}
+const duo = (name, yours, theirs, lead = 0) => `<li class="diff"><span>${name}</span><span${lead > 0 ? ' class="lead"' : ""}>${yours}</span><span${lead < 0 ? ' class="lead"' : ""}>${theirs}</span></li>`;
+function duelCard() {
+  const v = verdict, me = mine(), r = state.rival, count = n => (v?.rows || []).filter(x => x.better === n).length, [won, lost] = [count(1), count(-1)], s = v?.here;
+  const team = state.units.some(u => u.role === "ally"), gap = k => Math.abs(s.b[k] - s.a[k]) / Math.max(1, Math.abs(s.a[k]), Math.abs(s.b[k])), show = (k, x) => measure(k, x, DUEL_SECONDS);
+  const rows = s && [...MEASURES, ["foeHeal", "mFoeHeal", -1]].filter(([k]) => (k !== "foes" || team) && gap(k) > 0.01 && show(k, s.a[k]) !== show(k, s.b[k])).sort(([a], [b]) => gap(b) - gap(a)).slice(0, 4);
+  return `<h1>${t(!v?.done ? "duelWait" : won > lost ? "duelMine" : lost > won ? "duelRival" : "duelEven")}</h1>
+    <p class="meta">${v?.done ? t("duelTally", v.rows.length, won, lost, count(0)) : "&nbsp;"}</p>
+    <ul class="duo"><li class="diff head"><span></span><span>${t("yours")}</span><span>${t("rival")}</span></li>${me.hero !== r.hero ? duo(t("hero"), esc(heroName(me)), esc(heroName(r))) : ""}${duo(t("soulsWord"), num(price(me), 0), num(price(r), 0))}${me.level !== r.level ? duo(t("level"), me.level, r.level) : ""}</ul>
+    ${older ? `<h3>${esc(t("inFight", pick(sceneOf(state.scenario).name), DUEL_SECONDS))}</h3>${!rows ? `<p>…</p>` : rows.length ? `<ul class="duo">${rows.map(([k, name, way]) => duo(t(name), show(k, s.b[k]), show(k, s.a[k]), (s.b[k] - s.a[k]) * way)).join("")}</ul>` : `<p>${t("duelSame")}</p>`}` : ""}
+    <div class="row wrap"><button class="main" data-act="open" data-k="duel">${t("duelScenes")}</button><button data-act="endduel">${t("duelEnd")}</button></div>
+    ${me.level !== r.level ? `<button class="link since" data-act="samelevel">${esc(t("duelLevel", me.level))}</button>` : ""}`;
+}
+// boutRows are the tests, each with how it went for both.
+function boutRows() {
+  const says = (r, x, seat) => r.wins ? t("bWins", r.wins[seat], r.n) : x.won * 2 > x.n ? t("bWon", num(x.wonAt, 1)) : x.died * 2 > x.n ? t("bDied", num(x.diedAt, 1)) : t("bStood", num(x.dps, 0));
+  return (verdict?.rows || []).map(r => `<button data-act="scene" data-id="${r.id}" aria-pressed="${r.id === state.scenario}"><b>${esc(pick(sceneOf(r.id).name))}</b><span${r.better > 0 ? ' class="lead"' : ""}>${says(r, r.b, 1)}</span><span${r.better < 0 ? ' class="lead"' : ""}>${says(r, r.a, 0)}</span></button>`).join("") + (verdict?.done ? "" : `<p class="dim">…</p>`);
+}
+function duelBody() {
+  const paste = `<input type="text" id="rival" data-act="rival" autocomplete="off" spellcheck="false" placeholder="${t("duelPaste")}" aria-label="${t("duelPaste")}">${badRival ? `<p class="bad" role="status">${badRival}</p>` : ""}`;
+  return state.rival ? `<div class="bouts head"><span></span><span>${t("yours")}</span><span>${t("rival")}</span></div><div class="bouts" id="bouts">${boutRows()}</div><p class="dim">${t("duelRule", DUEL_SECONDS)}</p><h3>${t("duelOther")}</h3>${paste}<button data-act="endduel">${t("duelEnd")}</button>` : `<p>${t("duelHow")}</p>${paste}`;
+}
+// updateSides says under which arena is whose, with what the rival carries.
+function updateSides() {
+  const r = state.rival, side = (id, name, hero, level, more = "") => {
+    const el = $(id).querySelector(".era"), html = `<b>${t(name)}</b><span>${esc(hero)}, ${t("level").toLocaleLowerCase(language())} ${level}</span><span class="sum"></span>${more}`;
+    if (el.dataset.html !== html) el.innerHTML = el.dataset.html = html;
+    const sum = (id === "past" ? older.sim : sim).totals("me"); setText(el.querySelector(".sum"), t("eraDamage", num(sum.damage, 0)) + (sum.heal >= 1 ? ", " + t("eraHeal", num(sum.heal, 0)) : ""));
+  };
+  side("arena", "yours", heroName(mine()), mine().level);
+  side("past", "rival", heroName(r), r.level, `<div class="pack">${r.items.map(c => `<span class="tile ${ix.items.get(c).slot}" data-tip data-cls="${c}" role="img" tabindex="0" aria-label="${esc(sourceName(c))}">${pic(image(c), "")}</span>`).join("")}</div>`);
 }
 
 // --- the bar: you and your abilities, with what you have bought of them ---
@@ -408,7 +496,7 @@ function updateBar() {
   document.querySelectorAll("#hud [data-active]").forEach(el => { setText(el.querySelector(".cd"), wait((u.cds[el.dataset.cls] || 0) - sim.time)); el.classList.toggle("locked", u.stops("item")); });
 }
 function renderTools() {
-  const s = SCENARIOS.find(s => s.id === state.scenario);
+  const s = sceneOf(state.scenario);
   const asleep = sound?.asleep && !state.muted, opens = k => `data-k="${k}" aria-expanded="${drawer === k}"`;
   $("tools").innerHTML = `<button data-act="open" ${opens("scene")} class="icon" data-hint="${t("scenario")}" aria-label="${t("scenario")}: ${esc(pick(s.name))}">${line("scene")}<b>${esc(pick(s.name))}</b></button>${iconButton("play", "pause", t("pause"), 'id="play" data-key="P"')}${iconButton("restart", "restart", t("restart"))}${sound ? iconButton("mute", state.muted ? "silent" : "sound", t(asleep ? "wakeSound" : "sound"), `data-key="M" aria-pressed="${!state.muted}"`, asleep ? '<i class="dot"></i>' : "") : ""}${iconButton("share", "share", t("share"), `data-hint="${t("shareAbout")}"`)}${iconButton("open", "build", t("buildMenu"), opens("builds"))}${iconButton("open", "more", t("more"), opens("more"))}<a class="icon star" href="${PROJECT}" target="_blank" rel="noopener" data-hint aria-label="${t("starRepo")}">${line("star")}</a>`;
   document.documentElement.lang = language(); document.title = "Deadlock Modkit: " + t("title");
@@ -426,7 +514,7 @@ function renderNews() {
     return;
   }
   const words = { out: t("newVersion", about?.latest), busy: t("updating"), done: t("updated", about?.latest), linked: t("fromLink") + (linked?.lost ? " " + t("lostItems", linked.lost) : ""), badLink: t("badLink") }[news] ?? news;
-  el.innerHTML = `<span class="grow">${esc(words)}</span>${news === "out" ? `<button data-act="update">${t("update")}</button>` : ""}${news === "linked" && own ? `<button data-act="mine">${t("backToMine")}</button>` : ""}${news === "busy" ? "" : iconButton("later", "close", t("close"))}`;
+  el.innerHTML = `<span class="grow">${esc(words)}</span>${news === "out" ? `<button data-act="update">${t("update")}</button>` : ""}${news === "linked" && own && !state.rival ? `<button data-act="duel">${t("duelGo")}</button>` : ""}${news === "linked" && own ? `<button data-act="mine">${t("backToMine")}</button>` : ""}${news === "busy" ? "" : iconButton("later", "close", t("close"))}`;
 }
 if (TOKEN) api("about").then(a => { about = a; if (a.latest && !news) news = "out"; renderNews(); renderDrawer(); }).catch(() => {});
 
@@ -434,7 +522,7 @@ if (TOKEN) api("about").then(a => { about = a; if (a.latest && !news) news = "ou
 const drawers = {
   scene: { title: () => t("scenario"), body() {
     const faces = us => us.map(u => `<img class="${u.role}" src="${esc(data.assets + ix.heroes.get(u.hero).icon)}" alt="" loading="lazy">`).join("");
-    return `<label class="check"><input type="checkbox" data-act="auto"${state.auto ? " checked" : ""}> ${t("autoScene")}</label>
+    return `${state.rival ? "" : `<label class="check"><input type="checkbox" data-act="auto"${state.auto ? " checked" : ""}> ${t("autoScene")}</label>`}
       <div class="scenes">${SCENARIOS.map(s => `<button data-act="scene" data-id="${s.id}" aria-pressed="${s.id === state.scenario}"><span class="faces">${faces(s.units)}</span><b>${esc(pick(s.name))}</b>${s.id === state.scenario ? `<span class="about">${esc(named(pick(s.about)))}</span>` : ""}</button>`).join("")}</div>
       <h3>${t("onField")}</h3>
       <div class="cast">${state.units.map(x => tile("unit", `data-id="${x.id}" data-hint aria-label="${esc(unitName(x.id))}"`, pic(ix.heroes.get(x.hero).icon, ""), "face " + x.role)).join("")}</div>
@@ -443,6 +531,7 @@ const drawers = {
   } },
   unit: { title: () => unitName(state.selected), body: unitBody },
   details: { title: () => t("details"), body: detailsBody },
+  duel: { title: () => t("duel"), back: "builds", body: duelBody },
   more: { title: () => t("more"), body() {
     return `<nav class="menu"><button data-act="open" data-k="compare">${line("compare")}<b>${t("tabCompare")}</b><span>${t("compareAbout")}</span></button><button data-act="open" data-k="stats">${line("stats")}<b>${t("tabStats")}</b><span>${t("statsAbout")}</span></button><button data-act="open" data-k="log">${line("log")}<b>${t("tabLog")}</b><span>${t("logAbout")}</span></button>${game ? `<a href="/?t=${encodeURIComponent(TOKEN)}">${line("studio")}<b>${t("studio")}</b></a>` : ""}<a class="star" href="${PROJECT}" target="_blank" rel="noopener">${line("star")}<b>${t("starRepo")}</b></a></nav>
       ${field(t("speed"), `<div class="pips">${[0.25, 0.5, 1, 2].map(v => `<button data-act="speed" data-v="${v}" aria-pressed="${v === state.speed}">${num(v)}×</button>`).join("")}</div>`)}
@@ -453,7 +542,7 @@ const drawers = {
       <button data-act="reset">${t("reset")}</button>
       <p class="app"><img src="icon.svg" width="28" height="28" alt=""> ${TOKEN ? "Deadlock Modkit " + esc(about?.version ?? "") : `<span><a href="${PROJECT}">Deadlock Modkit</a> <span class="dim">${t("getApp")}</span></span>`}</p>`;
   } },
-  builds: { title: () => t("buildMenu"), body: () => `<nav class="menu">${[["popular", "popular", "popularAbout"], ["best", "best", "bestAbout"], ["order", "tabOrder", "orderAbout"]].map(([k, name, about]) => `<button data-act="open" data-k="${k}">${line(k)}<b>${t(name)}</b><span>${t(about)}</span></button>`).join("")}</nav>` },
+  builds: { title: () => t("buildMenu"), body: () => `<nav class="menu">${[["popular", "popular", "popularAbout"], ["best", "best", "bestAbout"], ["order", "tabOrder", "orderAbout"], ["duel", "duel", "duelAbout"]].map(([k, name, about]) => `<button data-act="open" data-k="${k}">${line(k)}<b>${t(name)}</b><span>${t(about)}</span></button>`).join("")}</nav>` },
   popular: { title: () => t("popular"), back: "builds", body: popularBody }, best: { title: () => t("best"), back: "builds", body: bestBody }, order: { title: () => t("tabOrder"), back: "builds", body: orderBody },
   compare: { title: () => t("tabCompare"), back: "more", body: compareBody }, stats: { title: () => t("statsOf", unitName(state.selected)), back: "more", body: statsBody }, log: { title: () => t("tabLog"), back: "more", body: logBody },
 };
@@ -466,9 +555,10 @@ function renderDrawer() {
   el.dataset.key = key; el.scrollTop = same ? at : 0;
   if (drawer === "order") readOrder();
 }
-// With two arenas the page itself makes room for the drawer, and the card lies on the past one.
-const insets = () => innerWidth <= 820 ? { left: 0, right: 0, bottom: 0 } : older ? { left: 0, right: 0, bottom: 130 } : { left: 400, right: drawer ? 400 : 0, bottom: 130 };
-const pastInsets = () => innerWidth <= 820 ? insets() : { left: 400, right: 0, bottom: 130 };
+// With two arenas the page itself makes room for the drawer, and the card lies on the past one, or on yours in a duel.
+const under = () => ({ top: Math.min(290, innerHeight * 0.42) }); // the names of a duel stand over its arenas, with the rival's items
+const insets = () => innerWidth <= 820 ? { left: 0, right: 0, bottom: 0 } : older && !older.rival ? { left: 0, right: 0, bottom: 130 } : { left: 400, right: drawer && !older ? 400 : 0, bottom: 130, ...(older && under()) };
+const pastInsets = () => innerWidth <= 820 ? insets() : { left: older?.rival ? 0 : 400, right: 0, bottom: 130, ...(older?.rival && under()) };
 
 const opened = new Set(["does"]); // the sections of a character that stand open
 const part = (k, title, inner) => `<details data-k="${k}"${opened.has(k) ? " open" : ""}><summary>${title}</summary>${inner}</details>`;
@@ -743,7 +833,7 @@ function goodCard(i, u, patch) {
 }
 function renderShop() {
   const u = shopper(), lower = s => (s || "").toLocaleLowerCase(language()), q = lower(find.trim()), box = $("shop"), on = document.activeElement?.closest?.("#shop [data-cls]");
-  const shelves = [...PAGES, ...(data.items.some(i => !souls(i)) ? ["brawl"] : []), ...(u === mine() && before.size ? ["changed"] : [])], shelf = shelves.includes(state.shelf) ? state.shelf : "weapon";
+  const shelves = [...PAGES, ...(data.items.some(i => !souls(i)) ? ["brawl"] : []), ...(u === mine() && before.size && !state.rival ? ["changed"] : [])], shelf = shelves.includes(state.shelf) ? state.shelf : "weapon";
   const byName = (a, b) => pick(a.name).localeCompare(pick(b.name)), cards = (l, patch) => `<div class="cards">${l.map(i => goodCard(i, u, patch)).join("")}</div>`;
   if (!box.querySelector("footer")) box.innerHTML = `<div class="tabs" role="tablist"></div><div class="page"></div><footer><div class="who"></div><div class="slots"></div><p class="said" role="status"></p><input type="search" id="find" placeholder="${t("search")}" aria-label="${t("search")}"><button data-act="closeshop">${t("close")}</button></footer>`;
   box.querySelector(".tabs").innerHTML = shelves.map(k => `<button role="tab" class="${k}" data-act="shelf" data-k="${k}" aria-selected="${!q && k === shelf}" data-hint aria-label="${t(k === "changed" ? "changedShelf" : k)}"></button>`).join("");
@@ -783,8 +873,8 @@ function rich(text, marks = []) {
   return out + esc(text.slice(at));
 }
 const GROWS = { sp: "spirit", boons: "boon", wp: "weapon", bullet: "weapon", melee: "weapon", heavy: "weapon" };
-function gameCard(i, u) {
-  const S = sim.unit(u.id).S, o = offer(ix, u.items, i.cls), host = usedIn(ix, u.items, i.cls), tr = language() === "tr" ? 1 : 0, main = i.text.findIndex(x => x[0] !== "innate");
+function gameCard(i, u, from = sim) {
+  const S = from.unit(u.id).S, o = offer(ix, u.items, i.cls), host = usedIn(ix, u.items, i.cls), tr = language() === "tr" ? 1 : 0, main = i.text.findIndex(x => x[0] !== "innate");
   const line = n => `<li><b>${propValue(i.props[n], S)}</b> ${esc(pick(data.labels[i.props[n].l]))}</li>`, shown = n => i.props[n] && data.labels[i.props[n].l];
   const box = n => { if (Array.isArray(n)) return `<div><b>${esc(pick(n))}</b></div>`; const p = i.props[n], s = p.s; return `<div><b>${propValue(p, S)}</b><span>${esc(pick(data.labels[p.l]))}</span>${s?.[0] && GROWS[s[1]] ? `<i class="${GROWS[s[1]]}">×${num(s[0])}</i>` : ""}</div>`; };
   const list = (key, l) => l.length ? `<div class="kin"><h5>${t(key)}</h5>${l.map(c => `<span${u.items.includes(c) ? ' class="has"' : ""}>${pic(image(c), "")}${esc(sourceName(c))}</span>`).join("")}</div>` : "";
@@ -844,7 +934,7 @@ const spellRows = (u, rows) => rows.filter(r => moved(r.from, r.to) || sooner(r)
 const gradeDiffs = (a, rows) => rows.map(r => change1(nameOf(a, r), num(r.from) + unitOf(a, r), num(r.to) + unitOf(a, r))).join("");
 function fightPart(f) {
   const rows = f && [...MEASURES, ["foeHeal", "mFoeHeal", -1]].filter(([k]) => Math.abs(f.b[k] - f.a[k]) > Math.max(0.5, Math.abs(f.a[k]) * 0.01)).map(([k, name, way]) => `<li class="diff"><span>${t(name)}</span><span class="from">${measure(k, f.a[k], f.seconds)}</span><b class="${(f.b[k] - f.a[k]) * way > 0 ? "ok" : "bad"}">${measure(k, f.b[k], f.seconds)}${k === "kill" || k === "death" ? "" : percent(f.a[k], f.b[k])}</b></li>`).join("");
-  return `<h5>${esc(t("inFight", pick(SCENARIOS.find(s => s.id === (f?.scene || state.scenario))?.name), f?.seconds ?? state.seconds))}</h5>${!f ? `<p class="dim">${t("weighing")}</p>` : rows ? `<ul>${rows}</ul>` : `<p class="dim">${t("noFight")}</p>`}`;
+  return `<h5>${esc(t("inFight", pick(sceneOf(f?.scene || state.scenario).name), f?.seconds ?? state.seconds))}</h5>${!f ? `<p class="dim">${t("weighing")}</p>` : rows ? `<ul>${rows}</ul>` : `<p class="dim">${t("noFight")}</p>`}`;
 }
 function realCard(i, u, e) {
   const me = u === mine(), says = (list, n) => [...new Set(list.filter(x => !x.always).map(sentence).filter(Boolean))].slice(0, n).map(s => `<li>${s}</li>`).join("");
@@ -877,13 +967,13 @@ function abilityReal(u, slot, e) {
   return `<aside><h4>${t("realEffect")}</h4><p class="dim">${esc(t(u.tiers[slot] > e.from ? "gradeLast" : "gradeNext", e.from + 1))}</p>${e.diff.length ? `<h5>${esc(pick(a.name))}</h5><ul>${gradeDiffs(a, e.diff)}</ul>` : ""}${fightPart(e.fight)}</aside>`;
 }
 function showTip(el, touch = false) {
-  const cls = el.dataset.cls, i = cls && ix.items.get(cls), slot = cls ? null : +el.dataset.slot, hero = el.closest("#roster") && { ...who(castFor), hero: shown }, u = hero || (el.closest("#shop") ? shopper() : el.closest("#drawer") ? selected() : mine()); if (cls && !i) return;
+  const cls = el.dataset.cls, i = cls && ix.items.get(cls), slot = cls ? null : +el.dataset.slot, hero = el.closest("#roster") ? { ...who(castFor), hero: shown } : el.closest("#past") && { ...mine(), ...state.rival }, u = hero || (el.closest("#shop") ? shopper() : el.closest("#drawer") ? selected() : mine()); if (cls && !i) return;
   tipOf = el; tipJob++;
   const home = document.querySelector("dialog[open]") || document.body; if (tip.parentNode !== home) home.append(tip);
   tip.className = touch ? "touch" : ""; tip.style.scale = 1;
   const button = (act, name, off = false) => `<button data-act="${act}" ${i ? `data-cls="${cls}"` : `data-slot="${slot}"`}${off ? " disabled" : ""}>${name}</button>`, close = iconButton("tipclose", "close", t("close"));
   const foot = !touch ? "" : `<div class="row">${i ? button(...u.items.includes(cls) ? ["tipsell", t("sell")] : ["tipbuy", t("buy")]) : button("tipgrade", t("upgrade"), u.tiers[slot] >= GRADES.length) + button("tiplower", t("lower"), !u.tiers[slot]) + button("tipcast", t("use"))}${close}</div>`;
-  const card = i ? gameCard(i, u) : abilityCard(u, slot, !!el.closest("#bar") && !touch, hero ? new Sim(data, { ...state, units: [hero] }) : sim);
+  const card = i ? gameCard(i, u, hero ? older.sim : sim) : abilityCard(u, slot, !!el.closest("#bar") && !touch, hero ? new Sim(data, { ...state, units: [hero] }) : sim);
   const draw = e => { tip.innerHTML = card + (hero ? "" : !e ? "<aside></aside>" : i ? realCard(i, u, e) : abilityReal(u, slot, e)) + foot; if (!tip.matches(":popover-open")) tip.showPopover(); if (!touch) placeTip(el); };
   draw(null);
   if (hero) return; // somebody you only look at
@@ -984,9 +1074,9 @@ $("roster").addEventListener("close", () => { hideTip(); clearTimeout(staging); 
 
 // --- names, health and effects over the units ---
 function updatePlates(box, view, sim) {
-  const viewer = state.pov && sim.unit(state.pov), key = state.units.map(u => u.id + u.hero).join() + language();
+  const viewer = state.pov && sim.unit(state.pov), other = state.rival && sim === older?.sim, key = sim.units.map(u => u.id + u.hero.cls).join() + language();
   if (box.childElementCount !== sim.units.length || box.dataset.for !== key) {
-    box.innerHTML = sim.units.map(u => `<div class="plate ${u.role}"><span class="state"></span><button data-act="unit" data-id="${u.id}">${esc(unitName(u.id))}</button><div class="hp"><i></i><b></b></div><div class="fx"></div></div>`).join("");
+    box.innerHTML = sim.units.map(u => `<div class="plate ${u.role}"><span class="state"></span><button ${other && u.id === "me" ? `data-act="open" data-k="duel">${esc(heroName(u))}` : `data-act="unit" data-id="${u.id}">${esc(unitName(u.id))}`}</button><div class="hp"><i></i><b></b></div><div class="fx"></div></div>`).join("");
     box.dataset.for = key;
   }
   const spots = [];
@@ -1027,7 +1117,9 @@ function renderAll() { renderTools(); renderNews(); renderCard(); renderBar(); r
 // --- acting ---
 let whyUntil = 0;
 function told(why) { if (why) { setText($("why"), t("why_" + why)); whyUntil = performance.now() + 1500; } }
-function act(name, arg, id = "me") { if (older) perform(older.sim, () => {}, name, arg, id); perform(sim, told, name, arg, id); }
+function act(name, arg, id = "me") { if (older) { const same = older.rival && name === "use" && id === "me" ? twin(arg) : arg; if (same !== undefined) perform(older.sim, () => {}, name, same, id); } perform(sim, told, name, arg, id); }
+// twin is the active item the rival has under the same key as yours.
+const actives = u => u.items.filter(c => itemRules(ix.items.get(c))?.active), twin = cls => actives(state.rival)[actives(mine()).indexOf(cls)];
 function perform(sim, told, name, arg, id) {
   const u = sim.unit(id), foe = u && sim.targetOf(u); if (!u?.alive) return;
   if (name === "cast") told(sim.cast(u, arg, u.abilities[arg].spec.on === "ally" ? sim.alliesOf(u).find(o => o !== u) || u : foe));
@@ -1051,10 +1143,11 @@ const clicks = {
   open(d) { const again = drawer === d.k && !d.k.startsWith("details"); if (d.k === "stats" && drawer !== "unit") state.selected = "me"; drawer = again ? "" : d.k; if (drawer === "compare") compare(); if (drawer === "order") workOut(); renderTools(); renderDrawer(); if (drawer) $("drawer").querySelector("header button:last-child").focus({ preventScroll: true }); },
   async share() { try { await navigator.clipboard.writeText(WEB + "#" + writeLink(state)); setText($("why"), t("copied")); whyUntil = performance.now() + 2500; } catch { news = "link"; renderNews(); $("news").firstChild.select(); } },
   mine() { const { lang, speed, volume, muted } = state; state = { ...own, lang, speed, volume, muted }; own = null; news = ""; drawer = ""; rebuild(true); renderNews(); },
+  duel() { const foe = mine(), { lang, speed, volume, muted } = state; state = { ...own, lang, speed, volume, muted }; own = null; rivalry(foe); }, endduel: endDuel, samelevel() { state.rival.level = mine().level; const foe = state.scenario === FACE && who("e1"); if (foe) foe.level = mine().level; rebuild(); },
   async update() { news = "busy"; renderNews(); try { await api("selfupdate"); news = "done"; } catch (e) { news = e.message; } renderNews(); }, later() { news = ""; renderNews(); },
   close() { drawer = ""; state.selected = "me"; renderTools(); renderDrawer(); },
   unit(d) { const again = drawer === "unit" && state.selected === d.id; state.selected = again ? "me" : d.id; drawer = again ? "" : "unit"; save(); renderTools(); renderDrawer(); },
-  scene(d) { state.auto = false; scenario(d.id); if (state.pov === null && state.face === "sees") state.face = "enemy"; running = true; rebuild(true); },
+  scene(d) { state.auto = false; if (drawer === "duel") drawer = ""; scenario(d.id); if (state.pov === null && state.face === "sees") state.face = "enemy"; running = true; rebuild(true); },
   add(d) { change(() => { const n = state.units.filter(u => u.role === d.role).length; let k = 1; while (who((d.role === "ally" ? "a" : "e") + k)) k++; const u = person((d.role === "ally" ? "a" : "e") + k, d.role, d.role === "ally" ? "hero_dynamo" : "hero_atlas", { level: mine().level, x: d.role === "ally" ? -1 : 9, y: (n % 2 ? 1 : -1) * (2.5 + n * 1.2) }); state.units.push(u); state.selected = u.id; drawer = "unit"; }); refocus(); },
   remove() { const id = state.selected; state.auto = false; state.units = state.units.filter(u => u.id !== id); for (const u of state.units) if (u.order.target === id) u.order.target = null; if (state.pov === id) look("me"); state.selected = "me"; drawer = "scene"; rebuild(true); },
   item(d, el) { if (el.dataset.active !== undefined && d.cls === state.item && el.closest("#hud")) act("use", d.cls); else choose(d.cls); },
@@ -1092,6 +1185,7 @@ document.addEventListener("contextmenu", e => {
 });
 document.addEventListener("toggle", e => { const k = e.target.dataset?.k; if (k && e.target.tagName === "DETAILS") opened[e.target.open ? "add" : "delete"](k); }, true);
 const changes = {
+  rival: v => { if (v.trim()) readRival(v); },
   auto: (v, el) => { state.auto = el.checked; if (state.auto && state.item) { choose(state.item); drawer = "scene"; renderTools(); renderDrawer(); } else save(); },
   copy: v => v && change(() => { const u = selected(), o = who(v); u.items = [...o.items]; u.imbue = { ...o.imbue }; }),
   level: v => change(() => { selected().level = +v; }), hpPct: v => change(() => { selected().hpPct = +v; }), immortal: (v, el) => change(() => { state.immortal = el.checked; }),
@@ -1130,8 +1224,9 @@ addEventListener("keydown", e => {
   if (e.repeat) return;
   const acts = { q: "lightm", e: "heavym", f: "parry", shift: "dash" }, use = document.querySelector(`#hud button[data-key="${CSS.escape(k)}"]`);
   if (k.length === 1 && k >= "1" && k <= "4") act("cast", +k - 1);
-  else if (acts[k]) { e.preventDefault(); act(acts[k]); } else if (k === "r") autoFire(); else if (k === "p") clicks.play(); else if (k === "m" && sound) clicks.mute(); else if (k === "b") { e.preventDefault(); clicks.shop({}); } else if (k === "h") { e.preventDefault(); openRoster("me"); } else if (k === "escape" && drawer) clicks.close(); else if (k === "escape" && older) clicks.versus({}); else if (use) act("use", use.dataset.cls);
+  else if (acts[k]) { e.preventDefault(); act(acts[k]); } else if (k === "r") autoFire(); else if (k === "p") clicks.play(); else if (k === "m" && sound) clicks.mute(); else if (k === "b") { e.preventDefault(); clicks.shop({}); } else if (k === "h") { e.preventDefault(); openRoster("me"); } else if (k === "escape" && drawer) clicks.close(); else if (k === "escape" && state.rival) endDuel(); else if (k === "escape" && older) clicks.versus({}); else if (use) act("use", use.dataset.cls);
 });
+document.addEventListener("paste", e => { const el = e.target; if (el.id === "rival") setTimeout(() => changes.rival(el.value)); }); // no key to press after it
 addEventListener("keyup", e => held.delete(e.key.toLowerCase())); addEventListener("blur", () => held.clear());
 addEventListener("keyup", e => { if (e.key === "Meta") held.clear(); }); // a Mac does not tell of keys let go while Cmd is down
 function walk(dt) {

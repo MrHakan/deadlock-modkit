@@ -37,7 +37,7 @@ Read this before you change the repository. People should read [README.md](READM
 | Animations | `animation.go`, `source2/anim.go`, `clipwrite.go` |
 | Sounds, voice lines | `sounds.go`, `voicestudio.go`, `studio_voices.go`, `source2/sound.go` |
 | Meshy character creator | `creator*.go`, `meshy_client.go`, `workspace*.go` (off with build tag `nomeshy`) |
-| Trainer rules | `trainer/engine.mjs`; items: `items.mjs`; hero abilities: `abilities.mjs`; scenes: `scenarios.mjs`; shop rules and investments: `shop.mjs`; items before a patch: `patches.mjs`; what a set is worth: `goals.mjs`; the search for the best set: `best.mjs` |
+| Trainer rules | `trainer/engine.mjs`; items: `items.mjs`; hero abilities: `abilities.mjs`; scenes: `scenarios.mjs`; shop rules and investments: `shop.mjs`; items before a patch: `patches.mjs`; what a set is worth: `goals.mjs`; the search for the best set: `best.mjs`; two builds against each other: `duel.mjs` |
 | Trainer links (*Share*), trainer on the web | `trainer/share.mjs`; `.github/workflows/pages.yml` |
 | Trainer page | `trainer/app.mjs`, `view.mjs`, `sound.mjs`, `roster.mjs` (hero select), `icons.mjs`, `tips.mjs`, `trainer.css`; its own text, English and Turkish: `text.mjs` |
 | HUD suggestions | `src/engine.js` (logic, no Panorama), `src/observer.js` (reads the game's panels), `src/hud.js` (draws) |
