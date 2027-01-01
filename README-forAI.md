@@ -37,9 +37,9 @@ Read this before you change the repository. People should read [README.md](READM
 | Animations | `animation.go`, `source2/anim.go`, `clipwrite.go` |
 | Sounds, voice lines | `sounds.go`, `voicestudio.go`, `studio_voices.go`, `source2/sound.go` |
 | Meshy character creator | `creator*.go`, `meshy_client.go`, `workspace*.go` (off with build tag `nomeshy`) |
-| Trainer rules | `trainer/engine.mjs`; items: `items.mjs`; hero abilities: `abilities.mjs`; scenes: `scenarios.mjs`; items before a patch: `patches.mjs` |
+| Trainer rules | `trainer/engine.mjs`; items: `items.mjs`; hero abilities: `abilities.mjs`; scenes: `scenarios.mjs`; shop rules and investments: `shop.mjs`; items before a patch: `patches.mjs` |
 | Trainer links (*Share*), trainer on the web | `trainer/share.mjs`; `.github/workflows/pages.yml` |
-| Trainer page | `trainer/app.mjs`, `view.mjs`, `sound.mjs`, `trainer.css`; its own text, English and Turkish: `text.mjs` |
+| Trainer page | `trainer/app.mjs`, `view.mjs`, `sound.mjs`, `icons.mjs`, `tips.mjs`, `trainer.css`; its own text, English and Turkish: `text.mjs` |
 | HUD suggestions | `src/engine.js` (logic, no Panorama), `src/observer.js` (reads the game's panels), `src/hud.js` (draws) |
 | Counter picks | `src/counters.json` (edited by hand) |
 | Chat rewrite rules | `src/olde.js` |

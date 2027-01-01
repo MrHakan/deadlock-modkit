@@ -1,0 +1,26 @@
+// The page's pictures: what the game has a drawing of comes from the game, actions are line icons.
+// A picture never stands without its name, which is the button's aria-label and its hint.
+
+const LINES = {
+  scene: "M4 10h16v9.5H4zM4 10 5 5.4l14.6-2.6.7 3.7zM9.3 4.7l1.9 3.8m3.5-4.8 1.9 3.8", play: "M8 5v14l11-7z", pause: "M7 5.5h3v13H7zM14 5.5h3v13h-3z",
+  restart: "M5 12a7.3 7.3 0 1 0 2.3-5.3L5 8.8M5 4v4.8h4.8", share: "M10 14a4.5 4.5 0 0 0 6.4 0l3-3A4.5 4.5 0 0 0 13 4.6l-1 1M14 10a4.5 4.5 0 0 0-6.4 0l-3 3a4.5 4.5 0 0 0 6.4 6.4l1-1",
+  sound: "M4 9.5v5h3.5L12 19V5L7.5 9.5zM15.5 9a4.2 4.2 0 0 1 0 6M18 6.5a7.8 7.8 0 0 1 0 11", silent: "M4 9.5v5h3.5L12 19V5L7.5 9.5zM16 9.5l5 5m0-5-5 5",
+  more: "M5 12h.01M12 12h.01M19 12h.01", close: "M6 6l12 12M18 6 6 18", back: "M14.5 5.5 8 12l6.5 6.5",
+  eye: "M2.5 12S6 5.8 12 5.8 21.5 12 21.5 12 18 18.2 12 18.2 2.5 12 2.5 12zM12 9.2a2.8 2.8 0 1 0 0 5.6 2.8 2.8 0 0 0 0-5.6z", remove: "M4.5 7h15M9.5 7V4.5h5V7M6.5 7l1 12.5h9l1-12.5M10.2 11v4.5M13.8 11v4.5",
+  compare: "M12 4v16M7.5 20h9M5 7h14M5 7l-2.8 6.6a3 3 0 0 0 5.6 0zM19 7l-2.8 6.6a3 3 0 0 0 5.6 0z", stats: "M5 20v-8M12 20V4M19 20v-5.5", log: "M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01",
+  studio: "M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9",
+};
+const FULL = new Set(["play", "pause"]), BOLD = new Set(["more", "stats"]);
+export const LINE_ICONS = Object.keys(LINES);
+// The game's own drawings, on the same server as its item pictures.
+export const ART = {
+  shoot: "icons/hud/core/icon_damage_bullet.svg", light: "icons/icons/properties/melee_light.svg", heavy: "icons/icons/properties/melee.svg", parry: "icons/icons/properties/melee_parry.svg", dash: "icons/icons/properties/move_dash.svg", point: "icons/hud/ap_icon.svg",
+  weapon: "images/shop/catalog/catalog_shop_tab_icon_weapon.webp", vitality: "images/shop/catalog/catalog_shop_tab_icon_vitality.webp", spirit: "images/shop/catalog/catalog_shop_tab_icon_spirit.webp",
+};
+
+export function line(name) {
+  if (!LINES[name]) throw new Error("no icon called " + name);
+  return `<svg class="line${FULL.has(name) ? " full" : ""}${BOLD.has(name) ? " bold" : ""}" viewBox="0 0 24 24" aria-hidden="true"><path d="${LINES[name]}"/></svg>`;
+}
+// iconButton is a button that shows a picture and is called by its name; more is what else it holds.
+export const iconButton = (act, picture, name, attrs = "", more = "") => `<button class="icon" data-act="${act}" data-hint aria-label="${name}"${attrs && " " + attrs}>${LINES[picture] ? line(picture) : picture}${more}</button>`;

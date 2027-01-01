@@ -88,11 +88,15 @@ export function facts(data, build, cls) {
 const still = (data, build, items) => new Sim(data, { units: [{ id: "me", role: "me", ...build, order: {}, x: 0, items }] }, { explain: true, quiet: true }).unit("me");
 export const SHOWN = ["hp", "regen", "oocRegen", "sp", "wp", "fr", "clip", "reload", "bullet", "dps", "light", "heavy", "bres", "sres", "mres", "blife", "slife", "healOut", "healIn", "cdr", "icdr", "ultCdr", "range", "radius", "dur", "speed", "sprint", "stamina", "tenacity", "slowRes", "dmgOut", "falloff", "bulletSpeed", "charges"];
 
+// statChange is a hero's numbers with one set of items and with another.
+export function statChange(data, build, from, to) {
+  const a = still(data, build, from).S, b = still(data, build, to).S;
+  return SHOWN.filter(k => Math.abs((b[k] || 0) - (a[k] || 0)) > 1e-6).map(k => ({ stat: k, from: a[k] || 0, to: b[k] || 0 }));
+}
 // statDiff is a hero's numbers without and with an item.
 export function statDiff(data, build, cls) {
   const rest = (build.items || []).filter(c => c !== cls);
-  const a = still(data, build, rest).S, b = still(data, build, [...rest, cls]).S;
-  return SHOWN.filter(k => Math.abs((b[k] || 0) - (a[k] || 0)) > 1e-6).map(k => ({ stat: k, from: a[k] || 0, to: b[k] || 0 }));
+  return statChange(data, build, rest, [...rest, cls]);
 }
 
 // abilityValues are the numbers of one ability as its owner has them now.
@@ -104,9 +108,14 @@ export function abilityValues(unit, slot) {
 }
 
 // imbueDiff is an ability's numbers without and with an item, imbued to it where the item can be.
-export function imbueDiff(data, build, cls, slot) {
-  const rest = (build.items || []).filter(c => c !== cls);
-  const a = abilityValues(still(data, build, rest), slot), b = abilityValues(still(data, { ...build, imbue: { ...build.imbue, [cls]: slot } }, [...rest, cls]), slot);
+export function imbueDiff(data, build, cls, slot, from = (build.items || []).filter(c => c !== cls), to = [...from, cls]) {
+  const a = abilityValues(still(data, build, from), slot), b = abilityValues(still(data, { ...build, imbue: { ...build.imbue, [cls]: slot } }, to), slot);
+  return Object.keys(b).filter(k => Math.abs(b[k] - (a[k] || 0)) > 1e-6).map(k => ({ name: k, from: a[k] || 0, to: b[k] }));
+}
+
+// gradeDiff is an ability's numbers with one number of its upgrades bought and with another.
+export function gradeDiff(data, build, slot, from, to) {
+  const at = n => abilityValues(still(data, { ...build, tiers: build.tiers.map((x, i) => i === slot ? n : x) }, build.items || []), slot), a = at(from), b = at(to);
   return Object.keys(b).filter(k => Math.abs(b[k] - (a[k] || 0)) > 1e-6).map(k => ({ name: k, from: a[k] || 0, to: b[k] }));
 }
 
