@@ -17,7 +17,7 @@ Read this before you change the repository. People should read [README.md](READM
 | Hero studio (`dlmod studio`) | `tools/dlmod/studio*.go`, `studio.html`, `creator*.go` | in dlmod | `docs/custom-characters.md` |
 | Item trainer (`dlmod trainer`) | `tools/dlmod/trainer.go`, `tools/dlmod/trainer/` | in dlmod | `docs/trainer.md` |
 | Source 2 file formats | `tools/dlmod/source2/` | in dlmod | comments in the code |
-| Counter Intelligence HUD | `src/` except `olde*.js`, `tools/build.py` | `deadlock-counter-intelligence-<build>-hud-en.zip` | `docs/counter-intelligence.md` |
+| Counter Intelligence HUD | `src/` except `olde*.js`, `tools/build.py` | `deadlock-counter-intelligence-<build>-hud-en.zip` and `…-hud-tr.zip` | `docs/counter-intelligence.md` |
 | Olde chat | `src/olde.js`, `src/olde_chat.js`, `tools/build_olde_chat.py` | `deadlock-olde-chat-<build>.zip` | `docs/olde-chat.md` |
 | Meshy workspaces, one per hero | `meshy/<hero>/` | in the repository | `meshy/README.md` |
 
@@ -40,6 +40,7 @@ Read this before you change the repository. People should read [README.md](READM
 | Trainer page | `trainer/app.mjs`, `view.mjs`, `sound.mjs`, `trainer.css`; its own text, English and Turkish: `text.mjs` |
 | HUD suggestions | `src/engine.js` (logic, no Panorama), `src/observer.js` (reads the game's panels), `src/hud.js` (draws) |
 | Counter picks | `src/counters.json` (edited by hand) |
+| HUD text, English and Turkish | `src/text.json`; English item tags are in `src/counters.json` |
 | Chat rewrite rules | `src/olde.js` |
 
 Paths without a folder are in `tools/dlmod/`.

@@ -48,6 +48,7 @@ jobs:
           curl -fsSL https://raw.githubusercontent.com/SteamTracking/GameTracking-Deadlock/master/game/citadel/pak01_dir/panorama/layout/hud.xml \
             -o stock-hud.xml
           python tools/build.py --hud-xml stock-hud.xml --output dist/check.zip
+          python tools/build.py --hud-xml stock-hud.xml --language tr --output dist/check-tr.zip
 
       - name: Build the Olde chat mod against the live stock chat
         run: |
