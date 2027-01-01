@@ -5,7 +5,7 @@ Read this before you change the repository. People should read [README.md](READM
 ## Facts
 
 - Project: Deadlock Modkit, a modkit for Deadlock (Valve, Source 2). The program, its command and its files are called `dlmod`; "Deadlock Modkit" is only the display name (`appName` in `tools/dlmod/selfupdate.go`).
-- Data targets client build **6965** (`clientVersion` in `src/catalog.json`).
+- Data targets client build **6968** (`clientVersion` in `src/catalog.json`).
 - Languages: Go (module says 1.21, CI uses 1.24, standard library only), Panorama JavaScript, browser ES modules, Python 3.9+ (standard library only), Node 22 for tests.
 - Default branch: `main`. Every push to it and every pull request runs `.github/workflows/ci.yml`.
 
@@ -87,10 +87,10 @@ python tools/build_olde_chat.py --chat-xml chat.xml --output dist/chat.zip
 Refresh the data for a new game build:
 
 ```sh
-python tools/update_catalog.py 6965
+python tools/update_catalog.py 6968
 python tools/update_counter_stats.py          # 90 API requests, a few minutes; --cache DIR keeps the answers
 python tools/patch_notes.py                   # downloads about 17 MB; --notes-only skips that
-python tools/update_trainer_data.py 6965
+python tools/update_trainer_data.py 6968
 python tools/update_trainer_sounds.py 6968
 ```
 
