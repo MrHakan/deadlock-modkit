@@ -3,6 +3,7 @@
 // that they agree.
 
 import { Sim } from "./engine.mjs";
+import { against } from "./counters.mjs";
 import { meter, plain } from "./probe.mjs";
 
 // "all" is damage and toughness together, "gun" and "tough" one of them, and 0 to 3 an ability.
@@ -58,8 +59,10 @@ export function rate(data, build, slot, seeds) {
 }
 
 // power is the number for a goal. build: { hero, level, tiers, items, imbue }. Each seed is a run.
-// "use0" to "use3" is the damage of a single use of an ability.
+// "use0" to "use3" is the damage of a single use of an ability. "counter" takes a whole fight in place
+// of a build, and says what yours still does in it (counters.mjs).
 export function power(data, build, goal, seeds) {
+  if (goal === "counter") return against(data, build, seeds);
   if (goal === "gun") return damage(data, build, false, seeds);
   if (goal === "tough") return toughness(data, build, seeds);
   if (goal === "all") return Math.sqrt(damage(data, build, true, seeds) * toughness(data, build, seeds));

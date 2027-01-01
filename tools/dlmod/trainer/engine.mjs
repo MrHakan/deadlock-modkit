@@ -418,7 +418,7 @@ export class Sim {
     const foe = e.by && e.by.team !== to.team;
     if (e.bad && foe && (to.has("invulnerable") || to.has("void"))) return null;
     let dur = e.dur;
-    if (e.bad && foe) dur *= 1 - to.S.tenacity;
+    if (e.bad && foe && !e.field && !(e.channel && e.dot)) dur *= 1 - to.S.tenacity; // a beam or a burning floor is no debuff that wears off sooner
     const rule = e.status && STATUS[e.status], save = { cancel: false };
     if (e.bad && foe) for (const o of to.owned) if (o.def.ward) o.def.ward(this.context(to, o.item, { e, save }));
     if (save.cancel) { this.note("resist", { src: e.src, from: e.by.id, to: to.id, status: e.status }); return null; }
@@ -791,9 +791,9 @@ export class Sim {
       } else if (op === "pct") { // a share of the target's health: "cur" or "max"
         const who = foes;
         if (n[0] > 0) later(() => { for (const f of who) hurt(f, (n[1] === "max" ? f.S.hp : n[1] === "missing" ? f.S.hp - f.hp : f.hp) * n[0] / 100, "spirit"); });
-      } else if (op === "dot" || op === "dotpct" || op === "dotw") {
+      } else if (op === "dot" || op === "dotpct" || op === "dotw" || op === "field" || op === "fieldpct") { // a field hurts whoever stands in it
         const who = foes, dur = n[1];
-        if (n[0] > 0) later(() => { for (const f of who) this.effect(f, { src, by: u, bad: true, key: "dot", dur, channel, ult, dot: { dps: n[0], pct: op === "dotpct", type: op === "dotw" ? "bullet" : "spirit", ability: slot, cast, leech: a.spec.leech ? v(a.spec.leech) : 0 } }); });
+        if (n[0] > 0) later(() => { for (const f of who) this.effect(f, { src, by: u, bad: true, key: "dot", dur, channel, ult, field: op.startsWith("field"), dot: { dps: n[0], pct: op.endsWith("pct"), type: op === "dotw" ? "bullet" : "spirit", ability: slot, cast, leech: a.spec.leech ? v(a.spec.leech) : 0 } }); });
       } else if (op === "slow") {
         const who = foes;
         if (n[0] > 0) later(() => { for (const f of who) this.effect(f, { src, by: u, bad: true, key: "slow", dur: n[1], channel, ult, mods: { slow: Math.min(0.95, Math.abs(n[0]) / 100) } }); });
