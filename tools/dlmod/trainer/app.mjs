@@ -72,7 +72,7 @@ const before = past(data, notes, game?.values ? game.build : 0), pastOf = cls =>
 // item is the one on show. trying says it is only being tried, from a list or a link: the next one
 // replaces it. What the shop sells is yours until you sell it, and opening the shop settles a try.
 // face is whose side of it the card tells; auto lets the item choose the scene that shows it best.
-const fresh = () => ({ scenario: "dummy", auto: true, immortal: true, units: [person("me", "me", "hero_haze", { items: ["upgrade_toxic_bullets"] })], selected: "me", item: "upgrade_toxic_bullets", trying: null, face: "enemy", shelf: "weapon", imbueSlot: 0, lang: "", speed: 1, volume: 0.6, muted: false, fov: 90, sens: 1, pov: null, seconds: 15, rival: null, sort: "dps", spell: -1, spellSort: "amount", most: 9999, goal: "all", once: false, budget: 0, log: "items" });
+const fresh = () => ({ scenario: "dummy", auto: true, immortal: true, units: [person("me", "me", "hero_haze", { items: ["upgrade_toxic_bullets"] })], selected: "me", item: "upgrade_toxic_bullets", trying: null, face: "enemy", shelf: "weapon", imbueSlot: 0, lang: "", speed: 1, volume: 0.6, muted: false, itemsByHand: false, fov: 90, sens: 1, pov: null, seconds: 15, rival: null, sort: "dps", spell: -1, spellSort: "amount", most: 9999, goal: "all", once: false, budget: 0, log: "items" });
 let state = fresh(), own = null, news = ""; // own is your build while a link's is on show; news is what the notice says
 try {
   const old = JSON.parse(localStorage.getItem(SAVED));
@@ -92,7 +92,7 @@ if (linked) {
 } else { own = null; if (location.hash.startsWith("#b=")) news = "badLink"; }
 // save keeps your build for the next visit, a link's only if you have none of your own, and keeps
 // the address a link to what is on the page.
-const habits = () => { const { lang, speed, volume, muted, wordless, fov, sens } = state; return { lang, speed, volume, muted, wordless, fov, sens }; }; // yours, whatever build is on show
+const habits = () => { const { lang, speed, volume, muted, wordless, itemsByHand, fov, sens } = state; return { lang, speed, volume, muted, wordless, itemsByHand, fov, sens }; }; // yours, whatever build is on show
 function save() {
   try { localStorage.setItem(SAVED, JSON.stringify(own ? { ...own, ...habits() } : state)); } catch { /* private window */ }
   try { history.replaceState(null, "", "#" + writeLink(state)); } catch { /* too many in a row for the browser */ }
@@ -140,7 +140,7 @@ function rebuild(aim) {
   older = state.rival ? state.scenario === FACE ? null : { rival: true, data, sim: new Sim(data, rivalSide()) } : versus !== null && mine().items.includes(state.item) && pastOf(state.item)[versus] || null;
   if (older && !older.rival) { older = { ...older, data: withOld(data, older.item), seconds: span(state.seconds, older.item, ix.items.get(state.item)) }; older.sim = new Sim(older.data, state); } else if (!older) versus = null;
   document.body.classList.toggle("versus", !!older); document.body.classList.toggle("rivals", !!older?.rival); $("past").hidden = !older;
-  if (control?.on) handsOn();
+  if (control?.on) handsOn(); else itemHands();
   left = 0; log = []; ranks = null; compared = null; verdict = null; job++; unseek(); if (drawer === "compare") compare(); if (drawer === "order") workOut();
   sound?.prepare(cast());
   if (view) { view.pov = eyes(); view.focus = state.item; view.reset(sim.units); if (aim) view.frame(sim.units, faced()); view.inset(insets()); }
@@ -491,7 +491,7 @@ function renderHud() {
     const c = u.items[at]; if (!c) return at === u.items.length ? tile("shop", `data-hint data-key="B" aria-label="${t("addItem")}"`, "+", "plus") : `<span class="tile free" data-act="shop"></span>`;
     const i = ix.items.get(c), a = i.imbue && abilityOf(u, u.imbue[c] ?? 0), key = itemRules(i)?.active && ++n < 4 ? "ZXCV"[n] : "";
     return tile("item", `data-cls="${c}" data-tip aria-label="${esc(pick(i.name))}"${key ? ` data-key="${key.toLowerCase()}"` : ""}${itemRules(i)?.active ? " data-active" : ""}`, `${pic(i.img, "")}<em>${["", "I", "II", "III", "IV"][i.tier] || ""}</em>${key ? `<kbd>${key}</kbd>` : ""}${a ? pic(a.img, "badge") : ""}<span class="cd"></span>`, `${i.slot}${c === state.item ? " on" : ""}${c === state.trying ? " try" : ""}`);
-  }).join("")}</div>`;
+  }).join("")}</div>${n < 0 ? "" : `<button class="self" data-act="autoitems" role="switch" aria-checked="${itemsAlone()}" data-hint="${t("selfItemsAbout")}"><i></i>${t("selfItems")}</button>`}`;
 }
 const setText = (el, s) => { if (el && el.textContent !== s) el.textContent = s; };
 const wait = s => s > 0.05 ? num(s, s < 10 ? 1 : 0) : "";
@@ -620,7 +620,7 @@ function deeds(u, h) {
   const o = u.order, me = u === mine(), use = u.items.find(c => itemRules(ix.items.get(c))?.active);
   const deed = (k, name, img, key, on, more = "data-hint") => tile("deed", `data-k="${k}" ${more} aria-label="${esc(name)}" aria-pressed="${!!on}"${me && key ? ` data-key="${key}"` : ""}${once && k === "shoot" ? " disabled" : ""}`, `${pic(img, "")}${me && key ? `<kbd>${key}</kbd>` : ""}`);
   return `<div class="pips">${[[1, "once"], [0, "always"]].map(([v, k]) => `<button data-act="often" data-v="${v}" aria-pressed="${!!v === once}">${t(k)}</button>`).join("")}</div>
-    <div class="deeds">${deed("shoot", t("shoot"), ART.shoot, t("space"), o.shoot && !(me && byHand))}${h.abilities.map((c, i) => deed("cast" + i, pick(ix.abilities[c].name), ix.abilities[c].img, i + 1, o.cast[i], `data-tip data-slot="${i}"`)).join("")}${deed("light", t("lightM"), ART.light, "Q", o.melee === "light")}${deed("heavy", t("heavyM"), ART.heavy, "E", o.melee === "heavy")}${deed("parry", t("parry"), ART.parry, "F", o.parry)}${deed("dash", t("dash"), ART.dash, "Shift", o.dash)}${use ? deed("use", t("autoItems"), image(use), "", o.use) : ""}</div>`;
+    <div class="deeds">${deed("shoot", t("shoot"), ART.shoot, t("space"), o.shoot && !(me && byHand))}${h.abilities.map((c, i) => deed("cast" + i, pick(ix.abilities[c].name), ix.abilities[c].img, i + 1, o.cast[i], `data-tip data-slot="${i}"`)).join("")}${deed("light", t("lightM"), ART.light, "Q", o.melee === "light")}${deed("heavy", t("heavyM"), ART.heavy, "E", o.melee === "heavy")}${deed("parry", t("parry"), ART.parry, "F", o.parry)}${deed("dash", t("dash"), ART.dash, "Shift", o.dash)}${use ? deed("use", t("autoItems"), image(use), "", me ? itemsAlone() : o.use) : ""}</div>`;
 }
 
 function detailsBody() {
@@ -1163,6 +1163,16 @@ function perform(sim, told, name, arg, id) {
 }
 // order changes what a unit keeps doing, in the running fight too.
 function order(key, value, u = selected()) { u.order[key] = value; for (const s of [sim, older?.sim]) if (s) s.unit(u.id).order[key] = value; if (u !== mine()) state.auto = false; save(); renderDrawer(); }
+// Your active items are used by themselves when the scene or the item on show asks for it, unless you
+// keep them for your own hand. That is a habit of yours and no part of the build: the orders stay as
+// they are, so comparisons and links still count on the items.
+const itemsAlone = () => mine().order.use && !state.itemsByHand;
+function itemHands() { for (const s of [sim, older?.sim]) if (s) s.unit("me").order.use = itemsAlone(); }
+function autoItems() {
+  state.itemsByHand = itemsAlone(); if (!state.itemsByHand) mine().order.use = true;
+  if (!control?.on) itemHands();
+  save(); renderHud(); renderDrawer();
+}
 const actor = el => el?.closest("#drawer") ? state.selected : "me";
 const refocus = () => { for (const v of views()) v.frame(sim.units, faced()); };
 const aim = () => { for (const v of views()) v.pov = eyes(); if (!eyes()) refocus(); };
@@ -1194,6 +1204,7 @@ const clicks = {
   raise(d, el, e) { if (byTouch(e)) showTip(el, true); else grade(+d.slot, 1); }, tipgrade(d) { grade(+d.slot, 1); }, tiplower(d) { grade(+d.slot, -1); }, tipcast(d) { hideTip(); act("cast", +d.slot); },
   goal(d) { state.goal = GOALS.find(g => String(g) === d.v); save(); if (drawer === "order") workOut(); unseek(); renderDrawer(); },
   once(d) { state.once = d.v === "1"; save(); unseek(); renderDrawer(); }, seek, wearbest() { const { build } = sought.found; wear(build.items, build.imbue, { level: build.level }); },
+  autoitems(d, el, e) { autoItems(); if (!e.detail) $("hud").querySelector(".self")?.focus({ preventScroll: true }); },
   often(d) { once = d.v === "1"; renderDrawer(); },
   deed(d, el) {
     const k = d.k, id = actor(el); if (!once) return clicks.loop({ k });
@@ -1208,7 +1219,7 @@ const clicks = {
   roster(d) { openRoster(d.for || "me"); }, hero(d, el, e) { if (byTouch(e) && d.cls !== touched) { $("roster").classList.add("touch"); preview(d.cls); } else become(d.cls); }, become() { become(shown); }, leave() { $("roster").close(); },
   shelf(d) { state.shelf = d.k; find = $("find").value = ""; save(); renderShop(); $("shop").querySelector(".page").scrollTop = 0; },
   tier(d) { change(() => { selected().tiers[+d.slot] = +d.n; }); }, slot(d) { state.imbueSlot = +d.slot; const u = mine(); if (u.items.includes(state.item)) u.imbue[state.item] = +d.slot; if (state.auto) u.order.cast = [0, 1, 2, 3].map(n => n === +d.slot); rebuild(); },
-  loop(d) { const o = selected().order, k = d.k; if (k === "shoot" && selected() === mine()) return autoFire(); if (k.startsWith("cast")) order("cast", o.cast.map((v, n) => n === +k[4] ? !v : v)); else if (k === "heavy" || k === "light") order("melee", o.melee === k ? "" : k); else order(k, !o[k]); },
+  loop(d) { const o = selected().order, k = d.k; if (selected() === mine() && (k === "shoot" || k === "use")) return k === "use" ? autoItems() : autoFire(); if (k.startsWith("cast")) order("cast", o.cast.map((v, n) => n === +k[4] ? !v : v)); else if (k === "heavy" || k === "light") order("melee", o.melee === k ? "" : k); else order(k, !o[k]); },
   face(d) { look(d.k); save(); aim(); renderCard(); }, spell(d) { state.spell = +d.v; ranks = null; job++; compare(); save(); renderDrawer(); }, logkind(d) { state.log = d.k; renderDrawer(); }, rank,
   pov(d) { if (d.id === "me" && state.pov !== "me" && view && Control.possible()) return takeControl(); state.pov = d.id && d.id !== state.pov ? d.id : null; if (!state.pov && state.face === "sees") state.face = "enemy"; aim(); save(); renderCard(); renderDrawer(); },
 };
@@ -1303,6 +1314,7 @@ function takeControl() {
 function letGo() {
   held.clear();
   for (const s of [sim, older?.sim]) { const u = s?.unit("me"); if (u) { u.aim = null; u.zoomed = false; u.order = structuredClone(mine().order); } }
+  itemHands();
   for (const v of [view, pastView]) v?.letGo();
   renderDrawer(); aim();
 }
