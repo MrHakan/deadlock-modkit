@@ -85,6 +85,34 @@ test("an item's page says what the item does", () => {
   assert.ok(seen("unstoppable", "me", "effect").some(f => f.status === "unstoppable"));
 });
 
+test("every hero's gun shoots as fast as in the game", () => {
+  // shots gives when each shot of a magazine falls; the trigger is held, or pulled ever anew.
+  const shots = (hero, { items = [], tap = false, seconds = 30 } = {}) => {
+    const sim = fight({ hero, items, level: 1, order: { shoot: true } }), me = sim.unit("me"), at = [], clip = me.S.clip;
+    for (let n = 0; sim.time < seconds && at.length < clip && !me.reloading; n++) {
+      me.order.shoot = !tap || n % 2 === 0; sim.step();
+      for (const e of sim.events.splice(0)) if (e.type === "shot" && e.from === "me") at.push(sim.time);
+    }
+    return { at, me };
+  };
+  for (const h of data.heroes) {
+    const { cycle, burst, burstCycle, spin } = h.gun, name = h.name[0], turn = burst > 1 ? cycle + burst * burstCycle : cycle, { at, me } = shots(h.cls);
+    const last = Math.floor((at.length - 1) / burst) * burst;
+    if (!spin) { assert.ok(Math.abs((at[last] - at[0]) - last / burst * turn) <= TICK + 1e-6, `${name}: ${last} shots in ${at[last] - at[0]} s`); near(me.S.rps, burst / turn); }
+    const tapped = shots(h.cls, { tap: true }).at; // pulling the trigger fast gains nothing
+    for (let n = burst; n < tapped.length; n += burst) assert.ok(tapped[n] - tapped[0] >= n / burst * (spin ? spin[0] : turn) - TICK - 1e-6, `${name}: tapped shot ${n} at ${tapped[n]} s`);
+  }
+  const burst = data.heroes.find(h => h.gun.burst === 3), { gun } = burst;
+  const { me } = shots(burst.cls, { items: ["upgrade_rapid_rounds"] });
+  near(me.S.rps, 3 / (gun.cycle / (1 + me.S.fr) + 3 * gun.burstCycle)); // only the pause gets shorter
+  const one = fight({ hero: burst.cls, order: { shoot: true } }), shooter = one.unit("me"); one.step(); shooter.order.shoot = false; one.runFor(2);
+  assert.equal(one.events.filter(e => e.type === "shot").length, 3, "a burst is fired to its end");
+  for (const h of data.heroes.filter(h => h.gun.spin)) {
+    const { at } = shots(h.cls), [fast, up] = h.gun.spin, full = at.findIndex(t => t > 1 / up + 0.1);
+    assert.ok(at[1] - at[0] > h.gun.cycle * 0.8 && Math.abs((at.at(-1) - at[full]) / (at.length - 1 - full) - fast) < 0.01, `${h.name[0]} spins up`);
+  }
+});
+
 test("bullets: weapon damage, resist and headshots", () => {
   const sim = fight({ items: ["upgrade_rapid_rounds"] }, { items: ["upgrade_bullet_armor"] }), me = sim.unit("me"), foe = sim.unit("foe"), gun = me.hero.gun;
   const spent = item("rapid_rounds").cost, wp = investment(data, "weapon", spent) / 100;
