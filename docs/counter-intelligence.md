@@ -16,7 +16,9 @@ Close Deadlock first, and use one install method only: two tools editing the sam
 
 Each HUD is built for one client build; its file name says which (`deadlock-counter-intelligence-6883-hud-en.zip`). Use the one for your game's build.
 
-**With dlmod.** Download the HUD ZIP and dlmod from [GitHub Releases](https://github.com/MrHakan/deadlock-modkit/releases), drag the ZIP onto dlmod, and start Deadlock. `u` in dlmod (or `dlmod update`) installs the HUD built for your game build later.
+The HUD comes in English (`…-hud-en.zip`) and Turkish (`…-hud-tr.zip`). Install one of them; installing the other later replaces it. The Turkish HUD names items and heroes as the game does: in Turkish when Deadlock is set to Turkish, and in English otherwise, so the names match the shop.
+
+**With dlmod.** Download the HUD ZIP and dlmod from [GitHub Releases](https://github.com/MrHakan/deadlock-modkit/releases), drag the ZIP onto dlmod, and start Deadlock. `u` in dlmod (or `dlmod update`) installs the HUD built for your game build later, in the language you have installed.
 
 **With Deadlock Mod Manager.** In Deadlock Mod Manager v2.3.0, open **Mods Library → Add Local Mod**, import the ZIP, enable it and launch Deadlock through Mod Manager.
 
@@ -100,7 +102,11 @@ The recommendation engine, HUD state changes, and archive format are covered by 
 
 ## Catalog
 
-The catalog in `src/catalog.json` holds the shop items and heroes of one game build (`clientVersion` in the file, repeated in [README-forAI.md](../README-forAI.md); the daily workflow updates both). The HUD displays English names; Turkish aliases help match item and hero names read from the game client, and ambiguous labels are skipped. When targeting a new build, refresh the catalog with `tools/update_catalog.py <build>` and use the stock HUD from that build.
+The catalog in `src/catalog.json` holds the shop items and heroes of one game build (`clientVersion` in the file, repeated in [README-forAI.md](../README-forAI.md); the daily workflow updates both). It lists their English and Turkish names, so the HUD recognises the names it reads from the game client in either language; ambiguous labels are skipped. When targeting a new build, refresh the catalog with `tools/update_catalog.py <build>` and use the stock HUD from that build.
+
+## Text
+
+`src/text.json` holds everything the HUD says itself, in English (`en`) and Turkish (`tr`), and a build packs one of the two. The short descriptions of the counter items are in `src/counters.json` in English and under `tags` in the Turkish text, so a new tag needs both; a test checks that. The lines of Valve's patch notes in the PATCHED tooltip stay in English.
 
 ## Build the VPK
 
@@ -110,7 +116,7 @@ Building requires Python 3.9+, a Steam installation of Deadlock, and [Source2Vie
 py -3 tools/build.py --deadlock-dir "C:\Program Files (x86)\Steam\steamapps\common\Deadlock" --vrf "C:\Tools\Source2Viewer-CLI.exe"
 ```
 
-If you already have the extracted stock layout, use `--hud-xml path/to/hud.xml`. [GameTracking-Deadlock](https://github.com/SteamTracking/GameTracking-Deadlock/blob/master/game/citadel/pak01_dir/panorama/layout/hud.xml) publishes it for the live build. The build produces `dist/deadlock-counter-intelligence-experimental.zip` with one `pak01_dir.vpk` inside.
+If you already have the extracted stock layout, use `--hud-xml path/to/hud.xml`. [GameTracking-Deadlock](https://github.com/SteamTracking/GameTracking-Deadlock/blob/master/game/citadel/pak01_dir/panorama/layout/hud.xml) publishes it for the live build. Add `--language tr` for the Turkish HUD. The build produces `dist/deadlock-counter-intelligence-experimental.zip` with one `pak01_dir.vpk` inside.
 
 GitHub Actions runs the project's workflows:
 

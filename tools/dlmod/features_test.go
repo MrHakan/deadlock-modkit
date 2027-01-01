@@ -191,6 +191,49 @@ func TestUpdateInstallsTheHUDForTheGameBuild(t *testing.T) {
 	}
 }
 
+// An update keeps the language of the installed HUD, whose ZIP may have a browser's "(1)" in its name.
+func TestUpdateKeepsTheHUDLanguage(t *testing.T) {
+	game := newFakeGame(t) // build 6864
+	hudZip := func(name, script string) (string, []byte) {
+		file := writeZip(t, filepath.Join(t.TempDir(), name), map[string][]byte{
+			"pak01_dir.vpk": buildVPK(2, "panorama/layout/hud.vxml_c", "panorama/scripts/"+script),
+		})
+		data, _ := os.ReadFile(file)
+		return file, data
+	}
+	const english, turkish = "deadlock-counter-intelligence-6864-hud-en.zip", "deadlock-counter-intelligence-6864-hud-tr.zip"
+	_, englishZip := hudZip("en.zip", "dci_hud.vts_c")
+	_, turkishZip := hudZip("tr.zip", "dci_hud_tr.vts_c") // another script, to tell the two apart
+	fakeGitHub(t, map[string][]byte{english: englishZip, turkish: turkishZip}, func(base string) []release {
+		return []release{newRelease("v0.8.0", "2027-01-02T10:00:00Z", withDigest(releaseFile(base, "v0.8.0", english), englishZip),
+			withDigest(releaseFile(base, "v0.8.0", turkish), turkishZip))}
+	})
+	for _, c := range []struct{ installed, want string }{
+		{"", english},
+		{"deadlock-counter-intelligence-6860-hud-en.zip", english},
+		{"deadlock-counter-intelligence-6860-hud-tr (1).zip", turkish},
+	} {
+		store, _ := openStore(game.Game)
+		store.manifest.Mods = nil
+		for _, file := range game.addons() {
+			os.Remove(filepath.Join(game.Addons(), file))
+		}
+		store.save()
+		if c.installed != "" {
+			file, _ := hudZip(c.installed, "old.vts_c")
+			if err := store.install(quietUI(""), file, ""); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := store.updateHUD(quietUI("")); err != nil {
+			t.Fatal(err)
+		}
+		if got := store.manifest.Mods[len(store.manifest.Mods)-1].Source; got != c.want {
+			t.Errorf("with %q installed: got %s, want %s", c.installed, got, c.want)
+		}
+	}
+}
+
 // A release file without GitHub's digest is checked against a "<file>.sha256" next to it.
 func TestUpdateChecksAgainstASidecar(t *testing.T) {
 	game := newFakeGame(t)
