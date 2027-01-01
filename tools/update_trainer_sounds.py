@@ -2,8 +2,9 @@
 
 Which of the game's sound files each gun, melee, ability and item plays, and how loud, from the
 game's own files as SteamTracking publishes them: heroes.vdata and abilities.vdata name the sound
-events, soundevents/*.vsndevts their files. No audio is kept here: the trainer plays the files from
-the installed game or from deadlock-api's online copies."""
+events, soundevents/*.vsndevts their files. What goes on for a while (a beam, a buff, a zone) has a
+sound of its own, and what each hero says is found by the names of the files. No audio is kept here:
+the trainer plays the files from the installed game or from deadlock-api's online copies."""
 
 import argparse
 from concurrent.futures import ThreadPoolExecutor
@@ -135,8 +136,8 @@ class Events:
             files = self.files(name)
             if not files:
                 return ""
-            volume = next((e["volume"] for e in self.chain(name) if isinstance(e.get("volume"), float)), 0)
-            self.used[name] = [round(min(max(volume, -20), 10), 1), files]
+            volume, pitch = (next((e[k] for e in self.chain(name) if isinstance(e.get(k), float)), usual) for k, usual in (("volume", 0), ("pitch", 1)))
+            self.used[name] = [round(min(max(volume, -20), 10), 1), files, *([pitch] if pitch != 1 else [])]
         return name
 
 
@@ -164,6 +165,66 @@ def choose(refs, fields, events, own=""):
     return ""
 
 
+# What goes on for a while: the fields that hold its sound, and by the name of the modifier that
+# plays it, whom it is heard on. What a projectile sounds like on its way is left out.
+LASTING = re.compile(r"Loop|TickTockSound$|TimerSound$")
+NOT_LASTING = re.compile(r"Selected|Projectile|BulletLoop|LoopStart|LoopEnd|LOOP|Proj|Grapple|PointClosest|KeyLoop|TickTockFast|Slide|Sliding|CastDelay|Charging|Ready|m_LoopingSound$")
+GROUND = re.compile(r"Aura|AOE|Area|Ground|Center|Dome|Wall|GraveStone|SpilledBlood|Turret|DoorLoop|Planted")
+HARM = re.compile(r"Debuff|DeBuff|Target|Enemy|Victim|Sleep|Immobilize|Glitch|Petrify|Bleed|Dot|Burn|Venom|Hex|Fear|Stun|Silence|Disarm|Buildup|Stolen|Reduction|Blasted|Chain|Lasso|Gaze|Staring|Affliction|Inaccuracy|m_Tether|FireModifier|BombAttached|StaticCharge|Killable|Daze|Delay|Hotel|Explosion")
+ENDS = ("LaserEndSound", "BeamStopSound", "ChannelEndSound")
+
+
+def lasting(refs, events, own="", other=()):
+    """What is heard for as long as an ability or item goes on: while casting it, on those it helps or
+    harms and on the ground it covers, and what ends it. other is what is heard of it anyway."""
+    found = {}
+    for at, (path, name) in enumerate(refs):
+        *inside, field = path.split("/")
+        if field.endswith(ENDS) and name not in other:
+            found.setdefault("end", []).append((at, name))
+        if not LASTING.search(field) or NOT_LASTING.search(path) or ".Proj" in name or name in other:
+            continue
+        modifier = next((m for m in reversed(inside) if m.endswith(("Modifier", "Target")) or m.startswith("m_Modifier") or m.endswith("ByAura") and "Debuff" in m), "")
+        if modifier:
+            part = "debuff" if HARM.search(modifier) and not re.search("Aura|Center", modifier) else "zone" if GROUND.search(modifier) else "buff"
+        else:
+            part = "zone" if GROUND.search(field) else "debuff" if "TickTock" in field else "buff" if re.search("Ball|Fly|Float|InAir", field) else "channel"
+        # Real loops first, then a modifier's main sound, then the nearest.
+        found.setdefault(part, []).append((bool(own) and name.split(".")[0] != own, not re.search("lp|loop", name, re.I), field != "m_sAmbientLoopingSound", len(inside), at, name))
+    return {part: name for part, names in found.items() if (name := next((n for *_, n in sorted(names) if events.use(n)), ""))}
+
+
+# What heroes say, by the names of the files in sounds/vo/<hero>: <hero>_<what>_<number>.
+LINES = [*(f"{what}_power{n}" for what in ("use", "desperation", "upgrade") for n in (1, 2, 3, 4)), "select", "kill_anyhero", "melee_kill",
+         "killstreak_start", "killstreak_mid", "killstreak_high", "parry"]
+GRUNTS = ["pain_small", "pain_big", "pain_death", "pain_low_health_warning", "effort_melee_small", "effort_melee_big", "effort_dash"]
+ITEM_LINES = {"metal_skin": "metal_skin", "phantom_strike": "phantom_strike", "colossus": "colossus", "unstoppable": "unstoppable",
+              "ability_refresher": "ability_refresher", "cloaking_device_active": "shadow_weave", "surging_power": "vampiric_burst",
+              "ability_power_shard": "echo_shard", "rupture": "decay", "glitch": "curse", "cold_front": "ice_blast", "arctic_blast": "ice_blast",
+              "target_stun": "knockdown"}
+
+
+def voices(heroes, names):
+    """Each hero's lines: how many there are when they are numbered from 01, else their files."""
+    folders, out = {}, {}
+    for name in names:
+        if name.startswith("sounds/vo/") and name.endswith(".vsnd_c"):
+            _, _, folder, file = name.removesuffix(".vsnd_c").split("/", 3)
+            folders.setdefault(folder, []).append(file)
+    ids = [h["cls"].removeprefix("hero_") for h in heroes]
+    topics = {*LINES, *GRUNTS, *(f"use_{line}" for line in ITEM_LINES.values()), *(f"kill_{h}" for h in ids)}
+    for hero in ids:
+        said = {}
+        for file in sorted(folders.get(hero, [])):
+            # Sinclair has two voices, his own and his assistant's.
+            match = re.fullmatch(rf"(?:emote/)?{hero}_(?:henry_|savannah_|hs_)?(\w+?)_(\d+)", file)
+            if match and match[1] in topics and file.startswith("emote/") == (match[1] in GRUNTS):
+                said.setdefault(match[1], []).append(file)
+        out[f"hero_{hero}"] = {topic: len(files) if files == [f"{'emote/' if topic in GRUNTS else ''}{hero}_{topic}_{n + 1:02}" for n in range(len(files))] else files
+                               for topic, files in sorted(said.items())}
+    return out
+
+
 def actions(node):
     """What the game's animation graph calls an ability's stages: words that lead to its clips."""
     out = []
@@ -180,7 +241,7 @@ def actions(node):
     return list(dict.fromkeys(out))
 
 
-def assemble(version, data, heroes, abilities, events):
+def assemble(version, data, heroes, abilities, events, listing):
     sources, guns = {}, {}
     for cls in [*data["abilities"], *(item["cls"] for item in data["items"])]:
         node = abilities.get(cls)
@@ -190,7 +251,8 @@ def assemble(version, data, heroes, abilities, events):
         names = [n.split(".")[0] for _, n in refs if not SHARED.match(n) and not n.startswith("Mods.")]
         own = "" if cls.startswith("upgrade_") or not names else max(sorted(set(names)), key=names.count)
         cast, hit = choose(refs, CAST, events, own), choose(refs, HIT, events, own)
-        row = {"cast": cast, "hit": hit if hit != cast else "", "acts": actions(node) if cls in data["abilities"] else []}
+        row = {"cast": cast, "hit": hit if hit != cast else "", "acts": actions(node) if cls in data["abilities"] else [],
+               "line": f"use_{ITEM_LINES[cls[8:]]}" if cls.startswith("upgrade_") and cls[8:] in ITEM_LINES else "", "lasts": lasting(refs, events, own, (cast, hit))}
         if any(row.values()):
             sources[cls] = {k: v for k, v in row.items() if v}
     for hero in data["heroes"]:
@@ -209,6 +271,12 @@ def assemble(version, data, heroes, abilities, events):
         beam = "" if events.use(row["shot"] or "") else choose(list(spoken(weapon)), ["BeamStartSound", "StartSound"], events)
         if beam:
             row.update(shot=beam, beam=beam)
+        # What a beam or a fast gun sounds like for as long as it fires, and when it stops.
+        said = {path.rsplit("/", 1)[-1]: name for path, name in spoken(weapon)}
+        row["loop"] = next((said[k] for k in ("m_strBeamLoopSound1", "m_strFiringLoopSound") if k in said), "")
+        if prefix == "Necro":
+            row["loop"] = next((n for p, n in spoken(weapon) if "TetheredModifier" in p and n.endswith(".Lp")), "")
+        row["stop"] = said.get("m_strBeamStopSound", "") if row["loop"] else ""
         guns[hero["cls"]] = {k: v for k, v in {**{k: events.use(v) if v else "" for k, v in row.items()}, "light": swing, "heavy": charged}.items() if v}
     page = {"hit": "Player.Bullet.Impact.Hero", "crit": "Damage.Send.Crit", "kill": "Damage.Send.Lethal", "dash": "Player.Dash.Ground",
             "parryup": "Player.Melee.Parry.Shared", "parry": "Player.Melee.Parry.Success.Shared", "barrier": "Player.Barrier.Activate",
@@ -217,7 +285,11 @@ def assemble(version, data, heroes, abilities, events):
     silent = [h for h, row in guns.items() if "shot" not in row]
     if silent or len(sources) < 200 or len(page) < 6:
         raise ValueError(f"too little to hear: {len(sources)} sources, {len(page)} of the page's own, no shots of {silent}")
-    return {"clientVersion": version, "events": dict(sorted(events.used.items())), "sources": sources, "guns": guns, "page": page}
+    speech = voices(data["heroes"], listing)
+    mute = [h for h, said in speech.items() if len(said) < 10]
+    if mute or sum("lasts" in row for row in sources.values()) < 100:
+        raise ValueError(f"too little to hear: {sum('lasts' in row for row in sources.values())} lasting sounds, no voice of {mute}")
+    return {"clientVersion": version, "events": dict(sorted(events.used.items())), "sources": sources, "guns": guns, "page": page, "voices": speech}
 
 
 def write(output, result):
@@ -248,7 +320,7 @@ def main():
             sounds = pool.map(lambda n: parse(fetch("pak01_dir/" + n)), scripts)
             heroes, abilities = pool.map(lambda n: parse(fetch(f"pak01_dir/scripts/{n}.vdata")), ("heroes", "abilities"))
             events = Events(sounds, lambda f: f.lower() + "_c" in names)
-        write(args.output, assemble(args.client_version, data, heroes, abilities, events))
+        write(args.output, assemble(args.client_version, data, heroes, abilities, events, names))
     except (ValueError, OSError, KeyError, TypeError, IndexError) as error:
         parser.exit(1, f"Trainer sounds update failed: {type(error).__name__}: {error}\n")
 

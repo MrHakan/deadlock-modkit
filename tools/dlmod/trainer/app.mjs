@@ -91,8 +91,8 @@ if (linked) {
 // save keeps your build for the next visit, a link's only if you have none of your own, and keeps
 // the address a link to what is on the page.
 function save() {
-  const { lang, speed, volume, muted } = state;
-  try { localStorage.setItem(SAVED, JSON.stringify(own ? { ...own, lang, speed, volume, muted } : state)); } catch { /* private window */ }
+  const { lang, speed, volume, muted, wordless } = state;
+  try { localStorage.setItem(SAVED, JSON.stringify(own ? { ...own, lang, speed, volume, muted, wordless } : state)); } catch { /* private window */ }
   try { history.replaceState(null, "", "#" + writeLink(state)); } catch { /* too many in a row for the browser */ }
 }
 addEventListener("hashchange", () => location.reload()); // another link, opened in the same tab
@@ -470,6 +470,7 @@ function renderBar() {
 function grade(slot, by, u = mine()) {
   const n = Math.max(0, Math.min(GRADES.length, u.tiers[slot] + by)); if (n === u.tiers[slot]) return told(by > 0 ? "top" : "bottom");
   const touch = tip.classList.contains("touch") && tipOf; u.tiers[slot] = n; if (u !== mine()) state.auto = false; rebuild();
+  if (by > 0) sound?.speak(u.hero, ["upgrade_power" + (slot + 1)], u.id, 2);
   if (touch) showTip($("ab" + slot), true);
 }
 
@@ -535,7 +536,7 @@ const drawers = {
   more: { title: () => t("more"), body() {
     return `<nav class="menu"><button data-act="open" data-k="compare">${line("compare")}<b>${t("tabCompare")}</b><span>${t("compareAbout")}</span></button><button data-act="open" data-k="stats">${line("stats")}<b>${t("tabStats")}</b><span>${t("statsAbout")}</span></button><button data-act="open" data-k="log">${line("log")}<b>${t("tabLog")}</b><span>${t("logAbout")}</span></button>${game ? `<a href="/?t=${encodeURIComponent(TOKEN)}">${line("studio")}<b>${t("studio")}</b></a>` : ""}<a class="star" href="${PROJECT}" target="_blank" rel="noopener">${line("star")}<b>${t("starRepo")}</b></a></nav>
       ${field(t("speed"), `<div class="pips">${[0.25, 0.5, 1, 2].map(v => `<button data-act="speed" data-v="${v}" aria-pressed="${v === state.speed}">${num(v)}×</button>`).join("")}</div>`)}
-      ${sound ? field(t("sound"), slider("volume", 0, 1, 0.05, state.muted ? 0 : state.volume, t("sound")), Math.round((state.muted ? 0 : state.volume) * 100) + "%") : ""}
+      ${sound ? field(t("sound"), slider("volume", 0, 1, 0.05, state.muted ? 0 : state.volume, t("sound")), Math.round((state.muted ? 0 : state.volume) * 100) + "%") + `<label class="check"><input type="checkbox" data-act="talks"${state.wordless ? "" : " checked"}> ${t("talks")}</label>` : ""}
       ${field(t("lang"), `<div class="pips">${[["tr", "Türkçe"], ["en", "English"]].map(([k, n]) => `<button data-act="lang" data-v="${k}" lang="${k}" aria-pressed="${k === language()}">${n}</button>`).join("")}</div>`)}
       <h3>${t("keysTitle")}</h3><dl class="keys">${[[t("space"), "holdFire"], ["R", "autoFire"], ["1–4", "abilities"], ["Z X C V", "keyItems"], ["B", "shop"], ["H", "changeHero"], ["Q", "lightM"], ["E", "heavyM"], ["F", "parry"], ["Shift", "dash"], ["W A S D", "move"], ["P", "pause"], ["M", "mute"]].map(([k, n]) => `<dt><kbd>${k}</kbd></dt><dd>${t(n)}</dd>`).join("")}</dl>
       <p class="dim">${esc(sourceNote())} ${t("schematic")}</p>
@@ -1048,6 +1049,7 @@ function stage(h) {
 function become(cls) {
   const u = who(castFor); $("roster").close(); if (!u || u.hero === cls) return;
   u.hero = cls; if (u !== mine()) state.auto = false; rebuild();
+  sound?.speak(cls, ["select"], u.id, 1.5);
 }
 function write(s) { // typing anywhere in the roster looks for a hero, and is forgotten after a moment
   typed = s; clearTimeout(typing);
@@ -1137,13 +1139,13 @@ function loud() { sound?.set(state.muted ? 0 : state.volume); if (!state.muted) 
 
 const clicks = {
   play() { running = !running; renderPlay(); }, restart() { running = true; rebuild(); },
-  reset() { state = { ...fresh(), lang: state.lang, volume: state.volume, muted: state.muted }; drawer = ""; choose(state.item); },
+  reset() { state = { ...fresh(), lang: state.lang, volume: state.volume, muted: state.muted, wordless: state.wordless }; drawer = ""; choose(state.item); },
   mute(d, el) { if (el && sound.asleep && !state.muted) return; state.muted = !state.muted; if (!state.muted && !state.volume) state.volume = 0.6; loud(); renderTools(); renderDrawer(); },
   lang(d) { state.lang = d.v; setLanguage(d.v); $("shop").innerHTML = ""; save(); renderAll(); }, speed(d) { state.speed = +d.v; save(); renderDrawer(); },
   open(d) { const again = drawer === d.k && !d.k.startsWith("details"); if (d.k === "stats" && drawer !== "unit") state.selected = "me"; drawer = again ? "" : d.k; if (drawer === "compare") compare(); if (drawer === "order") workOut(); renderTools(); renderDrawer(); if (drawer) $("drawer").querySelector("header button:last-child").focus({ preventScroll: true }); },
   async share() { try { await navigator.clipboard.writeText(WEB + "#" + writeLink(state)); setText($("why"), t("copied")); whyUntil = performance.now() + 2500; } catch { news = "link"; renderNews(); $("news").firstChild.select(); } },
-  mine() { const { lang, speed, volume, muted } = state; state = { ...own, lang, speed, volume, muted }; own = null; news = ""; drawer = ""; rebuild(true); renderNews(); },
-  duel() { const foe = mine(), { lang, speed, volume, muted } = state; state = { ...own, lang, speed, volume, muted }; own = null; rivalry(foe); }, endduel: endDuel, samelevel() { state.rival.level = mine().level; const foe = state.scenario === FACE && who("e1"); if (foe) foe.level = mine().level; rebuild(); },
+  mine() { const { lang, speed, volume, muted, wordless } = state; state = { ...own, lang, speed, volume, muted, wordless }; own = null; news = ""; drawer = ""; rebuild(true); renderNews(); },
+  duel() { const foe = mine(), { lang, speed, volume, muted, wordless } = state; state = { ...own, lang, speed, volume, muted, wordless }; own = null; rivalry(foe); }, endduel: endDuel, samelevel() { state.rival.level = mine().level; const foe = state.scenario === FACE && who("e1"); if (foe) foe.level = mine().level; rebuild(); },
   async update() { news = "busy"; renderNews(); try { await api("selfupdate"); news = "done"; } catch (e) { news = e.message; } renderNews(); }, later() { news = ""; renderNews(); },
   close() { drawer = ""; state.selected = "me"; renderTools(); renderDrawer(); },
   unit(d) { const again = drawer === "unit" && state.selected === d.id; state.selected = again ? "me" : d.id; drawer = again ? "" : "unit"; save(); renderTools(); renderDrawer(); },
@@ -1192,7 +1194,7 @@ const changes = {
   distance: v => { change(() => { const u = selected(), me = mine(), far = distance(u, me) || 1, x = far > 0.1 ? (u.x - me.x) / far : 1, y = far > 0.1 ? (u.y - me.y) / far : 0; u.x = me.x + x * v; u.y = me.y + y * v; }); if (!state.pov) refocus(); },
   imbue: (v, el) => change(() => { selected().imbue[el.dataset.cls] = +v; }), headshots: v => order("headshots", +v), accuracy: v => order("accuracy", +v), move: v => order("move", v), target: v => order("target", v || null),
   budget: v => { state.budget = +v; save(); unseek(); renderDrawer(); },
-  volume: v => { state.volume = +v; state.muted = !+v; loud(); renderTools(); },
+  volume: v => { state.volume = +v; state.muted = !+v; loud(); renderTools(); }, talks: (v, el) => { state.wordless = !el.checked; if (sound) sound.talks = el.checked; loud(); },
   seconds: v => { state.seconds = +v; compared = null; ranks = null; job++; compare(); if (older) rebuild(); renderDrawer(); }, sort: v => { state[state.spell < 0 ? "sort" : "spellSort"] = v; renderDrawer(); }, most: v => { state.most = +v; ranks = null; job++; compare(); renderDrawer(); },
 };
 document.addEventListener("change", e => {
@@ -1257,10 +1259,11 @@ let last = performance.now(), slowAt = 0;
 function frame(now) {
   requestAnimationFrame(frame);
   const real = Math.min(0.1, (now - last) / 1000), dt = real * state.speed; last = now;
-  if ($("roster").open) { portrait?.draw(real); return; } // it covers the arena, where the fight waits
+  if ($("roster").open) { sound?.hush(); portrait?.draw(real); return; } // it covers the arena, where the fight waits
   if (running) { left += dt; while (left >= TICK - 1e-9) { left -= TICK; walk(TICK); sim.step(); older?.sim.step(); } }
   if (older) for (const e of older.sim.events.splice(0)) pastView?.event(e, older.sim);
   for (const e of sim.events.splice(0)) { view?.event(e, sim); sound?.mixer.event(e, sim); if (e.type !== "shot" && !e.quiet) log.push(e); }
+  if (sound) { if (running) sound.sustain(sound.mixer.lasting(sim)); else sound.hush(); }
   if (log.length > 3000) log.splice(0, 1500);
   if (older && pastView && !state.pov && lead?.held) (lead === view ? pastView : view).match(lead); // one camera for both
   view?.draw(sim, dt, running, left / TICK); if (older) pastView?.draw(older.sim, dt, running, left / TICK);
@@ -1271,7 +1274,7 @@ function frame(now) {
     if (running && (drawer === "stats" || drawer === "log") && (frame.n = (frame.n || 0) + 1) % 4 === 0 && !$("drawer").matches(":active")) renderDrawer();
   }
 }
-try { sound = new Sound(book, { game, assets: data.assets, volume: state.muted ? 0 : state.volume }); sound.context.onstatechange = renderTools; } catch (e) { console.warn(e); } // a browser without sound still trains
+try { sound = new Sound(book, { game, assets: data.assets, volume: state.muted ? 0 : state.volume, talks: !state.wordless }); sound.context.onstatechange = renderTools; } catch (e) { console.warn(e); } // a browser without sound still trains
 if (!linked && state.units.length === 1 && state.item) choose(state.item); else rebuild();
 requestAnimationFrame(frame);
 try {

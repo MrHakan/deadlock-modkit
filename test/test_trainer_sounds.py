@@ -50,6 +50,26 @@ class TrainerSounds(unittest.TestCase):
         self.assertEqual(sounds.choose(refs, sounds.HIT, self.events, "Sample"), "Sample.A1.Hit")
         self.assertEqual(sounds.actions(ability), ["ability_one"])
 
+    def test_what_lasts(self):
+        script = """{ Sample.Beam.Lp = { vsnd_files = "sounds/beam_lp.vsnd" pitch = 1.4 } Sample.Beam.End = { vsnd_files = "sounds/cast.vsnd" }
+            Sample.Burn.Lp = { vsnd_files = "sounds/burn_lp.vsnd" } Sample.Timer = { vsnd_files = "sounds/hit.vsnd" } Sample.Proj.Lp = { vsnd_files = "sounds/proj_lp.vsnd" } }"""
+        events = sounds.Events([sounds.parse(script)], lambda f: True)
+        ability = sounds.parse("""{ m_strSelectedLoopSound = soundevent:"Sample.Timer" m_strChannelLoopSound = soundevent:"Sample.Beam.Lp" m_strLaserEndSound = soundevent:"Sample.Beam.End"
+            m_DebuffModifier = { m_strTimerSound = soundevent:"Sample.Timer" m_sAmbientLoopingSound = soundevent:"Sample.Burn.Lp" }
+            m_AuraModifier = { m_sAmbientLoopingSound = soundevent:"Sample.Burn.Lp" } m_SelfModifier = { m_sAmbientLoopingSound = soundevent:"Sample.Proj.Lp" } }""")
+        refs = list(sounds.spoken(ability))
+        self.assertEqual(sounds.lasting(refs, events, "Sample"), {"channel": "Sample.Beam.Lp", "end": "Sample.Beam.End", "debuff": "Sample.Burn.Lp", "zone": "Sample.Burn.Lp"})
+        self.assertEqual(events.used["Sample.Beam.Lp"], [0, ["beam_lp"], 1.4])
+        self.assertNotIn("end", sounds.lasting(refs, events, "Sample", ("Sample.Beam.End",)))
+
+    def test_what_heroes_say(self):
+        files = ["haze/haze_select_01", "haze/haze_select_02", "haze/haze_select_02_alt_01", "haze/haze_kill_atlas_02", "haze/emote/haze_pain_big_01", "haze/haze_ping_sorry_01",
+                 "magician/magician_henry_select_01", "magician/magician_savannah_select_01"]
+        said = sounds.voices([{"cls": "hero_haze"}, {"cls": "hero_atlas"}, {"cls": "hero_magician"}], {f"sounds/vo/{f}.vsnd_c" for f in files})
+        self.assertEqual(said["hero_haze"], {"kill_atlas": ["haze_kill_atlas_02"], "pain_big": 1, "select": 2})
+        self.assertEqual(said["hero_magician"], {"select": ["magician_henry_select_01", "magician_savannah_select_01"]})
+        self.assertEqual(said["hero_atlas"], {})
+
     def test_another_build_changes_nothing(self):
         with mock.patch.object(sounds, "fetch", return_value="ClientVersion=7"), mock.patch.object(sounds, "write") as write, \
                 mock.patch.object(sys, "argv", ["x", "6"]), contextlib.redirect_stderr(io.StringIO()) as said, self.assertRaises(SystemExit) as stop:
