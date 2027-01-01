@@ -61,7 +61,7 @@ Shows in the game which items counter the enemy team. Open the shop or the score
 
 <sub>Taken in a match with an older version. The + QUEUE buttons are no longer there.</sub>
 
-Download `deadlock-counter-intelligence-…-hud-en.zip` from the [latest release](https://github.com/MrHakan/deadlock-modkit/releases/latest) and drag it onto the program. After a big game update, press `u` to get the new one. [Guide](docs/counter-intelligence.md)
+Download `deadlock-counter-intelligence-…-hud-en.zip` (or `…-hud-tr.zip` for Turkish) from the [latest release](https://github.com/MrHakan/deadlock-modkit/releases/latest) and drag it onto the program. After a big game update, press `u` to get the new one. [Guide](docs/counter-intelligence.md)
 
 ### Olde chat
 

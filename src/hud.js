@@ -2,21 +2,11 @@
 
 (function () {
   var context = $.GetContextPanel();
+  var text = DCI_TEXT; // one language of text.json, chosen by the build
   var engine = DCIEngine.create(DCI_CATALOG, DCI_COUNTERS, typeof DCI_STATS === "undefined" ? null : DCI_STATS,
-    typeof DCI_PATCHES === "undefined" ? null : DCI_PATCHES);
+    typeof DCI_PATCHES === "undefined" ? null : DCI_PATCHES, text, nameColumn());
   var ROWS = 4;
   var FACES = 5;
-  var text = {
-    roster: "Enemy lineup",
-    lane: "Lane phase",
-    waiting: "Waiting for enemy lineup.",
-    noMatch: "No reference builds for this lineup.",
-    error: "Counter item data unavailable.",
-    alertTitle: "Enemy counter purchase",
-    more: " more",
-    against: "Countering you: ",
-    versus: { reference: "vs", data: "Strongest vs", lane: "Early vs" },
-  };
   var ALERT_SECONDS = 8;
   var LANE_SECONDS = 600;
   var view = null;
@@ -28,9 +18,23 @@
   var owned = Object.create(null); // items the local player bought this match
   var inputs = "";
   var rows = [];
-  var badgeNotes = DCIEngine.formatNotes([]); // tooltip of the PATCHED badge
+  var badgeNotes = DCIEngine.formatNotes([], text); // tooltip of the PATCHED badge
   var rowNotes = [];                          // tooltip of each row's ! icon
   var against = "";                           // enemy counter items you are facing, as text
+
+  // The English HUD always shows English names. The Turkish one shows the names the player sees in the
+  // shop: Turkish when the game itself is in Turkish, and English when it runs in another language.
+  // The game's text files list every shop item under its class name.
+  function nameColumn() {
+    if (DCI_LANGUAGE !== "tr") return 2;
+    try {
+      return DCI_CATALOG.items.some(function (row) {
+        return row[3] !== row[2] && $.Localize("#" + row[1]) === row[3];
+      }) ? 3 : 2;
+    } catch (error) {
+      return 2;
+    }
+  }
 
   function setShown(panel, shown) {
     panel.SetHasClass("DCIHidden", !shown);
@@ -134,7 +138,7 @@
         row.category.style.backgroundImage = item.icon ? 'url("' + item.icon + '")' : null;
       }
       row.panel.SetHasClass("DCIHasIcon", !!item.icon);
-      row.price.text = String(item.cost).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+      row.price.text = DCIEngine.formatPrice(item.cost, text);
       row.reason.text = item.reason;
       // Portraits of the heroes the item answers replace their names when every one has a texture.
       var faces = (item.portraits || []).slice(0, FACES);
@@ -148,9 +152,9 @@
         setShown(panel, !!image);
         if (panel.style) panel.style.backgroundImage = image ? 'url("' + image + '")' : null;
       });
-      row.impact.text = DCIEngine.formatStats(item);
+      row.impact.text = DCIEngine.formatStats(item, text);
       // The badge covers changed enemy heroes; a row's icon means the item itself changed.
-      rowNotes[index] = DCIEngine.formatNotes(engine.patchNotes([item.key]));
+      rowNotes[index] = DCIEngine.formatNotes(engine.patchNotes([item.key]), text);
       setShown(row.patch, rowNotes[index].text !== "");
       setShown(row.impact, row.impact.text !== "");
       row.impact.SetHasClass("DCIImpactUp", item.impact >= 10);
@@ -161,7 +165,7 @@
   // "Countering you: Spirit Sap (Haze) · ..." from the items enemies already own.
   function showAgainst() {
     if (!view.threats) return;
-    view.threats.text = against ? text.against + against : "";
+    view.threats.text = against ? DCIEngine.fill(text.against, [against]) : "";
     setShown(view.threats, !!against);
   }
 
@@ -174,7 +178,7 @@
     if (!fresh.length) return;
     fresh.forEach(function (threat) { alerted[threat.key] = true; });
     view.alertTitle.text = text.alertTitle;
-    view.alertText.text = fresh[0].text + (fresh.length > 1 ? " (+" + (fresh.length - 1) + text.more + ")" : "");
+    view.alertText.text = fresh[0].text + (fresh.length > 1 ? DCIEngine.fill(text.alertMore, [fresh.length - 1]) : "");
     view.alert.SetHasClass("DCIAlertYou", fresh[0].targetsYou);
     setAlert(true);
     alertRemaining = ALERT_SECONDS;
@@ -225,8 +229,8 @@
     if (key !== inputs) {
       inputs = key;
       var patched = engine.patchedHeroes(observed.heroes);
-      badgeNotes = DCIEngine.formatNotes(engine.patchNotes(patched));
-      if (view.badge) view.badge.text = patched.length > 1 ? patched.length + " PATCHED" : "PATCHED";
+      badgeNotes = DCIEngine.formatNotes(engine.patchNotes(patched), text);
+      if (view.badge) view.badge.text = patched.length > 1 ? patched.length + " " + text.patched : text.patched;
       rows = engine.recommend(observed.heroes, ROWS - 1, exclude);
       var shown = rows.map(function (item) { return item.key; }).concat(exclude);
       var extra = laning ? engine.lanePick(lane, shown) : null;

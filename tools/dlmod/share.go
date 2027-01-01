@@ -599,7 +599,7 @@ func projectModID(entries []*Entry, kind byte, build int) int {
 }
 
 func (s *Store) receiveProjectMod(p prompter, mod *incoming) {
-	err := s.installProjectMod(quietly{p}, projectMods[mod.kind])
+	err := s.installProjectMod(quietly{p}, mod.kind)
 	if err == nil {
 		var entries []*Entry
 		if entries, err = s.entries(); err == nil {

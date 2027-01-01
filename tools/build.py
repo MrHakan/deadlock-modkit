@@ -26,7 +26,8 @@ ROWS = 4
 FACES = 5  # hero portraits per row
 
 
-def patch_hud(stock):
+def patch_hud(stock, text):
+    """Add the counter panel to the stock HUD layout; text is one language of src/text.json."""
     root = ET.fromstring(stock)
     huds = root.findall("CitadelHud")
     styles = root.findall("styles")
@@ -70,18 +71,18 @@ def patch_hud(stock):
                              classes="gScoreboardOpen gShopOpen", hittest="false",
                              hittestchildren="true")
     alert = add(listener, "Panel", {"id": "DCIAlert", "class": "DCIAlert"})
-    add(alert, "Label", {"id": "DCIAlertTitle", "class": "DCIAlertTitle", "text": "Enemy counter purchase"})
+    add(alert, "Label", {"id": "DCIAlertTitle", "class": "DCIAlertTitle", "text": text["alertTitle"]})
     add(alert, "Label", {"id": "DCIAlertText", "class": "DCIAlertText"})
     box = add(listener, "Panel", {"class": "DCIBox"})
     tip = add(box, "Panel", {"id": "DCITip", "class": "DCITip"}, hidden=True)
     add(tip, "Label", {"id": "DCITipTitle", "class": "DCITipTitle"})
     add(tip, "Label", {"id": "DCITipText", "class": "DCITipText"})
     header = add(box, "Panel", {"class": "DCIHeader"})
-    add(header, "Label", {"class": "DCITitle", "text": "Counter items"})
-    add(header, "Label", {"id": "DCIPatchBadge", "class": "DCIPatchBadge", "text": "PATCHED"}, hover=True, hidden=True)
+    add(header, "Label", {"class": "DCITitle", "text": text["title"]})
+    add(header, "Label", {"id": "DCIPatchBadge", "class": "DCIPatchBadge", "text": text["patched"]}, hover=True, hidden=True)
     add(header, "Label", {"id": "DCISource", "class": "DCISource"}, hidden=True)
     add(box, "Label", {"id": "DCIThreats", "class": "DCIThreats"}, hidden=True)
-    add(box, "Label", {"id": "DCIEmpty", "class": "DCIEmpty", "text": "Waiting for enemy lineup."})
+    add(box, "Label", {"id": "DCIEmpty", "class": "DCIEmpty", "text": text["waiting"]})
     for index in range(ROWS):
         row = add(box, "Panel", {"id": f"DCIRow{index}", "class": "DCIRow"}, hidden=True)
         add(row, "Panel", {"id": f"DCICategory{index}", "class": "DCICategory"})
@@ -89,7 +90,7 @@ def patch_hud(stock):
         line = add(details, "Panel", {"class": "DCIItemLine"})
         add(line, "Label", {"id": f"DCIName{index}", "class": "DCIName"})
         add(line, "Label", {"id": f"DCIPatch{index}", "class": "DCIPatch", "text": "!"}, hover=True, hidden=True)
-        add(line, "Label", {"id": f"DCIBuy{index}", "class": "DCIBuy", "text": "BUY NOW"}, hidden=True)
+        add(line, "Label", {"id": f"DCIBuy{index}", "class": "DCIBuy", "text": text["buyNow"]}, hidden=True)
         cost = add(line, "Panel", {"class": "DCICost"})
         add(cost, "Panel", {"class": "DCISoul"})
         add(cost, "Label", {"id": f"DCIPrice{index}", "class": "DCIPrice"})
@@ -127,14 +128,15 @@ def pack_vpk(resources):
 
 
 def build(stock, catalog_path, output, counters_path=ROOT / "src" / "counters.json",
-          stats_path=ROOT / "src" / "stats.json", patches_path=ROOT / "src" / "patches.json"):
+          stats_path=ROOT / "src" / "stats.json", patches_path=ROOT / "src" / "patches.json", language="en"):
     src = ROOT / "src"
     catalog = json.loads(catalog_path.read_text(encoding="utf-8"))
     counters = json.loads(counters_path.read_text(encoding="utf-8"))
     stats = json.loads(stats_path.read_text(encoding="utf-8"))
     patches = json.loads(patches_path.read_text(encoding="utf-8"))
+    text = json.loads((src / "text.json").read_text(encoding="utf-8"))[language]
     sources = [
-        ("panorama/layout/hud.xml", patch_hud(stock)),
+        ("panorama/layout/hud.xml", patch_hud(stock, text)),
         ("panorama/styles/dci_hud.css", (src / "hud.css").read_text(encoding="utf-8")),
     ]
     script = '"use strict";\n'
@@ -142,6 +144,8 @@ def build(stock, catalog_path, output, counters_path=ROOT / "src" / "counters.js
     script += f"var DCI_COUNTERS = {json.dumps(counters, separators=(',', ':'), ensure_ascii=True)};\n"
     script += f"var DCI_STATS = {json.dumps(stats, separators=(',', ':'), ensure_ascii=True)};\n"
     script += f"var DCI_PATCHES = {json.dumps(patches, separators=(',', ':'), ensure_ascii=True)};\n"
+    script += f"var DCI_LANGUAGE = {json.dumps(language)};\n"
+    script += f"var DCI_TEXT = {json.dumps(text, separators=(',', ':'), ensure_ascii=True)};\n"
     for filename in ("engine.js", "observer.js", "hud.js"):
         script += (src / filename).read_text(encoding="utf-8") + "\n"
     sources.append((SCRIPT_SOURCE, script))
@@ -173,6 +177,7 @@ def main():
     input_options.add_argument("--hud-xml", type=Path, help="Already decompiled stock HUD XML")
     parser.add_argument("--vrf", type=Path, help="Source2Viewer-CLI executable")
     parser.add_argument("--catalog", type=Path, default=ROOT / "src" / "catalog.json")
+    parser.add_argument("--language", choices=("en", "tr"), default="en", help="Language of the HUD's own text")
     parser.add_argument("--output", type=Path, default=ROOT / "dist" / "deadlock-counter-intelligence-experimental.zip")
     args = parser.parse_args()
     if args.deadlock_dir and not args.vrf:
@@ -180,7 +185,7 @@ def main():
     try:
         stock = (args.hud_xml.read_text(encoding="utf-8-sig") if args.hud_xml
                  else decompile(args.deadlock_dir, args.vrf.resolve()))
-        version = build(stock, args.catalog, args.output)
+        version = build(stock, args.catalog, args.output, language=args.language)
     except (ET.ParseError, OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
         parser.exit(1, f"Build failed: {error}\n")
     print(f"{args.output} | catalog {version} | experimental, not tested in Deadlock")
