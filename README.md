@@ -41,7 +41,7 @@ See all your mods in one list. `Space` switches one on or off, `d` deletes it an
 
 ### Item trainer
 
-Try any item on any hero in your browser, without starting the game. Press `t`. [Guide](docs/trainer.md)
+Try any item on any hero in your browser, without starting the game. Press `t`, or [open it on the web](https://mrhakan.github.io/deadlock-modkit/) with nothing to install. *Share* gives you a link to your build. [Guide](docs/trainer.md)
 
 ![Haze trying Tesla Bullets on three enemies](docs/images/trainer.png)
 
