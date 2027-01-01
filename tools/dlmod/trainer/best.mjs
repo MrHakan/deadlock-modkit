@@ -106,8 +106,8 @@ export async function find(data, build, goal, budget, play, progress = () => {})
   // An ability that does no damage cannot be made best at it: what items set off when it is used is theirs.
   if (/\d$/.test(goal) && !((await play([none], [7]))[0] > 0)) return { items: [], parts: [], value: 0, base: 0, build: none, now: 0, then: 0 };
   const run = search(data, budget, { start: build.items.filter(c => souls(index(data).items.get(c))) });
-  let r = run.next();
-  while (!r.done) { const { sets, done, then } = r.value; r = run.next(await play(sets.map(wears), [7], share => progress(done + (then - done) * share * 0.5))); }
+  let r = run.next(), far = 0;
+  while (!r.done) { const { sets, done, then } = r.value; r = run.next(await play(sets.map(wears), [7], share => progress(far = Math.max(far, done + (then - done) * share * 0.5)))); }
   const best = wears(r.value.items), [now, then] = await play([build, best]);
   return { ...r.value, build: best, now, then };
 }

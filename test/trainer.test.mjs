@@ -508,6 +508,11 @@ test("a build that the shop would not sell still gets an order", () => {
   assert.deepEqual(finish(bestOrder(data, ordering([]), "all", { worth: () => 1 })), []);
 });
 
+test("no text of the page is written twice", () => { // the later one would win without a word
+  const keys = [...read("text.mjs").split("export const TEXT")[1].matchAll(/(?:^|[,{]) *(\w+): \[["']/gm)].map(m => m[1]);
+  assert.ok(keys.length > 200); assert.deepEqual(keys.filter((k, i) => keys.indexOf(k) !== i), []);
+});
+
 // --- the best build ---
 const seek = (budget, worth, start = []) => { const run = search(data, budget, { start }); let r = run.next(), n = 0; while (!r.done) { n += r.value.sets.length; r = run.next(r.value.sets.map(worth)); } return { ...r.value, played: n }; };
 
