@@ -196,33 +196,48 @@ func modFiles(id string) ([]RemoteFile, error) {
 	if err == nil && len(files) > 0 {
 		return files, nil
 	}
-	var page struct {
-		Files []struct {
-			Name        string `json:"_sFile"`
-			URL         string `json:"_sDownloadUrl"`
-			Size        int64  `json:"_nFilesize"`
-			MD5         string `json:"_sMd5Checksum"`
-			Description string `json:"_sDescription"`
-			Added       int64  `json:"_tsDateAdded"`
-		} `json:"_aFiles"`
-	}
-	if bananaErr := fetchJSON(fmt.Sprintf(bananaFilesURL, id), &page); bananaErr != nil {
+	files, _, bananaErr := bananaFiles(id)
+	if bananaErr != nil {
 		if err == nil {
 			err = bananaErr
 		}
 		return nil, fmt.Errorf("the files of mod %s could not be listed: %v", id, err)
 	}
-	for _, file := range page.Files {
-		added := ""
-		if file.Added > 0 {
-			added = time.Unix(file.Added, 0).UTC().Format(time.RFC3339)
-		}
-		files = append(files, RemoteFile{file.Name, file.URL, file.Size, file.MD5, file.Description, added})
-	}
 	if len(files) == 0 {
 		return nil, fmt.Errorf("mod %s has no files to download", id)
 	}
 	return files, nil
+}
+
+// bananaFiles lists a mod's files from GameBanana, and apart from them the ones its author put in
+// the archive, usually for a newer version, which can still be downloaded.
+func bananaFiles(id string) (current, archived []RemoteFile, err error) {
+	type bananaFile struct {
+		Name        string `json:"_sFile"`
+		URL         string `json:"_sDownloadUrl"`
+		Size        int64  `json:"_nFilesize"`
+		MD5         string `json:"_sMd5Checksum"`
+		Description string `json:"_sDescription"`
+		Added       int64  `json:"_tsDateAdded"`
+	}
+	var page struct {
+		Files    []bananaFile `json:"_aFiles"`
+		Archived []bananaFile `json:"_aArchivedFiles"`
+	}
+	if err := fetchJSON(fmt.Sprintf(bananaFilesURL, id), &page); err != nil {
+		return nil, nil, err
+	}
+	convert := func(list []bananaFile) (files []RemoteFile) {
+		for _, file := range list {
+			added := ""
+			if file.Added > 0 {
+				added = time.Unix(file.Added, 0).UTC().Format(time.RFC3339)
+			}
+			files = append(files, RemoteFile{file.Name, file.URL, file.Size, file.MD5, file.Description, added})
+		}
+		return files
+	}
+	return convert(page.Files), convert(page.Archived), nil
 }
 
 var unsafeName = regexp.MustCompile(`[^A-Za-z0-9._ -]+`)

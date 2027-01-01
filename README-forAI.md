@@ -28,6 +28,7 @@ Read this before you change the repository. People should read [README.md](READM
 | Command line, help text | `tools/dlmod/main.go` |
 | Terminal UI, keys | `tools/dlmod/tui.go`; online browser: `browse.go`, `catalog.go`, `preview.go` |
 | Install, switch, remove mods | `mods.go`, `archive.go`, `vpk.go`, `loadorder.go`, `merge.go`, `profiles.go` |
+| Codes that share mods with a friend | `share.go` |
 | `gameinfo.gi` patch | `gameinfo.go` |
 | Checks and repairs after a game update | `checkmods.go`, `modelupdate.go` |
 | Self-update, HUD update | `selfupdate.go`, `update.go` |
