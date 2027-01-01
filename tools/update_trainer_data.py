@@ -1,4 +1,6 @@
-"""Write the item trainer's data (tools/dlmod/trainer/data.json) for an explicit client version.
+"""Write the item trainer's data (tools/dlmod/trainer/data.json) for an explicit client version, and
+keep what the items were before it (history.json), for the trainer's comparison of an item with
+its older self.
 
 Heroes, guns, abilities and shop items with every value the trainer's simulation reads, in English
 and Turkish, from the same deadlock-api catalog as update_catalog.py. Texts lose their HTML; values
@@ -9,11 +11,13 @@ import json
 import re
 from pathlib import Path
 import tempfile
+from urllib.request import Request, urlopen
 
-from update_catalog import CATEGORIES, fetch, seasonal
+from update_catalog import API, CATEGORIES, fetch, seasonal
 
 ASSETS = "https://assets-bucket.deadlock-api.com/assets-api-res/"
 OUTPUT = Path(__file__).resolve().parent / "dlmod" / "trainer" / "data.json"
+KEEP = 10  # patches in history.json
 INCH = 0.0254  # the guns' ranges are in game units, one inch each
 
 # How a value grows, by the game's name for the stat: a stat it adds a share of, or a stat that
@@ -252,6 +256,57 @@ def assemble(version, items, heroes):
             "items": shop_items, "heroes": roster, "abilities": abilities}
 
 
+def differences(old, new):
+    """What the items of the old data had that the new data's do not: {class: {cost, props}}, with the
+    old values alone. None stands for a property the old item did not have. A change no tooltip names
+    (a sound's pitch) or a new tooltip over the same values is none."""
+    before, out = {row["cls"]: row for row in old["items"]}, {}
+    for row in new["items"]:
+        was = before.get(row["cls"])
+        if not was:
+            continue
+        props = {}
+        for name in [*was["props"], *(name for name in row["props"] if name not in was["props"])]:
+            a, b = was["props"].get(name), row["props"].get(name)
+            if "l" not in (a or b) or (a and b and all(a.get(key) == b.get(key) for key in "vst")):
+                continue
+            if a and b:
+                props[name] = {key: a[key] for key in "vst" if key in a}
+            else:  # its label may be gone from the new data too, so it comes along
+                props[name] = a and {**a, "l": old["labels"][a["l"]]}
+        entry = {**({"cost": was["cost"]} if was["cost"] != row["cost"] else {}), **({"props": props} if props else {})}
+        if entry:
+            out[row["cls"]] = entry
+    return out
+
+
+def remember(history, old, new, date):
+    """history with the step from old to new put first: {"patches": [{build, date, items}]}, newest first."""
+    changed = differences(old, new) if old["clientVersion"] < new["clientVersion"] else {}
+    step = [{"build": new["clientVersion"], "date": date, "items": changed}] if changed else []
+    return {"patches": (step + history["patches"])[:KEEP]}
+
+
+def released(version):
+    """The day a build came out, as 2026-12-19; empty when it cannot be told, for the page to say the build."""
+    request = Request(f"{API}/steam-info?client_version={version}", headers={"User-Agent": "deadlock-counter-intelligence"})
+    try:
+        with urlopen(request, timeout=30) as response:
+            return json.load(response)["version_datetime"][:10]
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        print(f"Warning: no date for build {version}: {error}")
+        return ""
+
+
+def write_history(path, history):
+    """One item a line, like the data."""
+    def dump(value):
+        return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+    patches = [f'{{"build":{p["build"]},"date":{dump(p["date"])},"items":{{\n'
+               + ",\n".join(f"{dump(k)}:{dump(v)}" for k, v in p["items"].items()) + "\n}}" for p in history["patches"]]
+    path.write_text('{"patches":[' + ",\n".join(patches) + "]}\n", encoding="utf-8")
+
+
 def write(path, data):
     """One row a line, so that a game update's diff shows which heroes and items changed."""
     def dump(value):
@@ -278,7 +333,15 @@ def main():
     try:
         items = [fetch("items", args.client_version, language) for language in ("english", "turkish")]
         heroes = [fetch("heroes", args.client_version, language, only_active="true") for language in ("english", "turkish")]
-        write(args.output, assemble(args.client_version, items, heroes))
+        data = assemble(args.client_version, items, heroes)
+        past = args.output.with_name("history.json")
+        history = json.loads(past.read_text(encoding="utf-8")) if past.exists() else {"patches": []}
+        if args.output.exists():
+            old = json.loads(args.output.read_text(encoding="utf-8"))
+            if old["clientVersion"] < args.client_version and differences(old, data):
+                history = remember(history, old, data, released(args.client_version))
+        write(args.output, data)
+        write_history(past, history)
     except (ValueError, OSError, KeyError, TypeError) as error:
         parser.exit(1, f"Trainer data update failed: {type(error).__name__}: {error}\n")
 

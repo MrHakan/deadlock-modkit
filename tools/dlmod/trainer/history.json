@@ -1,0 +1,57 @@
+{"patches":[{"build":6915,"date":"2026-12-19","items":{
+"upgrade_eldritch_shot":{"props":{"AbilityCooldown":{"v":2.5,"s":[0,null,["icd"]]}}},
+"upgrade_celestial_guidance":{"props":{"AbilityCooldown":{"v":30,"s":[0,null,["icd"]]}}},
+"upgrade_icarus_wings":{"props":{"AirBonusDamageTaken":{"v":-40,"l":["In Air Damage Received","Havada Alınan Hasar","","%"]}}}
+}},
+{"build":6871,"date":"2026-11-26","items":{
+"upgrade_express_shot":{"props":{"ProcBaseAttackDamagePercentAltFire":{"v":38,"s":[1.24,"boons",[]],"t":"WEAPON_DAMAGE_INCREASE"}}},
+"upgrade_sharpshooter":{"props":{"BonusAttackRangePercent":{"v":20,"t":"BONUS_ATTACK_RANGE_PERCENT"}}},
+"upgrade_capacitor":{"props":{"DamagePerChain":{"v":43,"s":[0.19,"sp",[]]},"BonusPerChain":{"v":43,"s":[0.19,"sp",[]]}}},
+"upgrade_reduce_debuff_duration":{"props":{"AbilityCooldown":{"v":45,"s":[0,null,["icd"]]}}},
+"upgrade_health_nova":{"props":{"TotalHealthRegen":{"v":325,"s":[1.1,"sp",["heal"]]}}},
+"upgrade_cheat_death":{"props":{"AbilityCooldown":{"v":90,"s":[0,null,["icd"]]}}},
+"upgrade_spirit_burn":{"props":{"DebuffDuration":{"v":8,"s":[0,null,["dur"]]}}}
+}},
+{"build":6833,"date":"2026-10-30","items":{
+"upgrade_high_velocity_mag":{"props":{"BonusBulletSpeedPercent":{"v":60,"t":"BONUS_BULLET_SPEED_PERCENT"}}},
+"upgrade_express_shot":{"props":{"ProcBaseAttackDamagePercentAltFire":{"v":40,"s":[1.3,"boons",[]],"t":"WEAPON_DAMAGE_INCREASE"}}},
+"upgrade_close_quarter_combat":{"props":{"SlowDuration":{"v":2,"s":[0,null,["dur"]]}}},
+"upgrade_cloaking_device_active":{"props":{"AmbushBonusFireRate":{"v":25,"t":"FIRE_RATE","c":1,"l":["Ambush Fire Rate","Pusu Atış Hızı","+","%"]},"AmbushBonusMeleeDamage":{"v":25,"t":"MELEE_DAMAGE_INCREASE","c":1,"l":["Ambush Melee Damage","Pusu Yakın Dövüş Hasarı","","%"]},"AmbushBuildUpDuration":null,"AmbushBonusWeaponDamage":null}},
+"upgrade_toxic_bullets":{"props":{"HealAmpReceivePenaltyPercent":{"v":-35,"t":"HEAL_AMP_RECEIVE_PERCENT"},"HealAmpRegenPenaltyPercent":{"v":-35,"t":"HEAL_AMP_REGEN_PERCENT"}}},
+"upgrade_aprounds":{"props":{"ProcChance":{"v":55}}},
+"upgrade_banshee_slugs":{"props":{"HealAmpReceivePenaltyPercent":{"v":-35,"t":"HEAL_AMP_RECEIVE_PERCENT"},"HealAmpRegenPenaltyPercent":{"v":-35,"t":"HEAL_AMP_REGEN_PERCENT"}}},
+"upgrade_glass_cannon":{"props":{"BaseAttackDamagePercent":{"v":80,"t":"WEAPON_DAMAGE_INCREASE"}}},
+"upgrade_tech_overflow":{"props":{"TechPower":{"v":6,"t":"TECH_POWER"},"AbilityLifestealPercentHero":{"v":13,"s":[0,null,["heal"]],"t":"TECH_LIFESTEAL"}}},
+"upgrade_melee_rebuttal":{"props":{"ParryCooldownReduction":{"v":1.75,"t":"PARRY_COOLDOWN_REDUCTION_FIXED"}}},
+"upgrade_regenerating_bullet_shield":{"props":{"BaseAttackDamagePercent":{"v":18,"t":"WEAPON_DAMAGE_INCREASE"}}},
+"upgrade_vampire":{"props":{"BulletLifestealPercent":{"v":13,"s":[0,null,["heal"]],"t":"BULLET_LIFESTEAL"},"BaseAttackDamagePercent":{"v":6,"t":"WEAPON_DAMAGE_INCREASE"}}},
+"upgrade_healbane":{"props":{"HealOnKill":{"v":275,"s":[0,null,["heal"]]}}},
+"upgrade_healing_booster":{"props":{"BonusHealthRegen":{"v":3,"t":"HEALTH_REGEN_PER_SECOND","l":["Health Regen","Sağlık Yenilenmesi","+",""],"i":1},"OutOfCombatHealthRegen":{"v":1,"t":"OUT_OF_COMBAT_HEALTH_REGEN"}}},
+"upgrade_health_stealing_magic":{"props":{"TechPower":{"v":6,"t":"TECH_POWER"},"AbilityLifestealPercentHero":{"v":13,"s":[0,null,["heal"]],"t":"TECH_LIFESTEAL"}}},
+"upgrade_spirit_bubble":{"props":{"TechResist":{"v":18,"t":"TECH_RESIST"}}},
+"upgrade_improved_bullet_armor":{"props":{"BulletResist":{"v":30,"t":"BULLET_ARMOR_DAMAGE_RESIST"},"OutOfCombatHealthRegen":{"v":3,"t":"OUT_OF_COMBAT_HEALTH_REGEN"}}},
+"upgrade_fury_trance":{"props":{"BulletLifestealPercent":{"v":14,"s":[0,null,["heal"]],"t":"BULLET_LIFESTEAL"},"BaseAttackDamagePercent":{"v":6,"t":"WEAPON_DAMAGE_INCREASE"},"ActiveBonusMoveSpeed":{"v":1,"t":"MOVEMENT_SPEED_MAX"}}},
+"upgrade_health_nova":{"props":{"TotalHealthRegen":{"v":325,"s":[6,"boons",["heal"]]}}},
+"upgrade_metal_skin":{"props":{"GravityScale":null}},
+"upgrade_divine_barrier":{"props":{"AbilityCooldown":{"v":45,"s":[0,null,["icd"]]}}},
+"upgrade_infuser":{"props":{"TechPower":{"v":6,"t":"TECH_POWER"},"AbilityLifestealPercentHero":{"v":70,"s":[0,null,["heal"]],"t":"TECH_LIFESTEAL"},"AbilityLifestealPercentHeroPassive":{"v":13,"s":[0,null,["heal"]],"t":"TECH_LIFESTEAL"}}},
+"upgrade_juggernaut":{"props":{"BonusHealthRegen":{"v":8,"t":"HEALTH_REGEN_PER_SECOND"}}},
+"upgrade_damage_recycler":{"props":{"AbilityLifestealPercentHero":{"v":28,"s":[0,null,["heal"]],"t":"TECH_LIFESTEAL"},"BulletLifestealPercent":{"v":28,"s":[0,null,["heal"]],"t":"BULLET_LIFESTEAL"}}},
+"upgrade_surging_power":{"props":{"ActiveBonusLifesteal":{"v":70,"s":[0,null,["heal"]],"t":"BULLET_LIFESTEAL"},"BulletLifestealPercent":{"v":13,"s":[0,null,["heal"]],"t":"BULLET_LIFESTEAL"},"BaseAttackDamagePercent":{"v":6,"t":"WEAPON_DAMAGE_INCREASE"}}},
+"upgrade_goose_egg":{"props":{"OutgoingDamagePenaltyPercent":{"v":-15,"t":"ALL_DAMAGE_MULTIPLIER"}}},
+"upgrade_magic_slow":{"props":{"GroundDashReductionPercent":{"v":-10,"t":"MOVEMENT_GROUND_DASH_REDUCTION_PERCENT"}}},
+"upgrade_spirit_sap":{"props":{"AbilityCooldown":{"v":18,"s":[0,null,["icd"]]},"AbilityCastRange":{"v":40,"s":[0,null,["range"]]}}},
+"upgrade_rupture":{"props":{"HealAmpReceivePenaltyPercent":{"v":-50,"t":"HEAL_AMP_RECEIVE_PERCENT"},"HealAmpRegenPenaltyPercent":{"v":-50,"t":"HEAL_AMP_REGEN_PERCENT"}}},
+"upgrade_resonant_healing":{"props":{"HealingPerCast":{"v":65,"s":[1.7,"boons",["heal"]]},"Regeneration":{"v":4,"s":[0.035,"sp",["heal"]]}}},
+"upgrade_targeted_silence":{"props":{"BonusHealth":{"v":50,"t":"HEALTH_MAX"}}},
+"upgrade_tech_damage_pulse":{"props":{"MeleeResistPercent":{"v":18,"t":"MELEE_RESIST"}}},
+"upgrade_focus_lens":{"props":{"AbilityCooldown":{"v":45,"s":[0,null,["icd"]]}}},
+"upgrade_ultimate_burst":{"props":{"Damage":{"v":150},"GroundDashReductionPercent":{"v":-10,"t":"MOVEMENT_GROUND_DASH_REDUCTION_PERCENT"}}}
+}},
+{"build":6785,"date":"2026-10-14","items":{
+"upgrade_resonant_healing":{"props":{"Regeneration":{"v":4,"s":[0.04,"sp",["heal"]]}}}
+}},
+{"build":6712,"date":"2026-09-29","items":{
+"upgrade_ricochet":{"props":{"RicochetTargetsTooltipOnly":{"v":2,"l":["Ricochet Targets","Sekme Hedefi","",""]},"RicochetTargets":null}},
+"upgrade_regenerating_bullet_shield":{"props":{"BaseAttackDamagePercent":{"v":18}}}
+}}]}

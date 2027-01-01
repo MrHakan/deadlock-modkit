@@ -15,6 +15,7 @@ The arena fills the window, in the color of the shop section the item is from. O
 - **The bar** (bottom): you, your items and your abilities. Abilities are `1`–`4` and active items `Z` `X` `C` `V`. The other keys are light and heavy melee `Q` `E`, parry `F`, shooting `R`, dash-jump `Space`, moving `WASD`, pause `P` and sound `M`.
 - **A character**: click one in the arena, or your own picture on the bar. Set hero, level (1 to 36), distance, items and ability upgrades, and have them shoot, melee or use any ability, once or all the time. *Fine-tune* has starting health, headshots, accuracy, movement, target, parry and dash.
 - **Scene** (top): a still target, a group, a close and a long-range duel, a gun carry or spirit burst on you, crowd control, a melee brawler, an enemy who heals, a teammate to save, a 3 v 3 and stealth. Add or remove enemies and teammates here. Once you pick a scene or change an enemy, choosing items leaves the scene alone; *Let the item pick the scene* turns that back on.
+- **Old against new**: *Changed* in the shop lists the items of the last patches. Choose one, or click *Compare with before the … patch* under an item's name, and the arena splits: on the left the item as it was, on the right as it is today, in the same fight with the same camera and keys. The card lists what changed and the numbers that differ most over a fight long enough for the item's cooldown to come round twice. If the item may pick its scene, it takes the one where the difference shows best. An item with more than one change has a button for each patch. Only the item is old: heroes, abilities and other items stay as they are today. `Esc` ends it.
 - **More** (top): *Compare* plays the scene with and without the item, and can try every item in the shop and sort them. *Stats* lists every number and which item, buff, level or shop bonus it comes from. *Log* lists what happened. Speed, volume, language and the list of keys are here too.
 
 ## Where the data comes from
@@ -26,6 +27,8 @@ python tools/update_trainer_data.py 6965
 python tools/update_trainer_sounds.py 6965
 node --test test/trainer.test.mjs
 ```
+
+[`history.json`](../tools/dlmod/trainer/history.json) holds what the items' values were before each of the last ten patches that changed any. `update_trainer_data.py` adds to it on its own: it compares the data it replaces with the new data, so nothing needs to be fetched again. Sound values and rewritten tooltips do not count. An installed game that is newer than the bundled data adds one more step, from the bundled values to the game's.
 
 When Deadlock is installed, dlmod also reads the game itself: heroes appear with their own model, animations and skin, and make their own sounds, including the mods you have on, and if your game is another build than the bundled data, the base values of items and abilities come from your game. Unpacking a hero's skin takes a while the first time; the hero is grey until then. Without the game, the heroes are online copies of the shop's models, with their aiming, running and swinging posed by the page, and the sounds are online copies of the game's.
 
@@ -47,6 +50,7 @@ The simulation runs 20 times a second. These follow the game's formulas, and the
 The rest is an approximation, so use the trainer to learn what items do and to compare them, not to settle a fight to the last point:
 
 - Items and abilities follow rules written from their descriptions and values. Projectile travel, cast points and hitboxes are simplified, and movement is on a flat floor.
+- An older item is played by today's rules with its old values. When a patch changed what an item does, and not only how much, the card says that the old one may miss that part.
 - An estimate is marked **Estimate** in the item's details, and a part that is not played is marked **Not fully simulated**. That is the case for Stamina Mastery, Veil Walker, Electric Slippers, Eternal Gift, Golden Goose Egg and Trophy Collector. Three abilities only count as used: Sinclair's Audience Participation, Victor's Shocking Reanimation and Vyper's Slither.
 - An item newer than the rules counts with its stats alone, and says so.
 - Melee takes 0.7 s (light) or 1.5 s (heavy) and reaches 3 m or 6 m. A parry lasts 0.6 s, stuns for 2.75 s and comes back after 5 s. Combat lasts 5 s after the last hit.
@@ -54,4 +58,4 @@ The rest is an approximation, so use the trainer to learn what items do and to c
 
 ## For developers
 
-Everything is plain JavaScript in [`tools/dlmod/trainer`](../tools/dlmod/trainer), embedded in dlmod: `engine.mjs` (the simulation), `items.mjs` and `abilities.mjs` (what each one does), `probe.mjs` (what the item card says), `scenarios.mjs`, `text.mjs` (both languages), `view.mjs` (the arena), `moves.mjs` (which clip shows what), `sound.mjs` (what is heard) and `app.mjs` (the page). To give a new item its rules, add it to `items.mjs` under its class name; the tests list items and abilities that have none.
+Everything is plain JavaScript in [`tools/dlmod/trainer`](../tools/dlmod/trainer), embedded in dlmod: `engine.mjs` (the simulation), `items.mjs` and `abilities.mjs` (what each one does), `probe.mjs` (what the item card says), `patches.mjs` (items before each patch), `scenarios.mjs`, `text.mjs` (both languages), `view.mjs` (the arena), `moves.mjs` (which clip shows what), `sound.mjs` (what is heard) and `app.mjs` (the page). To give a new item its rules, add it to `items.mjs` under its class name; the tests list items and abilities that have none.

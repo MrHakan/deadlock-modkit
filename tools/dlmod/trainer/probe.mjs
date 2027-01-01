@@ -112,7 +112,7 @@ export function imbueDiff(data, build, cls, slot) {
 
 // score plays a scenario and adds up how it went for one unit.
 export function score(data, setup, id, seconds, seeds = [7]) {
-  const sum = { dps: 0, heal: 0, taken: 0, foes: 0, kill: 0, death: 0 };
+  const sum = { dps: 0, heal: 0, taken: 0, foes: 0, foeHeal: 0, kill: 0, death: 0 };
   for (const seed of seeds) {
     const sim = new Sim(data, setup, { quiet: true, seed }), me = sim.unit(id);
     let kill = seconds, death = seconds;
@@ -123,7 +123,7 @@ export function score(data, setup, id, seconds, seeds = [7]) {
     }
     const t = sim.totals(id), lived = Math.min(seconds, sim.time);
     sum.dps += t.damage / lived; sum.heal += t.heal / lived; sum.taken += t.taken / lived; sum.kill += kill; sum.death += death;
-    sum.foes += sim.units.filter(u => u.team !== me.team).reduce((n, u) => n + sim.totals(u.id).damage, 0) / lived;
+    for (const u of sim.units) if (u.team !== me.team) { const o = sim.totals(u.id); sum.foes += o.damage / lived; sum.foeHeal += o.heal / lived; }
   }
   for (const k in sum) sum[k] /= seeds.length;
   return sum;

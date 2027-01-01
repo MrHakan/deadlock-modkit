@@ -85,7 +85,7 @@ jobs:
           sounds() { python tools/update_trainer_sounds.py "$LIVE" || echo "::warning::The item trainer keeps its previous sounds"; }
           if ! { python tools/update_trainer_data.py "$LIVE" && sounds && node --test test/trainer.test.mjs; }; then
             echo "::warning::The item trainer keeps its previous data; check tools/dlmod/trainer against build $LIVE"
-            git checkout -- tools/dlmod/trainer/data.json tools/dlmod/trainer/sounds.json
+            git checkout -- tools/dlmod/trainer/data.json tools/dlmod/trainer/history.json tools/dlmod/trainer/sounds.json
           fi
           sed -i -E "s/client build \*\*[0-9]+\*\*/client build **$LIVE**/; s/update_catalog\.py [0-9]+/update_catalog.py $LIVE/; s/update_trainer_(data|sounds)\.py [0-9]+/update_trainer_\1.py $LIVE/" README-forAI.md
           echo "ready=true" >> "$GITHUB_OUTPUT"
@@ -124,7 +124,7 @@ jobs:
           } > "release-notes/$next.md"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add src/catalog.json src/stats.json src/patches.json tools/dlmod/trainer/data.json tools/dlmod/trainer/sounds.json docs/counter-data.md README-forAI.md "release-notes/$next.md"
+          git add src/catalog.json src/stats.json src/patches.json tools/dlmod/trainer/data.json tools/dlmod/trainer/history.json tools/dlmod/trainer/sounds.json docs/counter-data.md README-forAI.md "release-notes/$next.md"
           git commit -m "Update for Deadlock build $LIVE" -m "Refreshed catalog and match data ($window). Release notes for $next."
           git push origin HEAD:main
           echo "version=$next" >> "$GITHUB_OUTPUT"

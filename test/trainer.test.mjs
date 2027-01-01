@@ -9,13 +9,14 @@ import { STATUS, Sim, imbuable, imbueSlot, investment, itemRules, itemState } fr
 import { ITEMS } from "../tools/dlmod/trainer/items.mjs";
 import { facts, imbueDiff, score, statDiff, withItem } from "../tools/dlmod/trainer/probe.mjs";
 import { moves } from "../tools/dlmod/trainer/moves.mjs";
+import { bundled, changed, past, span, withOld } from "../tools/dlmod/trainer/patches.mjs";
 import { SCENARIOS } from "../tools/dlmod/trainer/scenarios.mjs";
 import { Mixer } from "../tools/dlmod/trainer/sound.mjs";
 import { STATES, TEXT } from "../tools/dlmod/trainer/text.mjs";
 import { loose, upper } from "../tools/dlmod/trainer/view.mjs";
 
 const read = name => fs.readFileSync(new URL("../tools/dlmod/trainer/" + name, import.meta.url), "utf8");
-const data = JSON.parse(read("data.json")), book = JSON.parse(read("sounds.json"));
+const data = JSON.parse(read("data.json")), book = JSON.parse(read("sounds.json")), history = JSON.parse(read("history.json"));
 const item = cls => data.items.find(i => i.cls === "upgrade_" + cls);
 const near = (a, b, slack = 1e-6) => assert.ok(Math.abs(a - b) <= slack * Math.max(1, Math.abs(b)), `${a} is not ${b}`);
 const fight = (me = {}, foe = {}, more = {}, options = {}) => new Sim(data, {
@@ -207,4 +208,32 @@ test("a fight is heard", () => {
   assert.ok(shots > 10); assert.equal(times("Haze.Wpn.Fire.Main"), shots, "every shot");
   for (const name of [book.sources.upgrade_metal_skin.cast, book.sources[data.heroes.find(h => h.cls === "hero_haze").abilities[0]].cast, book.guns.hero_haze.light, book.page.crit, book.guns.hero_inferno.shot]) assert.ok(times(name), name);
   assert.ok(mixer.names([{ hero: "hero_haze", abilities: [], items: ["upgrade_metal_skin"] }]).includes(book.sources.upgrade_metal_skin.cast));
+});
+
+test("items as they were before a patch", () => {
+  const sample = { clientVersion: 9, labels: [["Cooldown", "Dolum", "", "s"]], items: [{ cls: "a", cost: 800, props: { AbilityCooldown: { v: 40, l: 0 }, Heal: { v: 5, s: [1.25, "sp", []], l: 0 }, New: { v: 1, l: 0 } } }, { cls: "b", cost: 800, props: {} }] };
+  const patches = { patches: [{ build: 9, date: "", items: { a: { props: { AbilityCooldown: { v: 30 }, New: null } }, gone: { cost: 1 } } }, { build: 7, date: "", items: { a: { cost: 500, props: { Heal: { v: 5, s: [1, "sp", []] }, Lost: { v: 2, l: ["Lost", "Kayıp", "", ""] } } } } }] };
+  const [last, first] = past(sample, patches).get("a"), today = sample.items[0];
+  assert.deepEqual([last.item.cost, last.item.props.AbilityCooldown.v, last.item.props.New, last.item.props.Heal.s[0]], [800, 30, undefined, 1.25]);
+  assert.deepEqual([first.item.cost, first.item.props.AbilityCooldown.v, first.item.props.Heal.s[0], sample.labels[first.item.props.Lost.l][1]], [500, 30, 1, "Kayıp"]);
+  assert.equal(today.props.AbilityCooldown.v, 40, "today's item stays as it is");
+  assert.deepEqual(changed(last.item, today).map(r => [r.name, r.part, r.from, r.to]), [["AbilityCooldown", "v", 30, 40], ["New", "v", undefined, 1]]);
+  assert.deepEqual(changed(first.item, today).map(r => r.part), ["cost", "v", "sp", "v", "v"]);
+  assert.equal(past(sample, patches, 8).get("a").length, 1, "an older game does not have the newest patch");
+  assert.equal(withOld(sample, first.item).items[0].cost, 500);
+  assert.equal(past(sample, { patches: [bundled(10, [{ cls: "a", name: "AbilityCooldown", prop: { v: 40 } }])] }).get("a")[0].item.props.AbilityCooldown.v, 40);
+  assert.equal(span(15, last.item, today), 90); assert.equal(span(15, { props: {} }), 15);
+});
+
+test("every older item plays, and differs from today's in something the page can name", () => {
+  for (const [cls, list] of past(data, history)) for (const { item, patch } of list) {
+    const rows = changed(item, data.items.find(i => i.cls === cls));
+    if (item === list[0].item) assert.ok(rows.length, `${cls} before ${patch.build}`);
+    for (const r of rows) assert.ok(r.part === "cost" || data.labels[r.l]?.[0], `${cls} ${r.name}`);
+    for (const r of rows) assert.ok(["cost", "v"].includes(r.part) || TEXT["per_" + r.part], `${cls} grows with ${r.part}`);
+    const old = withOld(data, item), order = { shoot: true, use: true, headshots: 0.4, cast: [true, true, true, true] };
+    const sim = new Sim(old, { immortal: true, units: [{ id: "me", role: "me", hero: "hero_haze", level: 20, items: [cls], order }, { id: "foe", role: "enemy", hero: "hero_atlas", level: 20, x: 8, items: [cls], order }] });
+    sim.runFor(8);
+    finite(sim);
+  }
 });

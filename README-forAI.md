@@ -36,7 +36,7 @@ Read this before you change the repository. People should read [README.md](READM
 | Animations | `animation.go`, `source2/anim.go`, `clipwrite.go` |
 | Sounds, voice lines | `sounds.go`, `voicestudio.go`, `studio_voices.go`, `source2/sound.go` |
 | Meshy character creator | `creator*.go`, `meshy_client.go`, `workspace*.go` (off with build tag `nomeshy`) |
-| Trainer rules | `trainer/engine.mjs`; items: `items.mjs`; hero abilities: `abilities.mjs`; scenes: `scenarios.mjs` |
+| Trainer rules | `trainer/engine.mjs`; items: `items.mjs`; hero abilities: `abilities.mjs`; scenes: `scenarios.mjs`; items before a patch: `patches.mjs` |
 | Trainer page | `trainer/app.mjs`, `view.mjs`, `sound.mjs`, `trainer.css`; its own text, English and Turkish: `text.mjs` |
 | HUD suggestions | `src/engine.js` (logic, no Panorama), `src/observer.js` (reads the game's panels), `src/hud.js` (draws) |
 | Counter picks | `src/counters.json` (edited by hand) |
@@ -51,7 +51,7 @@ Paths without a folder are in `tools/dlmod/`.
 | `src/catalog.json` | `tools/update_catalog.py <build>` |
 | `src/stats.json`, `docs/counter-data.md` | `tools/update_counter_stats.py` |
 | `src/patches.json` | `tools/patch_notes.py` |
-| `tools/dlmod/trainer/data.json` | `tools/update_trainer_data.py <build>` |
+| `tools/dlmod/trainer/data.json`, `history.json` (items before each patch) | `tools/update_trainer_data.py <build>` |
 | `tools/dlmod/trainer/sounds.json` | `tools/update_trainer_sounds.py <build>` |
 | `tools/dlmod/hero_abilities.go` | `go run ./internal/genabilities <build>` in `tools/dlmod` |
 | `tools/dlmod/trainer/icon.svg`, `rsrc_windows_amd64.syso` | `go run ./winres` in `tools/dlmod` |
