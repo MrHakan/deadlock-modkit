@@ -592,6 +592,16 @@ test("the best build goes by the shop's rules, whatever is worth most", () => {
   }
 });
 
+test("what you wear is not traded for less, unless the souls do not pay for it", async () => {
+  // The single fight of the search likes "liked" best, the longer measurement what is worn.
+  const worn = "upgrade_rapid_rounds", liked = "upgrade_toxic_bullets", build = { hero: "hero_haze", level: 8, tiers: [1, 1, 1, 1], items: [worn], imbue: {} };
+  const play = async (builds, seeds) => builds.map(b => b.items.includes(liked) ? seeds ? 3 : 1.5 : b.items.includes(worn) ? 2 : 1), cost = souls(ix.items.get(worn));
+  const budget = Math.max(cost, souls(ix.items.get(liked))), same = await find(data, { ...build }, "gun", budget, play);
+  assert.ok(same.fits); assert.deepEqual([same.now, same.then, same.build.items], [2, 2, [worn]]); assert.deepEqual(same.parts, [{ cls: worn, share: 0.5 }]);
+  const poor = await find(data, build, "gun", cost - 400, play);
+  assert.ok(!poor.fits && poor.then < poor.now); assert.ok(!poor.items.includes(worn));
+});
+
 test("a search starts from what you wear, and drops what adds nothing", async () => {
   const good = "upgrade_rapid_rounds", idle = "upgrade_toxic_bullets";
   assert.deepEqual(seek(4800, s => s.includes(good) ? 2 : 1, [idle]).items, [good]);

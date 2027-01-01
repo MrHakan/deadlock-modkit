@@ -282,7 +282,7 @@ function factsOf(build, cls) {
 const propValue = (prop, S) => { const l = data.labels[prop.l], v = scaled(prop, S); return (v > 0 && l[2] !== "-" ? esc(l[2]) : "") + num(v) + esc(l[3]); };
 const propLine = (prop, S) => data.labels[prop.l] ? `<b>${propValue(prop, S)}</b><span>${esc(pick(data.labels[prop.l]))}</span>` : "";
 const diffTable = (rows, name, show) => `<table><tbody>${rows.map(r => `<tr><td>${name(r)}</td><td class="dim">${show(r, r.from)}</td><td>${show(r, r.to)}</td></tr>`).join("")}</tbody></table>`;
-const change1 = (name, from, to) => `<li class="diff"><span>${name}</span><span class="from">${from}</span><b>${to}</b></li>`;
+const change1 = (name, from, to, worse = false) => `<li class="diff"><span>${name}</span><span class="from">${from}</span><b${worse ? ' class="bad"' : ""}>${to}</b></li>`;
 const unitOf = (a, r) => r.name === "charges" ? "" : data.labels[a.props[r.name]?.l]?.[3] || "";
 const nameOf = (a, r) => esc(r.name === "charges" ? statName("charges") : pick(data.labels[a.props[r.name]?.l]) || r.name);
 
@@ -691,11 +691,11 @@ function bestBody() {
       <button class="main" data-act="seek">${t(busy ? "stop" : "bestGo")}</button>${busy ? `<div class="busy"><i style="width:${at.done * 100}%"></i></div>` : ""}</section>
     ${at?.failed ? `<p class="warn">${t("bestFail")}</p>` : at?.found ? foundBody(at.found) : ""}<p class="dim">${t("bestHow")}</p>`;
 }
-function foundBody({ parts, build, now, then }) {
+function foundBody({ parts, build, now, then, fits }) {
   const u = mine(), g = state.goal; if (!parts.length) return `<p>${esc(t(typeof g === "number" ? "bestNoDamage" : "bestNone", goalName(g)))}</p>`;
-  const cost = price(build), same = build.level === u.level && build.items.length === u.items.length && build.items.every(c => u.items.includes(c)), number = v => num(v, v < 100 ? 1 : 0);
+  const cost = price(build), same = build.level === u.level && build.items.length === u.items.length && build.items.every(c => u.items.includes(c) && u.imbue[c] === build.imbue[c]), number = v => num(v, v < 100 ? 1 : 0);
   const unit = g === "all" ? t("unitBest") : g === "gun" ? t("unitGun") : g === "tough" ? t("unitTough") : t(state.once ? "unitOnce" : "unitSpell", goalName(g));
-  return `<section><ul class="found">${change1(esc(unit), g === "all" ? "" : number(now), g === "all" ? num(then / now, 1) + "×" : number(then) + (moved(now, then) ? percent(now, then) : ""))}</ul>
+  return `<section><ul class="found">${change1(esc(unit), g === "all" ? "" : number(now), g === "all" ? num(then / now, 1) + "×" : number(then) + (moved(now, then) ? percent(now, then) : ""), then < now && (g === "all" || moved(now, then)))}</ul>${then < now && !fits ? `<p>${t("bestOver")}</p>` : ""}
     ${same ? `<p>${t("bestSame")}</p>` : ""}<div class="row wrap">${same ? `<button data-act="open" data-k="order">${t("tabOrder")}</button>` : `<button class="main" data-act="wearbest">${t("bestWear")}</button>`}${kept ? `<button data-act="unwear">${t("undoWear")}</button>` : ""}</div>
     <table class="parts"><thead><tr><th>${t("bestTotal", num(cost, 0))}</th><th>${t("bestPart")}</th></tr></thead><tbody>${parts.map(p => `<tr class="${ix.items.get(p.cls).slot}" data-tip data-cls="${p.cls}"><td>${pic(image(p.cls), "")}${esc(sourceName(p.cls))}</td><td>${share(-p.share)}</td></tr>`).join("")}</tbody></table>
     ${purse() - cost >= 800 && parts.length < SLOTS ? `<p class="dim">${t("bestLeft")}</p>` : ""}</section>`;
