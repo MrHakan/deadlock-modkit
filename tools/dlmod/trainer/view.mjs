@@ -114,7 +114,8 @@ class GameModel {
   static async read(api, id, hints) {
     const r = await api("stage/hero", { hero: id }), sk = r.skeleton, list = await api("clips", { hero: id }), found = moves(list.clips, hints);
     const d = { id, api, r, sk, moves: found, masked: list.suggest || {}, clips: new Map(), error: "", at: Object.fromEntries(sk.names.map((n, i) => [n, i])), inv: sk.names.map((_, i) => inverse(sk.world.slice(i * 12, i * 12 + 12))) };
-    d.upper = upper(sk);
+    d.upper = upper(sk); const chest = d.at.spine_0 ?? -1, under = (i, test) => { for (; i >= 0; i = sk.parents[i]) if (test(i)) return true; return false; };
+    d.arms = d.upper.bones.map((on, i) => on && (under(i, k => /^arm_upper_/.test(sk.names[k])) || !under(i, k => k === chest))); // with the gun, which hangs from the root in most
     // Without a clip to stand in, the hero would be the lifeless model: the online one is better.
     if (!found.idle) throw new Error(`no idle among the ${list.clips.length} clips in ${list.folder}`);
     if (await loadClip(d, found.idle).wait, !loadClip(d, found.idle).clip) throw new Error(d.error);
@@ -168,6 +169,13 @@ class GameModel {
   }
   stop() { this.act = null; }
   shows(state) { return !!this.clip(this.d.moves[state]); }
+  // raise tips the chest back by an angle and the arms with the gun once more, so that they aim up, or down.
+  raise(out, by) {
+    const { at, arms, upper } = this.d, c = Math.cos(by), n = Math.sin(by), spot = name => { const i = at[name]; if (i === undefined) return null; const [x, y, z] = this.spot(i), o = i * 16; return [0, 2].map(r => out[o + r] * x + out[o + 4 + r] * y + out[o + 8 + r] * z + out[o + 12 + r]); };
+    const tip = (bones, [px, pz]) => bones.forEach((on, i) => { if (on) for (let k = 0; k < 4; k++) { const o = i * 16 + k * 4, w = k === 3 ? 1 : 0, x = out[o] - px * w, z = out[o + 2] - pz * w; out[o] = x * c - z * n + px * w; out[o + 2] = x * n + z * c + pz * w; } }); // the game: x ahead, z up
+    const chest = spot("spine_0"); if (chest) tip(upper.bones, chest);
+    const [l, r] = [spot("arm_upper_L"), spot("arm_upper_R")]; if (l && r) tip(arms, l.map((v, k) => (v + r[k]) / 2));
+  }
   // where is the place in the arena that a place of the lifeless model moved to along with a bone.
   where(i, spot) { const m = this.pose, o = i * 16, body = this.object.children[0], v = V().set(...[0, 1, 2].map(r => m[o + r] * spot[0] + m[o + 4 + r] * spot[1] + m[o + 8 + r] * spot[2] + m[o + 12 + r])); body.updateWorldMatrix(true, false); return v.applyMatrix4(body.matrixWorld); }
   spot(i) { return [3, 7, 11].map(k => this.d.sk.world[i * 12 + k]); }
@@ -193,7 +201,7 @@ class GameModel {
       a.t += dt;
       if (a.t > whole || done) this.act = null; else if (c) { over = c; t = a.dur ? a.t / a.dur * c.duration : a.t; }
     }
-    const shoot = !held && !over && s.since < 0.9 && this.clip(m.shoot);
+    const shoot = !held && !over && (s.since < 0.9 || s.ready) && this.clip(m.shoot);
     if (shoot) { if (s.shot !== this.shot && this.shootT >= shoot.duration) this.shootT = 0; this.shot = s.shot; over = shoot; t = this.shootT; this.shootT += dt; } else this.shootT = 9;
     const overName = over && (this.act?.name || m.shoot), key = `${base}|${overName}`;
     if (key !== this.key || (this.act && this.act !== this.was)) { if (this.key) { this.from.set(this.pose); this.fade = FADE; } this.key = key; }
@@ -209,6 +217,7 @@ class GameModel {
         for (let b = 0; b < bones.length; b++) if (bones[b]) { const i = b * 16; for (let c = 0; c < 12; c++) out[i + c] = this.top[i + c]; for (let r = 0; r < 3; r++) out[i + 12 + r] = this.top[i + 12 + r] + p[r]; }
       }
     }
+    this.lift = (this.lift || 0) + ((shoot ? s.pitch || 0 : 0) - (this.lift || 0)) * Math.min(1, dt * 18); if (Math.abs(this.lift) > 0.002) this.raise(out, this.lift / 2);
     for (const [i, near] of this.d.loose) for (let c = 0; c < 16; c++) { let v = 0; for (const [b, w] of near) v += out[b * 16 + c] * w; out[i * 16 + c] = v; }
     if (this.fade > 0) { this.fade -= dt; const k = Math.max(0, this.fade / FADE); for (let i = 0; i < out.length; i++) out[i] += (this.from[i] - out[i]) * k; }
     this.pose = out; this.playing = overName || base;
