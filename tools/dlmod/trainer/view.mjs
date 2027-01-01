@@ -501,3 +501,52 @@ export class View {
   stuck() { return [...this.actors.values()].map(a => a.model?.d?.error || (a.from === "web" && this.failed?.get(a.hero))).find(Boolean) || ""; }
   sources() { return new Set([...this.actors.values()].map(a => a.from)); }
 }
+
+// Portrait is one hero up close, for the roster: the arena's models on a dark stage of their own.
+const KEPT = 6; // heroes looked at last, whose models stay in memory
+export class Portrait {
+  constructor(view) {
+    this.view = view; this.seen = []; this.turn = 0; this.lean = 0;
+    const r = this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true }); r.setPixelRatio(Math.min(devicePixelRatio, 2)); r.outputColorSpace = THREE.SRGBColorSpace;
+    this.scene = new THREE.Scene(); this.camera = new THREE.PerspectiveCamera(22, 1, 0.1, 50);
+    this.scene.add(new THREE.HemisphereLight(0xfff1dc, 0x2a2430, 1.5));
+    const light = (color, power, ...at) => { const l = new THREE.DirectionalLight(color, power); l.position.set(...at); this.scene.add(l); return l; };
+    light(0xfff1dc, 2.6, 2, 3, 4); this.rim = light(0xffffff, 4, -3, 2.5, -3);
+  }
+  // show puts a hero on the stage, and says false when another was asked for meanwhile.
+  async show(hero) {
+    this.want = hero.cls;
+    const [model] = await this.view.model(hero);
+    if (this.want !== hero.cls) return false;
+    if (this.model) this.scene.remove(this.model.object);
+    this.model = model; this.scene.add(model.object); this.step(0.05); model.object.updateWorldMatrix(true, true);
+    const bones = []; model.object.traverse(o => { if (o.isBone) bones.push(o); });
+    const bone = name => bones.find(o => o.name === name) || bones.find(o => o.name.endsWith("_" + name)), at = name => bone(name)?.getWorldPosition(V());
+    const left = at("arm_upper_L"), right = at("arm_upper_R"), chest = left && right ? Math.atan2(right.z - left.z, left.x - right.x) : 0;
+    if (Math.abs(chest) > 2.4) { model.object.rotation.y = Math.sign(chest) * 0.7 - chest; model.object.updateWorldMatrix(true, true); } // a few stand with their back to you
+    const box = new THREE.Box3().setFromObject(model.object); this.head = bone("head"); this.look = null;
+    this.over = this.head ? Math.max(0.38, Math.min(0.6, box.max.y - this.head.getWorldPosition(V()).y)) : 0; this.peak = box.max.y; // hats and horns
+    this.rim.color.setRGB(...hero.color.map(c => c / 255));
+    this.keep(hero); return true;
+  }
+  // keep lets go of the online models looked at longest ago, unless they stand in the arena.
+  keep(hero) {
+    this.seen = [hero, ...this.seen.filter(h => h !== hero)];
+    for (const old of this.seen.splice(KEPT)) {
+      const url = this.view.o.assets + old.model; if ([...this.view.actors.values()].some(a => a.hero === old.cls) || !webModels.has(url)) continue;
+      webModels.get(url).then(g => g.scene.traverse(o => { if (!o.isMesh) return; o.geometry.dispose(); for (const v of Object.values(o.material)) if (v?.isTexture) v.dispose(); })).catch(() => {}); webModels.delete(url);
+    }
+  }
+  step(dt) { this.model.update(dt, { yaw: 0, since: 9, shot: -9, melee: -1, way: 0 }); }
+  draw(dt) {
+    const el = this.renderer.domElement, w = el.parentElement?.clientWidth, h = el.parentElement?.clientHeight; if (!this.model || !w || !h) return;
+    if (this.w !== w || this.h !== h) { this.w = w; this.h = h; this.renderer.setSize(w, h); this.camera.aspect = w / h; this.camera.updateProjectionMatrix(); }
+    this.turn += (this.lean - this.turn) * (1 - Math.exp(-dt * 5));
+    this.step(dt); this.model.object.updateWorldMatrix(true, true);
+    // The camera follows the head, for some heroes come in with a leap.
+    const tall = 1.75 + (this.over && (this.over - 0.38) * 1.2), far = tall / 2 / Math.tan(this.camera.fov * Math.PI / 360), head = this.head?.getWorldPosition(V()) || V().set(0, this.peak, 0);
+    const want = V().set(head.x * 0.6, head.y + this.over + 0.05 - tall / 2, head.z * 0.7), at = this.look = this.look?.lerp(want, 1 - Math.exp(-dt * 10)) || want;
+    this.camera.position.set(at.x + Math.sin(this.turn) * far, at.y + 0.05, at.z + Math.cos(this.turn) * far); this.camera.lookAt(at);
+    this.renderer.render(this.scene, this.camera);
+  }
+}

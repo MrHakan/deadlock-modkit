@@ -9,6 +9,7 @@ import { STATUS, Sim, imbuable, imbueSlot, index, investment, itemRules, itemSta
 import { ITEMS } from "../tools/dlmod/trainer/items.mjs";
 import { facts, gradeDiff, imbueDiff, score, statChange, statDiff, withItem } from "../tools/dlmod/trainer/probe.mjs";
 import { ART, LINE_ICONS, iconButton } from "../tools/dlmod/trainer/icons.mjs";
+import { beside, called } from "../tools/dlmod/trainer/roster.mjs";
 import { ACTIVES, SLOTS, components, invested, isActive, offer, pointsSpent, souls } from "../tools/dlmod/trainer/shop.mjs";
 import { moves } from "../tools/dlmod/trainer/moves.mjs";
 import { bundled, changed, past, span, withOld } from "../tools/dlmod/trainer/patches.mjs";
@@ -143,6 +144,15 @@ test("the same seed plays the same fight, and items change it", () => {
   assert.deepEqual(a, score(data, setup, "me", 8));
   assert.ok(score(data, withItem(setup, "me", "upgrade_rapid_rounds"), "me", 8).dps > a.dps);
   assert.ok(statDiff(data, setup.units[0], "upgrade_rapid_rounds").some(r => r.stat === "fr" && r.to > r.from));
+});
+
+test("the roster finds a hero by either name, and with the arrows", () => {
+  const named = s => called(data.heroes, s).map(h => h.cls);
+  assert.deepEqual(named("duman"), ["hero_haze"]); assert.deepEqual(named("HAZE"), ["hero_haze"]); assert.deepEqual(named("mo k"), ["hero_krill"]); assert.deepEqual(named("king"), ["hero_ratking"]);
+  assert.deepEqual(named("sarmasik"), named("Sarmaşık")); assert.equal(named("zzq").length + named(" ").length, 0);
+  for (const h of data.heroes) { assert.ok(named(h.name[0]).includes(h.cls), h.name[0]); for (const k of ["tall", "logo", "back", "card"]) assert.ok(h[k], `${h.name[0]}: ${k}`); }
+  const spots = Array.from({ length: 14 }, (_, i) => ({ x: i % 9 * 83, y: Math.floor(i / 9) * 133 })), go = (at, key) => beside(spots, at, "Arrow" + key);
+  assert.deepEqual([go(0, "Left"), go(8, "Right"), go(2, "Down"), go(11, "Up"), go(8, "Down"), go(3, "Up")], [0, 9, 11, 2, 13, 3]);
 });
 
 test("the scenarios and the page's words", () => {
