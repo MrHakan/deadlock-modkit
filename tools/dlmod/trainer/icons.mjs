@@ -1,10 +1,11 @@
 // The page's pictures: what the game has a drawing of comes from the game, actions are line icons.
 // A picture never stands without its name, which is the button's aria-label and its hint.
 
+// A drawing of several [class, path] has parts that trainer.css moves. Play and pause have the same corners in the same order, so that one turns into the other.
 const LINES = {
-  scene: "M4 10h16v9.5H4zM4 10 5 5.4l14.6-2.6.7 3.7zM9.3 4.7l1.9 3.8m3.5-4.8 1.9 3.8", play: "M8 5v14l11-7z", pause: "M7 5.5h3v13H7zM14 5.5h3v13h-3z",
-  restart: "M5 12a7.3 7.3 0 1 0 2.3-5.3L5 8.8M5 4v4.8h4.8", share: "M10 14a4.5 4.5 0 0 0 6.4 0l3-3A4.5 4.5 0 0 0 13 4.6l-1 1M14 10a4.5 4.5 0 0 0-6.4 0l-3 3a4.5 4.5 0 0 0 6.4 6.4l1-1",
-  sound: "M4 9.5v5h3.5L12 19V5L7.5 9.5zM15.5 9a4.2 4.2 0 0 1 0 6M18 6.5a7.8 7.8 0 0 1 0 11", silent: "M4 9.5v5h3.5L12 19V5L7.5 9.5zM16 9.5l5 5m0-5-5 5",
+  scene: "M4 10h16v9.5H4zM4 10 5 5.4l14.6-2.6.7 3.7zM9.3 4.7l1.9 3.8m3.5-4.8 1.9 3.8", play: "M8 5 13.5 8.5 13.5 15.5 8 19zM13.5 8.5 19 12 19 12 13.5 15.5z", pause: "M7 5.5 10 5.5 10 18.5 7 18.5zM14 5.5 17 5.5 17 18.5 14 18.5z",
+  restart: "M5 12a7.3 7.3 0 1 0 2.3-5.3L5 8.8M5 4v4.8h4.8", share: [["half", "M10 14a4.5 4.5 0 0 0 6.4 0l3-3A4.5 4.5 0 0 0 13 4.6l-1 1"], ["half low", "M14 10a4.5 4.5 0 0 0-6.4 0l-3 3a4.5 4.5 0 0 0 6.4 6.4l1-1"], ["drawn", "M5 12.8l4.7 4.7L19.2 7.5"]],
+  sound: [["", "M4 9.5v5h3.5L12 19V5L7.5 9.5z"], ["echo", "M15.5 9a4.2 4.2 0 0 1 0 6"], ["echo far", "M18 6.5a7.8 7.8 0 0 1 0 11"], ["drawn", "M16 9.5l5 5m0-5-5 5"]],
   more: "M5 12h.01M12 12h.01M19 12h.01", close: "M6 6l12 12M18 6 6 18", back: "M14.5 5.5 8 12l6.5 6.5",
   eye: "M2.5 12S6 5.8 12 5.8 21.5 12 21.5 12 18 18.2 12 18.2 2.5 12 2.5 12zM12 9.2a2.8 2.8 0 1 0 0 5.6 2.8 2.8 0 0 0 0-5.6z", remove: "M4.5 7h15M9.5 7V4.5h5V7M6.5 7l1 12.5h9l1-12.5M10.2 11v4.5M13.8 11v4.5",
   compare: "M12 4v16M7.5 20h9M5 7h14M5 7l-2.8 6.6a3 3 0 0 0 5.6 0zM19 7l-2.8 6.6a3 3 0 0 0 5.6 0z", stats: "M5 20v-8M12 20V4M19 20v-5.5", anims: "M14 3.2a1.7 1.7 0 1 0 0 3.4 1.7 1.7 0 0 0 0-3.4zM5 11l3.5-3 4 .5 2.5 4h4M12.5 8.5 10 14l4 2.5-1 4.5M10 14l-1.5 3.5H4", log: "M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01",
@@ -23,9 +24,10 @@ export const ART = {
   weapon: "images/shop/catalog/catalog_shop_tab_icon_weapon.webp", vitality: "images/shop/catalog/catalog_shop_tab_icon_vitality.webp", spirit: "images/shop/catalog/catalog_shop_tab_icon_spirit.webp",
 };
 
+export const drawing = name => [LINES[name]].flat(1).map(p => Array.isArray(p) ? p : ["", p]);
 export function line(name) {
   if (!LINES[name]) throw new Error("no icon called " + name);
-  return `<svg class="line${FULL.has(name) ? " full" : ""}${BOLD.has(name) ? " bold" : ""}" viewBox="0 0 24 24" aria-hidden="true"><path d="${LINES[name]}"/></svg>`;
+  return `<svg class="line${FULL.has(name) ? " full" : ""}${BOLD.has(name) ? " bold" : ""}" viewBox="0 0 24 24" aria-hidden="true">${drawing(name).map(([part, d]) => `<path${part && ` class="${part}" pathLength="1"`} d="${d}"/>`).join("")}</svg>`;
 }
 // iconButton is a button that shows a picture and is called by its name; more is what else it holds.
 export const iconButton = (act, picture, name, attrs = "", more = "") => `<button class="icon" data-act="${act}" data-hint aria-label="${name}"${attrs && " " + attrs}>${LINES[picture] ? line(picture) : picture}${more}</button>`;

@@ -12,7 +12,7 @@ import { GOALS, power } from "../tools/dlmod/trainer/goals.mjs";
 import { bestOrder, curve, levelAt, replay, tiersAt, valueAt, wanted } from "../tools/dlmod/trainer/order.mjs";
 import { ITEMS } from "../tools/dlmod/trainer/items.mjs";
 import { facts, gradeDiff, imbueDiff, score, spellDamage, spellRanking, statChange, statDiff, withItem } from "../tools/dlmod/trainer/probe.mjs";
-import { ART, LINE_ICONS, iconButton } from "../tools/dlmod/trainer/icons.mjs";
+import { ART, LINE_ICONS, drawing, iconButton } from "../tools/dlmod/trainer/icons.mjs";
 import { beside, called } from "../tools/dlmod/trainer/roster.mjs";
 import { ACTIVES, SLOTS, components, invested, isActive, offer, pointsSpent, souls } from "../tools/dlmod/trainer/shop.mjs";
 import { EDGE, jump, rush, steer, surge } from "../tools/dlmod/trainer/motion.mjs";
@@ -584,10 +584,11 @@ test("Bullet Dance shoots although the hero is busy dancing, and stops when stun
 });
 
 test("every picture of the page is drawn, and a button always has its name", () => {
-  for (const name of LINE_ICONS) assert.match(iconButton("x", name, "Name"), /data-hint aria-label="Name".*<path d="M[^"]+"/);
+  for (const name of LINE_ICONS) assert.match(iconButton("x", name, "Name"), /data-hint aria-label="Name".*<path[^>]* d="M[^"]+"/);
   for (const path of Object.values(ART)) assert.match(path, /^(icons|images)\/[\w/]+\.(svg|webp)$/);
   const used = [...read("app.mjs").matchAll(/\bline\("(\w+)"\)|iconButton\("\w+", "(\w+)"/g)].map(m => m[1] || m[2]);
   assert.ok(used.length > 8); for (const name of used) assert.ok(LINE_ICONS.includes(name), name);
+  const corners = name => drawing(name)[0][1].replace(/[\d. ]+/g, n => n.trim().split(/ +/).length); assert.equal(corners("play"), corners("pause")); // else one cannot turn into the other
 });
 
 test("a build's worth grows with what serves the goal, and only with that", () => {
