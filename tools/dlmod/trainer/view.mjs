@@ -3,7 +3,9 @@
 // page (with the player's mods and the game's clips), else the web copies of the shop's models,
 // posed here. The effects are drawn schematically.
 
+import { TICK } from "./engine.mjs";
 import { moves } from "./moves.mjs";
+import { EDGE } from "./motion.mjs";
 
 let THREE, loader, cloneRigged, OrbitControls;
 const TEAM = { me: 0xfff8ea, ally: 0x1f56b8, enemy: 0xb01e1a };
@@ -47,9 +49,16 @@ class WebModel {
     this.bone = name => this.object.getObjectByName(name);
     this.arms = ["R", "L"].map(s => [this.bone("arm_upper_" + s), this.bone("arm_lower_" + s), this.bone("hand_" + s)]);
     this.legs = ["R", "L"].map(s => [this.bone("leg_upper_" + s), this.bone("leg_lower_" + s), this.bone("ankle_" + s) || this.bone("foot_" + s)]);
-    this.w = { aim: 0, run: 0, cast: 0, swing: 0 };
-    this.phase = 0;
+    this.back = [0, 1, 2].map(i => this.bone("spine_" + i)).filter(Boolean);
+    this.tall = ["spine_0", "spine_1", "spine_2", "spine_3", "neck_0", "head"].map(this.bone).filter(Boolean);
+    this.posed = [...this.arms.flat(), ...this.legs.flat(), ...this.tall].filter(Boolean).map(b => [b, b.quaternion.clone()]);
+    this.w = { aim: 0, run: 0, cast: 0, swing: 0, air: 0 };
+    this.phase = 0; this.hips = 0; this.tilt = V();
+    this.mid = this.bone("pelvis")?.getWorldPosition(V()).setY(0) || V(); // some stand beside the middle of their model, and would circle it as they turn
+    this.feet = [...this.legs.map(l => [l[2], 0.1]), ...["R", "L"].map(k => [this.bone("ball_" + k), 0.04])].filter(f => f[0]); // and how high each is over the sole
   }
+  // lowest is how high the lower foot is over the floor they stand on.
+  lowest() { const o = this.object.parent, y = o.getWorldPosition(V()).y, k = o.getWorldScale(V()).y; return Math.min(...this.feet.map(([f, over]) => (f.getWorldPosition(V()).y - y) / k - over)); }
   // turn points a bone at its child in a direction, as far as weight says.
   turn(bone, child, dir, weight) {
     if (!bone || !child || weight < 0.01) return;
@@ -59,12 +68,29 @@ class WebModel {
     bone.updateWorldMatrix(false, true);
   }
   update(dt, s) {
+    // The clip writes only the bones that it moves: the others would keep, and add up, the poses below.
+    for (const [b, q] of this.posed) b.quaternion.copy(q);
     if (!s.frozen) this.mixer.update(dt);
-    this.object.updateWorldMatrix(true, true);
+    for (const [b, q] of this.posed) q.copy(b.quaternion);
     const w = this.w, ease = (k, to, speed = 10) => { w[k] += (to - w[k]) * Math.min(1, dt * speed); };
-    ease("aim", s.shooting ? 1 : 0); ease("run", s.moving ? 1 : 0); ease("cast", s.casting ? 1 : 0, 14); ease("swing", s.melee >= 0 ? 1 : 0, 18);
+    ease("aim", s.shooting ? 1 : 0); ease("run", s.moving && !s.air ? 1 : 0); ease("air", s.air ? 1 : 0, 14); ease("cast", s.casting ? 1 : 0, 14); ease("swing", s.melee >= 0 ? 1 : 0, 18);
+    // The hips turn to where the legs go while the chest stays on the target; further back than
+    // sideways they run backwards. They lean into the run, and more when they speed up.
+    if (s.moving) this.reverse = Math.abs(s.way) > (this.reverse ? 1.4 : 1.8);
+    const way = s.moving ? s.way - (this.reverse ? Math.sign(s.way) * Math.PI : 0) : 0;
+    this.hips += (way * 0.7 - this.hips) * Math.min(1, dt * 10); this.tilt.lerp(V().set(s.lean[0], 0, -s.lean[1]), Math.min(1, dt * 8));
+    const o = this.object, steep = this.tilt.length();
+    o.quaternion.setFromAxisAngle(V().set(0, 1, 0), -this.hips); if (steep > 1e-3) o.quaternion.premultiply(Q().setFromAxisAngle(this.tilt.clone().divideScalar(steep), steep));
+    o.position.copy(this.mid).applyQuaternion(o.quaternion).negate(); o.position.y = w.run * (0.07 * Math.abs(Math.sin(this.phase)) - 0.05);
+    o.updateWorldMatrix(true, true);
     const yaw = s.yaw, fwd = V().set(Math.sin(yaw), 0, Math.cos(yaw)), side = V().set(Math.cos(yaw), 0, -Math.sin(yaw)); // side is their left
     const mix = (f, l, u) => V().addScaledVector(fwd, f).addScaledVector(side, l).addScaledVector(V().set(0, 1, 0), u).normalize();
+    if (Math.abs(this.hips) > 0.01) for (const b of this.back) {
+      const up = V().set(0, 1, 0).applyQuaternion(b.parent.getWorldQuaternion(Q()).invert());
+      b.quaternion.premultiply(Q().setFromAxisAngle(up, this.hips / this.back.length)); b.updateWorldMatrix(false, true);
+    }
+    // Some stand bent in the shop's pose: to run they straighten up.
+    if (w.run + w.air > 0.01) this.tall.slice(1).forEach((b, i) => this.turn(this.tall[i], b, mix(0.18, 0, 1), Math.min(1, w.run + w.air) * 0.75));
     const [right, left] = this.arms;
     if (w.aim > 0.01) {
       this.turn(right[0], right[1], mix(1, -0.05, -0.35), w.aim); this.turn(right[1], right[2], mix(1, 0.08, 0.05), w.aim);
@@ -72,10 +98,24 @@ class WebModel {
     }
     if (w.cast > 0.01) { this.turn(left[0], left[1], mix(1, 0.15, 0.5), w.cast); this.turn(left[1], left[2], mix(1, 0, 0.6), w.cast); }
     if (w.swing > 0.01) { const k = Math.max(0, s.melee), a = -1.2 + 3 * k; this.turn(right[0], right[1], mix(Math.sin(a) * 1.2 + 0.2, -Math.cos(a), 0.3 - 0.5 * k), w.swing); this.turn(right[1], right[2], mix(1, 0.6 * k, 0), w.swing * 0.8); }
+    // a leg: how far the thigh swings forward along the way they go, and how far the knee bends.
+    const along = this.hips / 0.7, f = [Math.cos(along), -Math.sin(along)], h = [Math.cos(this.hips), -Math.sin(this.hips)];
+    const leg = ([hip, knee, foot], swing, bend, weight) => {
+      const a = Math.sin(swing), c = Math.cos(swing), b = Math.sin(bend);
+      this.turn(hip, knee, mix(f[0] * a, f[1] * a, -c), weight);
+      this.turn(knee, foot, mix(f[0] * a * Math.cos(bend) - h[0] * b * c, f[1] * a * Math.cos(bend) - h[1] * b * c, -Math.cos(swing - bend)), weight);
+    };
     if (w.run > 0.01) {
-      this.phase += dt * 9;
-      this.legs.forEach((leg, i) => { const a = Math.sin(this.phase + i * Math.PI) * 0.75, dir = s.back ? -1 : 1; this.turn(leg[0], leg[1], mix(a * dir, 0, -1), w.run); this.turn(leg[1], leg[2], mix(a * dir - 0.5, 0, -1), w.run); });
+      const stride = Math.min(1, 0.35 + s.speed * 0.08), swing = 0.85 * stride; // longer and faster steps the faster they go
+      if (!s.frozen) this.phase += dt * Math.PI * 2 * (0.75 + 0.11 * s.speed) * (this.reverse ? -1 : 1);
+      this.legs.forEach((l, i) => { const p = this.phase + i * Math.PI; leg(l, 0.14 + swing * Math.sin(p), 0.2 + 1.55 * stride * Math.max(0, Math.cos(p + 0.3)), w.run); });
+      // Who crouches in the pose has longer legs when they run, and who sits in it floats: both run on the floor.
+      if (this.feet.length) { const low = this.lowest(); o.position.y -= w.run * (low < 0 ? low : Math.max(0, low - 0.26)); } // in the air for a moment at each step
+      // Arms swing against the legs, unless they have something to do.
+      const free = w.run * (1 - w.aim) * (1 - w.cast) * (1 - w.swing) * 0.7;
+      this.arms.forEach((arm, i) => { const a = -Math.sin(this.phase + i * Math.PI) * 0.7 * stride, out = i ? 0.22 : -0.22; this.turn(arm[0], arm[1], mix(Math.sin(a), out, -Math.cos(a)), free); this.turn(arm[1], arm[2], mix(1, -out * 0.8, 0.15 + a * 0.8), free); });
     }
+    if (w.air > 0.01) { leg(this.legs[0], 0.95, 1.5, w.air); leg(this.legs[1], -0.25, 0.9, w.air); }
   }
 }
 
@@ -219,7 +259,7 @@ class GameModel {
     let base = held || m.idle;
     if (!held && s.moving) { const way = m.run[((Math.round(s.way / (Math.PI / 4)) % 8) + 8) % 8]; base = this.clip(way) ? way : this.clip(m.run[0]) ? m.run[0] : base; }
     if (base !== this.base.name) this.base = { name: base, t: m.run.includes(base) && m.run.includes(this.base.name) ? this.base.t : 0 };
-    this.base.t += dt;
+    this.base.t += dt * (m.run.includes(base) ? s.air ? 0.3 : Math.min(1.7, Math.max(0.6, s.pace)) : 1); // the steps keep up with the ground
     if (held) this.act = null;
     // Over it goes what they do: something done once, or shooting, held a moment after the last shot.
     let over = null, t = 0;
@@ -273,12 +313,18 @@ export class View {
     this.camera = new THREE.PerspectiveCamera(36, 1, 0.1, 400);
     this.sky = new THREE.HemisphereLight(0xffffff, 0x888888, 2.6); scene.add(this.sky);
     const sun = new THREE.DirectionalLight(0xfff1dc, 2.4); sun.position.set(-12, 22, 14); sun.castShadow = true;
-    sun.shadow.mapSize.set(2048, 2048); Object.assign(sun.shadow.camera, { left: -30, right: 30, top: 30, bottom: -30, far: 70 }); scene.add(sun);
+    sun.shadow.mapSize.set(2048, 2048); Object.assign(sun.shadow.camera, { left: -30, right: 30, top: 30, bottom: -30, far: 70 }); scene.add(sun, sun.target); this.sun = sun;
     // One seamless sheet of the item's color: floor and sky are the background, only shadows and range arcs show on it.
     const floor = new THREE.Mesh(new THREE.CircleGeometry(75, 72), new THREE.ShadowMaterial({ color: 0x1b1513, opacity: 0.3 }));
     floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; scene.add(floor);
     this.arcs = new THREE.Group(); this.arcs.rotation.x = -Math.PI / 2; this.arcs.position.y = 0.01; scene.add(this.arcs); // every 5 m from you
     for (let m = 5; m <= 40; m += 5) this.arcs.add(new THREE.Mesh(new THREE.RingGeometry(m - 0.025, m + 0.025, 128), new THREE.MeshBasicMaterial({ color: 0x1b1513, transparent: true, opacity: m % 10 ? 0.1 : 0.2, depthWrite: false })));
+    // Marks that stay where they are, so that you see yourself move, and the line where the arena ends.
+    const ink = opacity => new THREE.MeshBasicMaterial({ color: 0x1b1513, transparent: true, opacity, depthWrite: false }), spots = [];
+    for (let x = -68; x <= 68; x += 4) for (let y = -68; y <= 68; y += 4) if (Math.hypot(x, y) < EDGE - 1) spots.push([x, y]);
+    const marks = new THREE.InstancedMesh(new THREE.ShapeGeometry(new THREE.Shape([[-0.2, -0.02], [-0.02, -0.02], [-0.02, -0.2], [0.02, -0.2], [0.02, -0.02], [0.2, -0.02], [0.2, 0.02], [0.02, 0.02], [0.02, 0.2], [-0.02, 0.2], [-0.02, 0.02], [-0.2, 0.02]].map(p => new THREE.Vector2(...p)))), ink(0.3), spots.length);
+    spots.forEach(([x, y], i) => marks.setMatrixAt(i, new THREE.Matrix4().makeTranslation(x, y, 0))); marks.frustumCulled = false;
+    const ground = new THREE.Group(); ground.add(marks, new THREE.Mesh(new THREE.RingGeometry(EDGE, EDGE + 0.15, 180), ink(0.4))); ground.rotation.x = -Math.PI / 2; ground.position.y = 0.008; scene.add(ground);
     this.controls = new OrbitControls(this.camera, r.domElement);
     Object.assign(this.controls, { enableDamping: true, maxPolarAngle: 1.52, minDistance: 3, maxDistance: 70 }); this.controls.target.set(4, 1, 0);
     this.numbers = document.createElement("div"); this.numbers.className = "numbers"; el.append(this.numbers);
@@ -297,7 +343,7 @@ export class View {
       let a = this.actors.get(u.id);
       if (!a) this.actors.set(u.id, a = this.actor(u));
       a.model?.stop?.();
-      Object.assign(a, { melee: null, cast: null, x: u.x, z: u.y, px: u.x, pz: u.y, shot: -9, y: 0, fall: 0, scale: 1 });
+      Object.assign(a, { melee: null, cast: null, x: u.x, z: u.y, px: u.x, pz: u.y, v: [0, 0], push: [0, 0], off: [0, 0], leapt: -1, shot: -9, y: 0, fall: 0, scale: 1 });
     }
   }
   // inset says how much of the picture's edges lies under the page: the camera keeps clear of it.
@@ -309,7 +355,7 @@ export class View {
   }
   // frame steps back until all of them fit, with room for the names over them; id is who the card is about.
   frame(units, id) {
-    this.shot = [units, id]; this.held = false; this.middle = null;
+    this.shot = [units, id]; this.held = false; this.middle = null; this.mine = false; this.chase = 0;
     const box = new THREE.Box3(), spots = units.flatMap(u => [V().set(u.x, 0, u.y), V().set(u.x, 3.1, u.y)]); for (const p of spots) box.expandByPoint(p);
     const el = this.renderer.domElement, w = el.clientWidth, h = el.clientHeight, one = units.length > 1 && units.find(u => u.id === id), target = box.getCenter(V());
     if (one) target.lerp(V().set(one.x, target.y, one.y), 0.15);
@@ -416,6 +462,7 @@ export class View {
     else if ((e.type === "proc" || e.type === "strike") && to) { if (e.src === this.focus) this.icon(img, e.to); if (e.type === "strike") { const p = this.chest(e.to, 0); this.line(p.clone().setY(16), p, 0xbfd8ff, 0.4, 0.09); } }
     else if (e.type === "area") { const at = this.actors.get(e.at); if (at) this.ring(at.root.position.x, at.root.position.z, Math.min(e.radius, 60), e.good ? 0xe9ffe0 : 0x4a2391); }
     else if (e.type === "beam" && this.actors.get(e.at) && to) this.line(this.chest(e.at), this.chest(e.to), e.good ? 0xe9ffe0 : 0xffffff, 0.35, 0.05);
+    else if (e.type === "dash" && from) this.ring(from.root.position.x, from.root.position.z, 1.1, 0xfff8ea, 0.35);
     else if (e.type === "parry" && from) this.ring(from.root.position.x, from.root.position.z, 2, 0xffffff, 0.45);
     else if (e.type === "parryup" && from) { from.model.begin?.("parry"); this.ring(from.root.position.x, from.root.position.z, 1, 0xffffff, 0.3); }
     else if (e.type === "zone") {
@@ -427,28 +474,40 @@ export class View {
   }
 
   // draw shows the simulation as it stands; k is how far it is to the next step.
-  draw(sim, dt, running) {
+  draw(sim, dt, running, k = 1) {
     if (running) this.clock += dt;
     this.color.lerp((this.want ||= new THREE.Color()).set(this.o.floor()), 1 - Math.exp(-dt * 6)); this.sky.groundColor.copy(this.color);
-    const viewer = this.pov && sim.unit(this.pov);
+    const viewer = this.pov && sim.unit(this.pov); if (sim.unit("me")?.steering) this.mine = true;
     for (const u of sim.units) {
       const a = this.actors.get(u.id);
       if (!a) continue;
       const smooth = 1 - Math.exp(-dt * 14), target = sim.targetOf(u);
-      a.x += (u.x - a.x) * smooth; a.z += (u.y - a.z) * smooth;
-      const vx = (a.x - a.px) / Math.max(dt, 1e-3), vz = (a.z - a.pz) / Math.max(dt, 1e-3); a.px = a.x; a.pz = a.z;
-      const facing = target || (Math.hypot(vx, vz) > 0.5 ? { x: u.x + vx, y: u.y + vz } : null);
+      const by = Math.min(1, Math.max(0, k)), from = u.was || [u.x, u.y];
+      // Between two steps they are on the way from one to the other. A leap too long for that, such as
+      // a blink, is caught up with: off is how far behind they still are.
+      const leap = Math.hypot(u.x - from[0], u.y - from[1]) > 1.25, x = leap ? u.x : from[0] + (u.x - from[0]) * by, z = leap ? u.y : from[1] + (u.y - from[1]) * by;
+      if (leap && a.leapt !== sim.time) { a.leapt = sim.time; a.off = [a.x - x, a.z - z]; }
+      a.off = a.off.map(v => v * (1 - smooth)); a.x = x + a.off[0]; a.z = z + a.off[1];
+      if (running && dt > 1e-4) {
+        const calm = 1 - Math.exp(-dt * 16), now = [(a.x - a.px) / dt, (a.z - a.pz) / dt], fast = Math.max(1, Math.hypot(...now) / 18);
+        a.v = a.v.map((v, i) => { const to = v + (now[i] / fast - v) * calm; a.push[i] += ((to - v) / dt - a.push[i]) * calm; return to; }); a.px = a.x; a.pz = a.z;
+      }
+      const [vx, vz] = a.v, speed = Math.hypot(vx, vz);
+      // Whom you move by hand looks where they run when they have nothing to do with the target.
+      const roams = u.steering && !u.order.shoot && u !== viewer && speed > 1 && sim.time - a.shot > 0.6 && !a.cast && !a.melee;
+      const facing = !roams && target || (speed > 0.5 ? { x: u.x + vx, y: u.y + vz } : null);
       if (facing && u.alive) { const yaw = Math.atan2(facing.x - u.x, facing.y - u.y); a.yaw += Math.atan2(Math.sin(yaw - a.yaw), Math.cos(yaw - a.yaw)) * smooth; }
-      const status = s => u.has(s), held = u.alive && ["sleep", "lift", "stun"].find(status), acted = held && a.model.shows?.(held), up = status("airborne") ? 2.4 : status("lift") ? 1.6 : status("void") ? 0.7 : 0;
-      a.y += (up - a.y) * Math.min(1, dt * 6); a.fall += ((u.alive ? status("sleep") && !acted ? 0.8 : 0 : 1) - a.fall) * Math.min(1, dt * 6);
+      const status = s => u.has(s), held = u.alive && ["sleep", "lift", "stun"].find(status), acted = held && a.model.shows?.(held), jump = !held && u.effects.find(e => e.src === "dashjump"), up = jump ? 0 : status("airborne") ? 2.4 : status("lift") ? 1.6 : status("void") ? 0.7 : 0;
+      if (jump) { const t = Math.min(1, Math.max(0, (sim.time - (1 - by) * TICK - jump.born) / (jump.until - jump.born))); a.y += (6.4 * t * (1 - t) - a.y) * Math.min(1, dt * 30); } // up 1.6 m and down again
+      else a.y += (up - a.y) * Math.min(1, dt * (up ? 6 : 12)); a.fall += ((u.alive ? status("sleep") && !acted ? 0.8 : 0 : 1) - a.fall) * Math.min(1, dt * 6);
       let grow = 1; for (const e of u.effects) if (e.grow) grow *= e.grow;
       a.scale += (grow - a.scale) * Math.min(1, dt * 5);
       a.root.position.set(a.x, a.y, a.z); a.lean.scale.setScalar(a.scale); a.lean.rotation.set(0, a.yaw, 0);
       a.lean.rotateX(-a.fall * 1.45); if (status("stun") && !acted) a.lean.rotateZ(Math.sin(performance.now() / 160) * 0.09);
       if (running) for (const k of ["melee", "cast"]) if (a[k] && (a[k].t += dt) > a[k].dur) a[k] = null;
-      const moving = Math.hypot(vx, vz) > 0.8, back = moving && vx * Math.sin(a.yaw) + vz * Math.cos(a.yaw) < 0;
+      const moving = speed > 0.6, lean = (v, p) => Math.max(-0.26, Math.min(0.26, v * 0.013 + p * 0.004));
       const side = vx * Math.cos(a.yaw) - vz * Math.sin(a.yaw), ahead = vx * Math.sin(a.yaw) + vz * Math.cos(a.yaw); // side is their left
-      a.model.update(running ? dt : 0, { yaw: a.yaw, state: held, way: Math.atan2(-side, ahead), since: u.alive ? sim.time - a.shot : 9, shot: a.shot, moving: moving && !up, back, shooting: u.alive && sim.time - a.shot < 0.35, melee: a.melee ? a.melee.t / a.melee.dur : -1, casting: !!a.cast, slot: a.cast?.slot, frozen: status("freeze") || status("petrify") || !u.alive });
+      a.model.update(running ? dt : 0, { yaw: a.yaw, state: held, way: Math.atan2(-side, ahead), since: u.alive ? sim.time - a.shot : 9, shot: a.shot, moving: moving && !up, air: !!jump || up > 1, speed, pace: speed / (u.hero.stats.max_move_speed || 7), lean: [lean(ahead, a.push[0] * Math.sin(a.yaw) + a.push[1] * Math.cos(a.yaw)), lean(side, a.push[0] * Math.cos(a.yaw) - a.push[1] * Math.sin(a.yaw))], shooting: u.alive && sim.time - a.shot < 0.35, melee: a.melee ? a.melee.t / a.melee.dur : -1, casting: !!a.cast, slot: a.cast?.slot, frozen: status("freeze") || status("petrify") || !u.alive });
       // Who sees whom: through somebody's eyes a stealthed enemy is gone, or an outline up close.
       let alpha = u.alive ? 1 : 0.45, tint = null;
       const hidden = u.effects.find(e => e.status === "stealth");
@@ -488,15 +547,17 @@ export class View {
     const k = 1 - Math.exp(-dt * 6); this.controls.target.lerp(g.target, k); this.camera.position.lerp(g.at, k);
     if (this.camera.position.distanceTo(g.at) < 0.02) this.goal = null;
   }
-  // follow keeps the fight in view as it moves, without taking the camera out of anybody's hand.
+  // follow keeps the fight in view as it moves, and you once you move by hand, without taking the camera out of anybody's hand.
   follow(dt) {
-    const c = V(); for (const a of this.actors.values()) c.add(a.root.position); c.divideScalar(this.actors.size || 1).setY(0);
-    const go = c.clone().sub(this.middle ||= c.clone()).multiplyScalar(1 - Math.exp(-dt * 3));
+    const c = V(), mine = this.mine && this.actors.get("me");
+    if (mine) c.copy(mine.root.position).setY(0); else { for (const a of this.actors.values()) c.add(a.root.position); c.divideScalar(this.actors.size || 1).setY(0); }
+    const go = c.clone().sub(this.middle ||= c.clone()).multiplyScalar(1 - Math.exp(-dt * (this.chase = mine ? Math.min(9, (this.chase || 2) + dt * 7) : 3)));
     this.middle.add(go); this.camera.position.add(go); this.controls.target.add(go); if (this.goal) { this.goal.at.add(go); this.goal.target.add(go); }
     const me = this.actors.get("me"); if (me) this.arcs.position.set(me.root.position.x, 0.01, me.root.position.z);
+    this.sun.target.position.copy(this.middle); this.sun.position.set(-12, 22, 14).add(this.middle); // shadows reach 30 m
   }
   // ahead is the direction "forward" on the floor, for moving with the keys.
-  ahead() { const d = V(); this.camera.getWorldDirection(d); const n = Math.hypot(d.x, d.z) || 1; return [d.x / n, d.z / n]; }
+  ahead() { const eyes = this.actors.get(this.pov); if (eyes) return [Math.sin(eyes.yaw), Math.cos(eyes.yaw)]; const d = V(); this.camera.getWorldDirection(d); const n = Math.hypot(d.x, d.z) || 1; return [d.x / n, d.z / n]; }
   // stuck is why a hero of the installed game does not move as in the game, if the clips could not be read.
   stuck() { return [...this.actors.values()].map(a => a.model?.d?.error || (a.from === "web" && this.failed?.get(a.hero))).find(Boolean) || ""; }
   sources() { return new Set([...this.actors.values()].map(a => a.from)); }
@@ -508,7 +569,7 @@ export class Portrait {
   constructor(view) {
     this.view = view; this.seen = []; this.turn = 0; this.lean = 0;
     const r = this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true }); r.setPixelRatio(Math.min(devicePixelRatio, 2)); r.outputColorSpace = THREE.SRGBColorSpace;
-    this.scene = new THREE.Scene(); this.camera = new THREE.PerspectiveCamera(22, 1, 0.1, 50);
+    this.scene = new THREE.Scene(); this.camera = new THREE.PerspectiveCamera(22, 1, 0.1, 50); this.stand = new THREE.Group(); this.scene.add(this.stand);
     this.scene.add(new THREE.HemisphereLight(0xfff1dc, 0x2a2430, 1.5));
     const light = (color, power, ...at) => { const l = new THREE.DirectionalLight(color, power); l.position.set(...at); this.scene.add(l); return l; };
     light(0xfff1dc, 2.6, 2, 3, 4); this.rim = light(0xffffff, 4, -3, 2.5, -3);
@@ -518,12 +579,12 @@ export class Portrait {
     this.want = hero.cls;
     const [model] = await this.view.model(hero);
     if (this.want !== hero.cls) return false;
-    if (this.model) this.scene.remove(this.model.object);
-    this.model = model; this.scene.add(model.object); this.step(0.05); model.object.updateWorldMatrix(true, true);
+    if (this.model) this.stand.remove(this.model.object);
+    this.model = model; this.stand.rotation.y = 0; this.stand.add(model.object); this.step(0.05); model.object.updateWorldMatrix(true, true);
     const bones = []; model.object.traverse(o => { if (o.isBone) bones.push(o); });
     const bone = name => bones.find(o => o.name === name) || bones.find(o => o.name.endsWith("_" + name)), at = name => bone(name)?.getWorldPosition(V());
     const left = at("arm_upper_L"), right = at("arm_upper_R"), chest = left && right ? Math.atan2(right.z - left.z, left.x - right.x) : 0;
-    if (Math.abs(chest) > 2.4) { model.object.rotation.y = Math.sign(chest) * 0.7 - chest; model.object.updateWorldMatrix(true, true); } // a few stand with their back to you
+    if (Math.abs(chest) > 2.4) { this.stand.rotation.y = Math.sign(chest) * 0.7 - chest; model.object.updateWorldMatrix(true, true); } // a few stand with their back to you
     const box = new THREE.Box3().setFromObject(model.object); this.head = bone("head"); this.look = null;
     this.over = this.head ? Math.max(0.38, Math.min(0.6, box.max.y - this.head.getWorldPosition(V()).y)) : 0; this.peak = box.max.y; // hats and horns
     this.rim.color.setRGB(...hero.color.map(c => c / 255));
@@ -537,7 +598,7 @@ export class Portrait {
       webModels.get(url).then(g => g.scene.traverse(o => { if (!o.isMesh) return; o.geometry.dispose(); for (const v of Object.values(o.material)) if (v?.isTexture) v.dispose(); })).catch(() => {}); webModels.delete(url);
     }
   }
-  step(dt) { this.model.update(dt, { yaw: 0, since: 9, shot: -9, melee: -1, way: 0 }); }
+  step(dt) { this.model.update(dt, { yaw: 0, since: 9, shot: -9, melee: -1, way: 0, lean: [0, 0] }); }
   draw(dt) {
     const el = this.renderer.domElement, w = el.parentElement?.clientWidth, h = el.parentElement?.clientHeight; if (!this.model || !w || !h) return;
     if (this.w !== w || this.h !== h) { this.w = w; this.h = h; this.renderer.setSize(w, h); this.camera.aspect = w / h; this.camera.updateProjectionMatrix(); }
