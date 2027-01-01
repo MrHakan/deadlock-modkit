@@ -7,7 +7,7 @@ import fs from "node:fs";
 import { ABILITIES } from "../tools/dlmod/trainer/abilities.mjs";
 import { STATUS, Sim, imbuable, imbueSlot, index, investment, itemRules, itemState } from "../tools/dlmod/trainer/engine.mjs";
 import { ITEMS } from "../tools/dlmod/trainer/items.mjs";
-import { facts, gradeDiff, imbueDiff, score, statChange, statDiff, withItem } from "../tools/dlmod/trainer/probe.mjs";
+import { facts, gradeDiff, imbueDiff, score, spellDamage, spellRanking, statChange, statDiff, withItem } from "../tools/dlmod/trainer/probe.mjs";
 import { ART, LINE_ICONS, iconButton } from "../tools/dlmod/trainer/icons.mjs";
 import { ACTIVES, SLOTS, components, invested, isActive, offer, pointsSpent, souls } from "../tools/dlmod/trainer/shop.mjs";
 import { moves } from "../tools/dlmod/trainer/moves.mjs";
@@ -333,6 +333,28 @@ test("an ability's upgrade changes its own numbers", () => {
   assert.deepEqual(build.tiers, [0, 0, 0, 0]);
   const cls = data.items.find(i => i.slot === "weapon" && souls(i)).cls;
   assert.deepEqual(statChange(data, build, [], [cls]), statDiff(data, build, cls));
+});
+
+test("an item's card says what it does to each ability's damage", () => {
+  const build = { hero: "hero_haze", level: 20, tiers: [0, 0, 0, 0], items: [], imbue: { upgrade_magic_tempo: 0 } };
+  const rows = (from, to) => [...spellDamage(data, build, from, to)], unit = new Sim(data, { units: [{ id: "me", role: "me", ...build }] }).unit("me");
+  const same = rows([], []), slot = unit.abilities.findIndex(a => a.cls === "ability_sleep_dagger"), dance = unit.abilities.findIndex(a => a.cls === "ability_bullet_flurry"), fixation = unit.abilities.findIndex(a => a.cls === "ability_stacking_damage");
+  assert.deepEqual(same.map(r => r.slot), [0, 1, 2, 3]);
+  for (const r of same) { assert.equal(r.from, r.to); assert.equal(r.steady, 0); }
+  near(same[slot].from, unit.value(slot, "Damage"), 0.16); // one hit, but for what the target resists
+  assert.ok(same[fixation].gun && same[fixation].from > 0, "a passive of the gun counts while shooting");
+  const spirit = rows([], ["upgrade_boundless_spirit"]), tempo = rows([], ["upgrade_magic_tempo"])[slot];
+  assert.ok(spirit[slot].to > spirit[slot].from * 1.1);
+  assert.ok(tempo.cooldown[1] < tempo.cooldown[0] && tempo.steady > tempo.to / tempo.from - 1, "a shorter cooldown counts on top");
+  const few = new Set(["upgrade_boundless_spirit", "upgrade_magic_tempo"]), ranked = [...spellRanking(data, build, slot, i => few.has(i.cls))];
+  assert.equal(ranked.length, 2);
+  for (const r of ranked) near(r.to, r.item.cls === "upgrade_magic_tempo" ? tempo.to : spirit[slot].to);
+  assert.ok(same[dance].from > 0);
+});
+
+test("Bullet Dance shoots although the hero is busy dancing, and stops when stunned", () => {
+  const run = stun => { const sim = fight({}, { x: 3, hero: "hero_atlas" }), me = sim.unit("me"), slot = me.abilities.findIndex(a => a.cls === "ability_bullet_flurry"); assert.equal(sim.cast(me, slot), ""); sim.runFor(0.5); if (stun) sim.effect(me, { src: "x", by: sim.unit("foe"), status: "stun", key: "stun", bad: true, dur: 9 }); sim.runFor(2.5); return sim.totals("me").damage; };
+  assert.ok(run(false) > run(true) * 2 && run(true) > 0);
 });
 
 test("every picture of the page is drawn, and a button always has its name", () => {
