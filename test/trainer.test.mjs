@@ -4,6 +4,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import { allowed, find, dressed, search } from "../tools/dlmod/trainer/best.mjs";
 import { ABILITIES } from "../tools/dlmod/trainer/abilities.mjs";
 import { earned, outfit, popular, published, upgraded } from "../tools/dlmod/trainer/builds.mjs";
 import { STATUS, Sim, TICK, imbuable, imbueSlot, index, investment, itemRules, itemState } from "../tools/dlmod/trainer/engine.mjs";
@@ -510,4 +511,38 @@ test("a build that the shop would not sell still gets an order", () => {
 test("no text of the page is written twice", () => { // the later one would win without a word
   const keys = [...read("text.mjs").split("export const TEXT")[1].matchAll(/(?:^|[,{]) *(\w+): \[["']/gm)].map(m => m[1]);
   assert.ok(keys.length > 200); assert.deepEqual(keys.filter((k, i) => keys.indexOf(k) !== i), []);
+});
+
+// --- the best build ---
+const seek = (budget, worth, start = []) => { const run = search(data, budget, { start }); let r = run.next(), n = 0; while (!r.done) { n += r.value.sets.length; r = run.next(r.value.sets.map(worth)); } return { ...r.value, played: n }; };
+
+test("the best build is the best of every set that a small budget buys", () => {
+  const build = { hero: "hero_inferno", level: 5, tiers: [1, 1, 0, 0], items: [], imbue: {} }, known = new Map(), goal = "use0";
+  const worth = s => { const k = [...s].sort().join(); if (!known.has(k)) known.set(k, power(data, dressed(data, build, goal, s), goal, [7])); return known.get(k); };
+  const one = data.items.filter(i => i.cost <= 1600).map(i => i.cls), sets = [...one.map(c => [c]), ...one.flatMap((a, n) => one.slice(n + 1).map(b => [a, b]))].filter(s => allowed(ix, s, 1600));
+  const found = seek(1600, worth);
+  near(found.value, Math.max(...sets.map(worth)), 1e-9); assert.ok(found.value > found.base);
+});
+
+test("the best build goes by the shop's rules, whatever is worth most", () => {
+  // Worth made up so that taking the single best items one by one goes wrong: pairs belong together.
+  const order = data.items.map(i => i.cls), alone = new Map(data.items.map((i, n) => [i.cls, 1 + (n * 7919 % 13) / 40 + souls(i) / 20000])), at = new Map(order.map((c, n) => [c, n]));
+  const worth = s => s.reduce((v, c) => v * alone.get(c) * (at.get(c) % 2 && s.includes(order[at.get(c) - 1]) ? 1.3 : 1), 100);
+  for (const budget of [800, 4800, 12800, 48400]) {
+    const { items, value, parts, played } = seek(budget, worth);
+    assert.ok(items.length && played < 6000, `${played} sets`);
+    assert.ok(items.length <= SLOTS && items.filter(c => isActive(ix.items.get(c))).length <= ACTIVES && items.reduce((n, c) => n + souls(ix.items.get(c)), 0) <= budget);
+    assert.ok(!items.some(c => items.some(o => components(ix, c).has(o))), "no item next to its own part");
+    near(value, worth(items)); assert.deepEqual(parts.map(p => p.cls), items);
+    for (const c of items) for (const o of order) if (!items.includes(o) && souls(ix.items.get(o))) { const s = [...items.filter(x => x !== c), o]; if (allowed(ix, s, budget)) assert.ok(worth(s) <= value * 1.005, `${o} instead of ${c} at ${budget}`); }
+  }
+});
+
+test("a search starts from what you wear, and drops what adds nothing", async () => {
+  const good = "upgrade_rapid_rounds", idle = "upgrade_toxic_bullets";
+  assert.deepEqual(seek(4800, s => s.includes(good) ? 2 : 1, [idle]).items, [good]);
+  assert.deepEqual(seek(4800, () => 0).items, []);
+  const build = { hero: "hero_haze", level: 8, tiers: [1, 1, 1, 1], items: ["upgrade_magic_burst"], imbue: {} }, done = [];
+  const found = await find(data, build, "use0", 1600, async (builds, seeds, part) => { part?.(0.5); part?.(1); return builds.map(b => power(data, b, "use0", seeds)); }, n => done.push(n));
+  assert.ok(found.then >= found.now && found.now > 0); assert.ok(done.every((n, i) => n >= 0 && n < 1 && (!i || n >= done[i - 1])));
 });

@@ -1,9 +1,10 @@
 // The Item Trainer's page: scenarios, builds, the item pages and the controls around the arena.
 // engine.mjs plays the fight, view.mjs draws it, probe.mjs answers "what does this item do".
 
+import { crew, find as findBest } from "./best.mjs";
 import { DAYS, earned, outfit, popular, upgraded } from "./builds.mjs";
 import { rush, steer } from "./motion.mjs";
-import { Sim, TICK, distance, imbuable, imbueSlot, index, itemRules, itemState, scaled } from "./engine.mjs";
+import { Sim, TICK, distance, imbuable, imbueSlot, index, itemRules, itemState, levelOf, scaled } from "./engine.mjs";
 import { bundled, changed, past, span, withOld } from "./patches.mjs";
 import { GUN_SECONDS, SHOWN, facts, gradeDiff, imbueDiff, ranking, score, spellDamage, spellRanking, statChange, statDiff, withItem, withoutItem } from "./probe.mjs";
 import { GOALS } from "./goals.mjs";
@@ -68,7 +69,7 @@ const before = past(data, notes, game?.values ? game.build : 0), pastOf = cls =>
 // item is the one on show. trying says it is only being tried, from a list or a link: the next one
 // replaces it. What the shop sells is yours until you sell it, and opening the shop settles a try.
 // face is whose side of it the card tells; auto lets the item choose the scene that shows it best.
-const fresh = () => ({ scenario: "dummy", auto: true, immortal: true, units: [person("me", "me", "hero_haze", { items: ["upgrade_toxic_bullets"] })], selected: "me", item: "upgrade_toxic_bullets", trying: null, face: "enemy", shelf: "weapon", imbueSlot: 0, lang: "", speed: 1, volume: 0.6, muted: false, pov: null, seconds: 15, sort: "dps", spell: -1, spellSort: "amount", most: 9999, goal: "all", log: "items" });
+const fresh = () => ({ scenario: "dummy", auto: true, immortal: true, units: [person("me", "me", "hero_haze", { items: ["upgrade_toxic_bullets"] })], selected: "me", item: "upgrade_toxic_bullets", trying: null, face: "enemy", shelf: "weapon", imbueSlot: 0, lang: "", speed: 1, volume: 0.6, muted: false, pov: null, seconds: 15, sort: "dps", spell: -1, spellSort: "amount", most: 9999, goal: "all", once: false, budget: 0, log: "items" });
 let state = fresh(), own = null, news = ""; // own is your build while a link's is on show; news is what the notice says
 try {
   const old = JSON.parse(localStorage.getItem(SAVED));
@@ -133,7 +134,7 @@ function rebuild(aim) {
   older = versus !== null && mine().items.includes(state.item) && pastOf(state.item)[versus] || null;
   if (older) { older = { ...older, data: withOld(data, older.item), seconds: span(state.seconds, older.item, ix.items.get(state.item)) }; older.sim = new Sim(older.data, state); } else versus = null;
   document.body.classList.toggle("versus", !!older); $("past").hidden = !older;
-  left = 0; log = []; ranks = null; compared = null; job++; if (drawer === "compare") compare(); if (drawer === "order") workOut();
+  left = 0; log = []; ranks = null; compared = null; job++; unseek(); if (drawer === "compare") compare(); if (drawer === "order") workOut();
   sound?.prepare(cast());
   if (view) { view.pov = state.pov; view.focus = state.item; view.reset(sim.units); if (aim) view.frame(sim.units, faced()); view.inset(insets()); }
   if (older && view) {
@@ -179,7 +180,7 @@ function show(cls, old = null) {
   const me = mine();
   versus = old; scouted = "";
   state.item = cls; state.shelf = souls(ix.items.get(cls)) ? ix.items.get(cls).slot : "brawl"; state.selected = "me";
-  if (!["details", "compare", "popular", "order"].includes(drawer)) drawer = "";
+  if (!["details", "compare", "popular", "best", "order"].includes(drawer)) drawer = "";
   const f = factsOf(buildOf(me), cls), says = list => list.some(x => !x.always && sentence(x));
   look(itemRules(ix.items.get(cls))?.on === "ally" ? "ally" : says(f.enemy) ? "enemy" : says(f.ally) && !says(f.me) ? "ally" : "me");
   if (state.auto) suit(f);
@@ -452,9 +453,8 @@ const drawers = {
       <button data-act="reset">${t("reset")}</button>
       <p class="app"><img src="icon.svg" width="28" height="28" alt=""> ${TOKEN ? "Deadlock Modkit " + esc(about?.version ?? "") : `<span><a href="${PROJECT}">Deadlock Modkit</a> <span class="dim">${t("getApp")}</span></span>`}</p>`;
   } },
-  builds: { title: () => t("buildMenu"), body: () => `<nav class="menu"><button data-act="open" data-k="popular">${line("popular")}<b>${t("popular")}</b><span>${t("popularAbout")}</span></button><button data-act="open" data-k="order">${line("order")}<b>${t("tabOrder")}</b><span>${t("orderAbout")}</span></button></nav>` },
-  popular: { title: () => t("popular"), back: "builds", body: popularBody },
-  order: { title: () => t("tabOrder"), back: "builds", body: orderBody },
+  builds: { title: () => t("buildMenu"), body: () => `<nav class="menu">${[["popular", "popular", "popularAbout"], ["best", "best", "bestAbout"], ["order", "tabOrder", "orderAbout"]].map(([k, name, about]) => `<button data-act="open" data-k="${k}">${line(k)}<b>${t(name)}</b><span>${t(about)}</span></button>`).join("")}</nav>` },
+  popular: { title: () => t("popular"), back: "builds", body: popularBody }, best: { title: () => t("best"), back: "builds", body: bestBody }, order: { title: () => t("tabOrder"), back: "builds", body: orderBody },
   compare: { title: () => t("tabCompare"), back: "more", body: compareBody }, stats: { title: () => t("statsOf", unitName(state.selected)), back: "more", body: statsBody }, log: { title: () => t("tabLog"), back: "more", body: logBody },
 };
 const sourceNote = () => { const from = view && view.sources(); return [no3d || (from?.has("figure") ? "" : t(from?.has("game") ? "modelsGame" : "modelsWeb")), view?.stuck() && t("noClips", view.stuck()), game && game.values ? t("valuesGame", game.build, game.values) : t("valuesData", data.clientVersion)].filter(Boolean).join(". ") + "."; };
@@ -576,6 +576,39 @@ function rank() {
     if (ranks.done) renderDrawer(); else { if (drawer === "compare" && $("ranks")) $("ranks").innerHTML = rankTable(); setTimeout(more, 10); }
   };
   more();
+}
+
+// --- the best build for your souls and a goal ---
+// sought is the last search: { key: what it was for, hands: who plays for it, done, found or failed }.
+let sought = null;
+const purse = () => state.budget || Math.max(800, Math.ceil(data.levels[mine().level - 1][0] / 400) * 400), aimedAt = () => state.once && state.goal in [0, 1, 2, 3] ? "use" + state.goal : state.goal;
+const seeker = () => ({ hero: mine().hero, level: state.budget ? levelOf(data, state.budget) : mine().level, tiers: [...mine().tiers] }), seekKey = () => JSON.stringify([seeker(), aimedAt(), purse()]);
+const seeking = () => sought && !sought.found && !sought.failed;
+function unseek(always = false) { if (seeking() && (always || sought.key !== seekKey())) { sought.hands.stop(); sought = null; } }
+function seek() {
+  unseek();
+  if (seeking()) { unseek(true); return renderDrawer(); }
+  const u = mine(), goal = aimedAt(), me = sought = { key: seekKey(), hands: crew(data, goal), done: 0 }, over = more => { me.hands.stop(); Object.assign(me, more); if (sought === me && drawer === "best") renderDrawer(); };
+  renderDrawer();
+  findBest(data, { ...seeker(), items: [...u.items], imbue: { ...u.imbue } }, goal, purse(), me.hands.play, done => { me.done = done; const bar = sought === me && drawer === "best" && $("drawer").querySelector(".busy i"); if (bar) bar.style.width = done * 100 + "%"; })
+    .then(found => over({ found }), e => { console.warn(e); over({ failed: true }); });
+}
+function bestBody() {
+  const u = mine(), g = state.goal, spell = typeof g === "number", at = sought?.key === seekKey() ? sought : null, busy = at && seeking();
+  return `<button class="who me" data-act="roster">${pic(ix.heroes.get(u.hero).icon, "")}<span class="grow"><b>${esc(heroName(u))}</b><span>${line("swap")}${t("changeHero")}</span></span></button>
+    <div>${field(t("budget"), slider("budget", 800, 76800, 400, purse(), t("budget")), num(purse(), 0))}<p class="dim">${t("budgetLevel", seeker().level)}</p></div>
+    <section><h3>${t("bestFor")}</h3>${goalPicker("goal", t("bestFor"))}<b>${esc(goalName(g))}</b>${spell ? `<div class="pips">${[[0, "goalSteady"], [1, "goalOnce"]].map(([v, k]) => `<button data-act="once" data-v="${v}" aria-pressed="${!!v === state.once}">${t(k)}</button>`).join("")}</div>` : ""}
+      <button class="main" data-act="seek">${t(busy ? "stop" : "bestGo")}</button>${busy ? `<div class="busy"><i style="width:${at.done * 100}%"></i></div>` : ""}</section>
+    ${at?.failed ? `<p class="warn">${t("bestFail")}</p>` : at?.found ? foundBody(at.found) : ""}<p class="dim">${t("bestHow")}</p>`;
+}
+function foundBody({ parts, build, now, then }) {
+  const u = mine(), g = state.goal; if (!parts.length) return `<p>${esc(t(typeof g === "number" ? "bestNoDamage" : "bestNone", goalName(g)))}</p>`;
+  const cost = price(build), same = build.level === u.level && build.items.length === u.items.length && build.items.every(c => u.items.includes(c)), number = v => num(v, v < 100 ? 1 : 0);
+  const unit = g === "all" ? t("unitBest") : g === "gun" ? t("unitGun") : g === "tough" ? t("unitTough") : t(state.once ? "unitOnce" : "unitSpell", goalName(g));
+  return `<section><ul class="found">${change1(esc(unit), g === "all" ? "" : number(now), g === "all" ? num(then / now, 1) + "×" : number(then) + (moved(now, then) ? percent(now, then) : ""))}</ul>
+    ${same ? `<p>${t("bestSame")}</p>` : ""}<div class="row wrap">${same ? `<button data-act="open" data-k="order">${t("tabOrder")}</button>` : `<button class="main" data-act="wearbest">${t("bestWear")}</button>`}${kept ? `<button data-act="unwear">${t("undoWear")}</button>` : ""}</div>
+    <table class="parts"><thead><tr><th>${t("bestTotal", num(cost, 0))}</th><th>${t("bestPart")}</th></tr></thead><tbody>${parts.map(p => `<tr class="${ix.items.get(p.cls).slot}" data-tip data-cls="${p.cls}"><td>${pic(image(p.cls), "")}${esc(sourceName(p.cls))}</td><td>${share(-p.share)}</td></tr>`).join("")}</tbody></table>
+    ${purse() - cost >= 800 && parts.length < SLOTS ? `<p class="dim">${t("bestLeft")}</p>` : ""}</section>`;
 }
 
 // --- the buying order: your items in the order that makes you strong the soonest ---
@@ -1029,7 +1062,8 @@ const clicks = {
   pocket(d, el, e) { if (!wanted && byTouch(e)) return showTip(el, true); if (wanted) { if (swappable(d.cls)) { const cls = wanted; take(shopper(), d.cls); shopBuy(cls); } } else if (shopper() === mine()) show(d.cls); },
   tipbuy(d) { hideTip(); shopBuy(d.cls); }, tipsell(d) { hideTip(); sellFrom(shopper(), d.cls); }, tipclose() { hideTip(); },
   raise(d, el, e) { if (byTouch(e)) showTip(el, true); else grade(+d.slot, 1); }, tipgrade(d) { grade(+d.slot, 1); }, tiplower(d) { grade(+d.slot, -1); }, tipcast(d) { hideTip(); act("cast", +d.slot); },
-  goal(d) { state.goal = GOALS.find(g => String(g) === d.v); save(); workOut(); renderDrawer(); },
+  goal(d) { state.goal = GOALS.find(g => String(g) === d.v); save(); if (drawer === "order") workOut(); unseek(); renderDrawer(); },
+  once(d) { state.once = d.v === "1"; save(); unseek(); renderDrawer(); }, seek, wearbest() { const { build } = sought.found; wear(build.items, build.imbue, { level: build.level }); },
   often(d) { once = d.v === "1"; renderDrawer(); },
   deed(d, el) {
     const k = d.k, id = actor(el); if (!once) return clicks.loop({ k });
@@ -1063,6 +1097,7 @@ const changes = {
   level: v => change(() => { selected().level = +v; }), hpPct: v => change(() => { selected().hpPct = +v; }), immortal: (v, el) => change(() => { state.immortal = el.checked; }),
   distance: v => { change(() => { const u = selected(), me = mine(), far = distance(u, me) || 1, x = far > 0.1 ? (u.x - me.x) / far : 1, y = far > 0.1 ? (u.y - me.y) / far : 0; u.x = me.x + x * v; u.y = me.y + y * v; }); if (!state.pov) refocus(); },
   imbue: (v, el) => change(() => { selected().imbue[el.dataset.cls] = +v; }), headshots: v => order("headshots", +v), accuracy: v => order("accuracy", +v), move: v => order("move", v), target: v => order("target", v || null),
+  budget: v => { state.budget = +v; save(); unseek(); renderDrawer(); },
   volume: v => { state.volume = +v; state.muted = !+v; loud(); renderTools(); },
   seconds: v => { state.seconds = +v; compared = null; ranks = null; job++; compare(); if (older) rebuild(); renderDrawer(); }, sort: v => { state[state.spell < 0 ? "sort" : "spellSort"] = v; renderDrawer(); }, most: v => { state.most = +v; ranks = null; job++; compare(); renderDrawer(); },
 };
@@ -1075,7 +1110,7 @@ document.addEventListener("input", e => {
   if (e.target.id === "find") { find = e.target.value; renderShop(); return; }
   const out = e.target.type === "range" && e.target.parentElement.querySelector("output"), v = +e.target.value, a = e.target.dataset.act;
   if (a === "volume") sound?.set(v);
-  if (out) out.textContent = ["hpPct", "headshots", "accuracy", "volume"].includes(a) ? Math.round(v * 100) + "%" : a === "distance" ? num(v, 1) + " m" : v;
+  if (out) out.textContent = ["hpPct", "headshots", "accuracy", "volume"].includes(a) ? Math.round(v * 100) + "%" : a === "budget" ? num(v, 0) : a === "distance" ? num(v, 1) + " m" : v;
 });
 const held = new Set();
 // Space is the trigger: from the first time you hold it you shoot by hand, until R hands the gun back.
