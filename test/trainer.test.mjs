@@ -17,6 +17,8 @@ import { beside, called } from "../tools/dlmod/trainer/roster.mjs";
 import { ACTIVES, SLOTS, components, invested, isActive, offer, pointsSpent, souls } from "../tools/dlmod/trainer/shop.mjs";
 import { EDGE, rush, steer } from "../tools/dlmod/trainer/motion.mjs";
 import { moves } from "../tools/dlmod/trainer/moves.mjs";
+import { read as readPack, write as writePack } from "../tools/dlmod/trainer/pack.mjs";
+import { series, useFree } from "../tools/dlmod/trainer/hero.mjs";
 import { bundled, changed, past, span, withOld } from "../tools/dlmod/trainer/patches.mjs";
 import { BOUTS, better, bouts } from "../tools/dlmod/trainer/duel.mjs";
 import { FACE, SCENARIOS, field, sceneOf } from "../tools/dlmod/trainer/scenarios.mjs";
@@ -207,6 +209,48 @@ test("the scenarios and the page's words", () => {
 // game is drawn in inches, lying down in the middle of the arena (issue 25).
 test("the installed game's heroes keep their size and place", () => {
   assert.match(read("view.mjs"), /mesh\.bindMode = THREE\.DetachedBindMode; mesh\.bind\(/);
+});
+
+test("the free animations hold what heroes do, for bones that heroes have", () => {
+  const free = JSON.parse(read("clips.json")); useFree(free);
+  assert.match(free.about, /Quaternius.*CC0/);
+  for (const name of ["rest", "ready", "run", "jog", "air", "dash", "light", "heavy", "slash", "strike", "parry", "reload", "use", "cast", "stun", "sleep", "lift"]) {
+    const c = free.clips[name]; assert.ok(c, name);
+    assert.equal(c.q.length, c.frames * free.bones.length * 4, name); assert.equal(c.p.length, c.frames * 4, name);
+    for (let i = 0; i < c.q.length; i += 4) assert.ok(Math.abs(Math.hypot(...c.q.subarray(i, i + 4)) - 1) < 2e-3, `${name}: a turn is a turn`);
+  }
+  for (const b of ["pelvis", "spine_0", "head", "hand_L", "hand_R", "ankle_L", "ball_R"]) assert.ok(free.at.has(b), b);
+});
+
+// A game of two bones and a piece of cloth: the hips 40 inches up, and a hand 10 inches to the left that a clip lifts.
+const gameOf = more => {
+  const at = (x, y, z) => [1, 0, 0, x, 0, 1, 0, y, 0, 0, 1, z], tipped = (x, y, z) => [1, 0, 0, x, 0, 0, -1, y, 0, 1, 0, z], matrices = rows => Buffer.from(new Float32Array(rows.flat()).buffer).toString("base64");
+  const names = ["root", "pelvis", "hand_L", "$cloth_0"], parents = [-1, 0, 1, 1], still = [at(0, 0, 0), at(0, 0, 40), at(0, 10, 40), at(3, 0, 30)], clips = { weapon_stand_idle: [still, still], shoot_idle: [still, [still[0], still[1], tipped(0, 10, 50), still[3]]], ...more };
+  return async (name, { hero, clip }) => {
+    if (hero === "gone") throw new Error("no such hero");
+    if (name === "stage/hero") return { skeleton: { names, parents, world: still.flat() } };
+    if (name === "clips") return { clips: Object.keys(clips) };
+    return { bones: names, parents, frames: clips[clip].length, duration: 0.5, matrices: matrices(clips[clip].flat()) };
+  };
+};
+test("the game's animations come out of the file as they were in the game", async () => {
+  const told = [], { blob, heroes, missed } = await writePack(gameOf(), 6969, ["hero_haze", "hero_gone"], () => [["a"], ["b"], ["c"], ["d"]], (...x) => told.push(x));
+  assert.equal(heroes, 1); assert.deepEqual(missed, [["hero_gone", "no such hero"]]); assert.deepEqual(told[1], [1, 2, "hero_gone"]);
+  const back = await readPack(blob); assert.equal(back.build, 6969); assert.equal(back.heroes.length, 1);
+  const [cls, h] = back.heroes[0]; assert.equal(cls, "hero_haze"); assert.deepEqual(h.bones, ["pelvis", "hand_L"]); assert.deepEqual(h.parents, [-1, 0]);
+  const near = (a, b) => a.forEach((v, i) => assert.ok(Math.abs(v - b[i]) < 1e-3, `${a} is not ${b}`));
+  near(h.spots, [0, 1.016, 0, 0, 0.254, 0]); near(h.turns.slice(0, 4).map(v => v * Math.sign(h.turns[3])), [-0.5, -0.5, -0.5, 0.5]); // the hips in metres with y up; the hand as the hips see it, as in the game
+  assert.deepEqual(Object.keys(h.clips).sort(), ["rest", "shoot"]); assert.deepEqual(h.clips.rest.turned.concat(h.clips.rest.moved), []);
+  const c = h.clips.shoot, last = (list, width) => [...list.slice(-width)]; assert.deepEqual([c.turned, c.moved, c.time], [[1], [1], 0.5]);
+  near(last(series(c.moves, 3, 4000), 3), [0, 0.254, 0.254]); near(last(series(c.turns, 4, 16000), 4), [Math.SQRT1_2, 0, 0, Math.SQRT1_2]);
+});
+test("only whole animation files are taken", async () => {
+  const pressed = async json => new Response(new Blob([JSON.stringify(json)]).stream().pipeThrough(new CompressionStream("gzip"))).blob(), { blob } = await writePack(gameOf(), 1, ["hero_haze"], () => []);
+  const good = JSON.parse(await new Response(blob.stream().pipeThrough(new DecompressionStream("gzip"))).text()), spoiled = async (change, says) => { const j = structuredClone(good); change(j, j.heroes.hero_haze); await assert.rejects(readPack(await pressed(j)), { message: says }); };
+  await assert.rejects(readPack(new Blob(["no"])), { message: "not" });
+  await spoiled(j => { j.kind = "x"; }, "not"); await spoiled(j => { j.version = 2; }, "newer");
+  await spoiled((_, h) => { h.parents = [1, 0]; }, "not"); await spoiled((_, h) => { h.spots.pop(); }, "not"); await spoiled((_, h) => { delete h.clips.rest; }, "not"); await spoiled((_, h) => { h.clips.shoot.turns = h.clips.shoot.turns.slice(4); }, "not"); await spoiled((_, h) => { h.clips.shoot.moved = [7]; }, "not");
+  await assert.rejects(writePack(gameOf(), 1, ["hero_gone"], () => []), { message: "no such hero" });
 });
 
 test("a hero moved by hand speeds up, sprints, slows down to shoot and dashes as far as the game says", () => {

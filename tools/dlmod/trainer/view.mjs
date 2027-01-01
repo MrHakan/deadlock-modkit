@@ -1,9 +1,10 @@
 // The arena in 3D. The simulation's x and y are metres on the floor; here y is up, as in three.js.
 // Heroes are the game's own models: read from the installed game through dlmod when it serves this
-// page (with the player's mods and the game's clips), else the web copies of the shop's models,
-// posed here. The effects are drawn schematically.
+// page (with the player's mods and the game's clips), else the web copies of the shop's models
+// (hero.mjs). The effects are drawn schematically.
 
 import { TICK } from "./engine.mjs";
+import { WebModel, give, loadClips, setup, shade } from "./hero.mjs";
 import { moves } from "./moves.mjs";
 import { EDGE } from "./motion.mjs";
 
@@ -19,6 +20,7 @@ export async function load3D() {
   ({ clone: cloneRigged } = await import("three/addons/utils/SkeletonUtils.js"));
   loader = new GLTFLoader();
   loader.setMeshoptDecoder(MeshoptDecoder);
+  setup(THREE, cloneRigged); await loadClips(new URL("clips.json", import.meta.url)).catch(e => console.warn(e)); // without them heroes stand as in the shop
 }
 
 // --- models ---
@@ -29,95 +31,6 @@ function webModel(url) {
 }
 
 const V = () => new THREE.Vector3(), Q = () => new THREE.Quaternion();
-
-// WebModel is the shop's model with its one idle clip; arms and legs are posed over it.
-class WebModel {
-  constructor(gltf) {
-    this.object = cloneRigged(gltf.scene);
-    this.materials = [];
-    const own = new Map();
-    this.object.traverse(o => {
-      if (!o.isMesh) return;
-      o.frustumCulled = false;
-      if (/outline|teeth/i.test(o.material.name)) { o.visible = o.material.name.includes("teeth"); return; }
-      if (!own.has(o.material)) { const m = o.material.clone(); m.metalness = Math.min(m.metalness, 0.3); own.set(o.material, m); this.materials.push(m); }
-      o.material = own.get(o.material);
-    });
-    this.mixer = new THREE.AnimationMixer(this.object);
-    if (gltf.animations[0]) this.mixer.clipAction(gltf.animations[0]).play();
-    this.mixer.update(0.05);
-    this.bone = name => this.object.getObjectByName(name);
-    this.arms = ["R", "L"].map(s => [this.bone("arm_upper_" + s), this.bone("arm_lower_" + s), this.bone("hand_" + s)]);
-    this.legs = ["R", "L"].map(s => [this.bone("leg_upper_" + s), this.bone("leg_lower_" + s), this.bone("ankle_" + s) || this.bone("foot_" + s)]);
-    this.back = [0, 1, 2].map(i => this.bone("spine_" + i)).filter(Boolean);
-    this.tall = ["spine_0", "spine_1", "spine_2", "spine_3", "neck_0", "head"].map(this.bone).filter(Boolean);
-    this.posed = [...this.arms.flat(), ...this.legs.flat(), ...this.tall].filter(Boolean).map(b => [b, b.quaternion.clone()]);
-    this.w = { aim: 0, run: 0, cast: 0, swing: 0, air: 0 };
-    this.phase = 0; this.hips = 0; this.tilt = V();
-    this.mid = this.bone("pelvis")?.getWorldPosition(V()).setY(0) || V(); // some stand beside the middle of their model, and would circle it as they turn
-    this.feet = [...this.legs.map(l => [l[2], 0.1]), ...["R", "L"].map(k => [this.bone("ball_" + k), 0.04])].filter(f => f[0]); // and how high each is over the sole
-  }
-  // lowest is how high the lower foot is over the floor they stand on.
-  lowest() { const o = this.object.parent, y = o.getWorldPosition(V()).y, k = o.getWorldScale(V()).y; return Math.min(...this.feet.map(([f, over]) => (f.getWorldPosition(V()).y - y) / k - over)); }
-  // turn points a bone at its child in a direction, as far as weight says.
-  turn(bone, child, dir, weight) {
-    if (!bone || !child || weight < 0.01) return;
-    const a = bone.getWorldPosition(V()), b = child.getWorldPosition(V()).sub(a).normalize();
-    const turn = Q().slerp(Q().setFromUnitVectors(b, dir), weight), parent = bone.parent.getWorldQuaternion(Q());
-    bone.quaternion.copy(parent.clone().invert().multiply(turn.multiply(bone.getWorldQuaternion(Q()))));
-    bone.updateWorldMatrix(false, true);
-  }
-  update(dt, s) {
-    // The clip writes only the bones that it moves: the others would keep, and add up, the poses below.
-    for (const [b, q] of this.posed) b.quaternion.copy(q);
-    if (!s.frozen) this.mixer.update(dt);
-    for (const [b, q] of this.posed) q.copy(b.quaternion);
-    const w = this.w, ease = (k, to, speed = 10) => { w[k] += (to - w[k]) * Math.min(1, dt * speed); };
-    ease("aim", s.shooting ? 1 : 0); ease("run", s.moving && !s.air ? 1 : 0); ease("air", s.air ? 1 : 0, 14); ease("cast", s.casting ? 1 : 0, 14); ease("swing", s.melee >= 0 ? 1 : 0, 18);
-    // The hips turn to where the legs go while the chest stays on the target; further back than
-    // sideways they run backwards. They lean into the run, and more when they speed up.
-    if (s.moving) this.reverse = Math.abs(s.way) > (this.reverse ? 1.4 : 1.8);
-    const way = s.moving ? s.way - (this.reverse ? Math.sign(s.way) * Math.PI : 0) : 0;
-    this.hips += (way * 0.7 - this.hips) * Math.min(1, dt * 10); this.tilt.lerp(V().set(s.lean[0], 0, -s.lean[1]), Math.min(1, dt * 8));
-    const o = this.object, steep = this.tilt.length();
-    o.quaternion.setFromAxisAngle(V().set(0, 1, 0), -this.hips); if (steep > 1e-3) o.quaternion.premultiply(Q().setFromAxisAngle(this.tilt.clone().divideScalar(steep), steep));
-    o.position.copy(this.mid).applyQuaternion(o.quaternion).negate(); o.position.y = w.run * (0.07 * Math.abs(Math.sin(this.phase)) - 0.05);
-    o.updateWorldMatrix(true, true);
-    const yaw = s.yaw, fwd = V().set(Math.sin(yaw), 0, Math.cos(yaw)), side = V().set(Math.cos(yaw), 0, -Math.sin(yaw)); // side is their left
-    const mix = (f, l, u) => V().addScaledVector(fwd, f).addScaledVector(side, l).addScaledVector(V().set(0, 1, 0), u).normalize();
-    if (Math.abs(this.hips) > 0.01) for (const b of this.back) {
-      const up = V().set(0, 1, 0).applyQuaternion(b.parent.getWorldQuaternion(Q()).invert());
-      b.quaternion.premultiply(Q().setFromAxisAngle(up, this.hips / this.back.length)); b.updateWorldMatrix(false, true);
-    }
-    // Some stand bent in the shop's pose: to run they straighten up.
-    if (w.run + w.air > 0.01) this.tall.slice(1).forEach((b, i) => this.turn(this.tall[i], b, mix(0.18, 0, 1), Math.min(1, w.run + w.air) * 0.75));
-    const [right, left] = this.arms;
-    if (w.aim > 0.01) {
-      this.turn(right[0], right[1], mix(1, -0.05, -0.35), w.aim); this.turn(right[1], right[2], mix(1, 0.08, 0.05), w.aim);
-      this.turn(left[0], left[1], mix(1, -0.1, -0.45), w.aim * 0.8); this.turn(left[1], left[2], mix(1, -0.45, 0.05), w.aim * 0.8);
-    }
-    if (w.cast > 0.01) { this.turn(left[0], left[1], mix(1, 0.15, 0.5), w.cast); this.turn(left[1], left[2], mix(1, 0, 0.6), w.cast); }
-    if (w.swing > 0.01) { const k = Math.max(0, s.melee), a = -1.2 + 3 * k; this.turn(right[0], right[1], mix(Math.sin(a) * 1.2 + 0.2, -Math.cos(a), 0.3 - 0.5 * k), w.swing); this.turn(right[1], right[2], mix(1, 0.6 * k, 0), w.swing * 0.8); }
-    // a leg: how far the thigh swings forward along the way they go, and how far the knee bends.
-    const along = this.hips / 0.7, f = [Math.cos(along), -Math.sin(along)], h = [Math.cos(this.hips), -Math.sin(this.hips)];
-    const leg = ([hip, knee, foot], swing, bend, weight) => {
-      const a = Math.sin(swing), c = Math.cos(swing), b = Math.sin(bend);
-      this.turn(hip, knee, mix(f[0] * a, f[1] * a, -c), weight);
-      this.turn(knee, foot, mix(f[0] * a * Math.cos(bend) - h[0] * b * c, f[1] * a * Math.cos(bend) - h[1] * b * c, -Math.cos(swing - bend)), weight);
-    };
-    if (w.run > 0.01) {
-      const stride = Math.min(1, 0.35 + s.speed * 0.08), swing = 0.85 * stride; // longer and faster steps the faster they go
-      if (!s.frozen) this.phase += dt * Math.PI * 2 * (0.75 + 0.11 * s.speed) * (this.reverse ? -1 : 1);
-      this.legs.forEach((l, i) => { const p = this.phase + i * Math.PI; leg(l, 0.14 + swing * Math.sin(p), 0.2 + 1.55 * stride * Math.max(0, Math.cos(p + 0.3)), w.run); });
-      // Who crouches in the pose has longer legs when they run, and who sits in it floats: both run on the floor.
-      if (this.feet.length) { const low = this.lowest(); o.position.y -= w.run * (low < 0 ? low : Math.max(0, low - 0.26)); } // in the air for a moment at each step
-      // Arms swing against the legs, unless they have something to do.
-      const free = w.run * (1 - w.aim) * (1 - w.cast) * (1 - w.swing) * 0.7;
-      this.arms.forEach((arm, i) => { const a = -Math.sin(this.phase + i * Math.PI) * 0.7 * stride, out = i ? 0.22 : -0.22; this.turn(arm[0], arm[1], mix(Math.sin(a), out, -Math.cos(a)), free); this.turn(arm[1], arm[2], mix(1, -out * 0.8, 0.15 + a * 0.8), free); });
-    }
-    if (w.air > 0.01) { leg(this.legs[0], 0.95, 1.5, w.air); leg(this.legs[1], -0.25, 0.9, w.air); }
-  }
-}
 
 const decode = (b64, Kind) => new Kind(Uint8Array.from(atob(b64), c => c.charCodeAt(0)).buffer);
 function mul(a, b) {
@@ -188,6 +101,13 @@ export function loose(sk, driven) {
   return out;
 }
 
+// middle is the middle of what hangs from one bone of a model, a head's for example.
+function middle(parts, bone) {
+  const low = [1e9, 1e9, 1e9], high = [-1e9, -1e9, -1e9];
+  for (const p of parts) { const at = decode(p.positions, Float32Array), of = decode(p.bones, Uint16Array), w = decode(p.weights, Float32Array); for (let i = 0; i < at.length / 3; i++) if (of[i * 4] === bone && w[i * 4] > 0.6) for (let c = 0; c < 3; c++) { low[c] = Math.min(low[c], at[i * 3 + c]); high[c] = Math.max(high[c], at[i * 3 + c]); } }
+  return low[0] > high[0] ? null : low.map((v, c) => (v + high[c]) / 2);
+}
+
 // GameModel is the hero as the installed game has them, playing the game's clips. dlmod reads both
 // (studio_tune.go, studio_clips.go).
 class GameModel {
@@ -248,6 +168,11 @@ class GameModel {
   }
   stop() { this.act = null; }
   shows(state) { return !!this.clip(this.d.moves[state]); }
+  // where is the place in the arena that a place of the lifeless model moved to along with a bone.
+  where(i, spot) { const m = this.pose, o = i * 16, body = this.object.children[0], v = V().set(...[0, 1, 2].map(r => m[o + r] * spot[0] + m[o + 4 + r] * spot[1] + m[o + 8 + r] * spot[2] + m[o + 12 + r])); body.updateWorldMatrix(true, false); return v.applyMatrix4(body.matrixWorld); }
+  spot(i) { return [3, 7, 11].map(k => this.d.sk.world[i * 12 + k]); }
+  muzzle() { const i = this.d.muzzle ??= ["muzzle_fx", "muzzle_flash", "weaponTip", "hand_R"].map(n => this.d.at[n] ?? -1).find(i => i >= 0) ?? -1; return i < 0 ? null : this.where(i, this.spot(i)); }
+  headAt() { const d = this.d, i = d.at.head ?? -1; if (i < 0) return null; d.skull ||= middle(d.r.parts, i) || this.spot(i); return this.where(i, d.skull); }
   // sample writes the clip as it is at t into out, between its frames.
   sample(clip, t, loop, out) {
     const last = clip.frames.length - 1, x = loop ? (t % clip.duration) / clip.duration * last : Math.min(1, t / clip.duration) * last, f = Math.min(last, Math.floor(x)), k = x - f, a = clip.frames[f], b = clip.frames[Math.min(last, f + 1)];
@@ -384,7 +309,7 @@ export class View {
     const put = (model, from) => {
       if (this.actors.get(u.id) !== a && this.actors.has(u.id)) return;
       lean.clear(); lean.add(model.object); a.model = model; a.from = from;
-      model.object.traverse(o => { if (o.isMesh) o.castShadow = true; });
+      model.object.traverse(o => { if (o.isMesh) o.castShadow = !o.userData.clear; });
       this.o.loaded?.();
     };
     put(new Figure(color), "figure");
@@ -397,7 +322,13 @@ export class View {
       try { return [new GameModel(await (this.gameModels ||= new Map()).get(id) || await this.gameModels.set(id, GameModel.read(this.o.game.api, id, this.o.hints(hero.cls))).get(id)), "game"]; }
       catch (e) { this.gameModels.delete(id); (this.failed ||= new Map()).set(hero.cls, e.message); }
     }
-    return [new WebModel(await webModel(this.o.assets + hero.model)), "web"];
+    const [gltf, clips] = await Promise.all([webModel(this.o.assets + hero.model), this.o.clips?.(hero.cls).catch(() => null)]); give(hero.cls, clips || null);
+    return [new WebModel(gltf, hero.cls), clips ? "pack" : "web"];
+  }
+  // recast takes the clips that the page has now for the heroes who stand in the arena.
+  async recast() {
+    const all = [...this.actors.values()].filter(a => a.from === "web" || a.from === "pack"), of = new Map(await Promise.all([...new Set(all.map(a => a.hero))].map(async cls => [cls, await this.o.clips(cls).catch(() => null)])));
+    for (const [cls, clips] of of) give(cls, clips); for (const a of all) a.from = of.get(a.hero) ? "pack" : "web";
   }
 
   // --- effects ---
@@ -462,7 +393,7 @@ export class View {
     else if ((e.type === "proc" || e.type === "strike") && to) { if (e.src === this.focus) this.icon(img, e.to); if (e.type === "strike") { const p = this.chest(e.to, 0); this.line(p.clone().setY(16), p, 0xbfd8ff, 0.4, 0.09); } }
     else if (e.type === "area") { const at = this.actors.get(e.at); if (at) this.ring(at.root.position.x, at.root.position.z, Math.min(e.radius, 60), e.good ? 0xe9ffe0 : 0x4a2391); }
     else if (e.type === "beam" && this.actors.get(e.at) && to) this.line(this.chest(e.at), this.chest(e.to), e.good ? 0xe9ffe0 : 0xffffff, 0.35, 0.05);
-    else if (e.type === "dash" && from) this.ring(from.root.position.x, from.root.position.z, 1.1, 0xfff8ea, 0.35);
+    else if (e.type === "dash" && from) { from.model.begin?.("dash"); this.ring(from.root.position.x, from.root.position.z, 1.1, 0xfff8ea, 0.35); }
     else if (e.type === "parry" && from) this.ring(from.root.position.x, from.root.position.z, 2, 0xffffff, 0.45);
     else if (e.type === "parryup" && from) { from.model.begin?.("parry"); this.ring(from.root.position.x, from.root.position.z, 1, 0xffffff, 0.3); }
     else if (e.type === "zone") {
@@ -522,7 +453,7 @@ export class View {
       const dark = viewer && viewer.effects.find(e => e.dark);
       if (dark && u !== viewer && Math.hypot(u.x - viewer.x, u.y - viewer.y) > dark.dark) a.visible = false;
       a.root.visible = a.visible;
-      for (const m of a.model.materials) { m.userData.solid ??= !m.transparent; m.transparent = alpha < 1 || !m.userData.solid; m.opacity = alpha; if (m.emissive) { m.emissive.setHex(tint || 0); m.emissiveIntensity = tint ? 0.45 : 0; } }
+      for (const m of a.model.materials) shade(m, alpha, tint);
       const barrier = u.barrier(); a.shell.material.opacity += ((barrier > 0 ? 0.2 : 0) - a.shell.material.opacity) * Math.min(1, dt * 8); a.shell.visible = a.shell.material.opacity > 0.01; a.shell.scale.set(0.95 * a.scale, 1.4 * a.scale, 0.95 * a.scale);
       a.ring.position.y = 0.03 - a.y;
     }
@@ -598,7 +529,7 @@ export class Portrait {
       webModels.get(url).then(g => g.scene.traverse(o => { if (!o.isMesh) return; o.geometry.dispose(); for (const v of Object.values(o.material)) if (v?.isTexture) v.dispose(); })).catch(() => {}); webModels.delete(url);
     }
   }
-  step(dt) { this.model.update(dt, { yaw: 0, since: 9, shot: -9, melee: -1, way: 0, lean: [0, 0] }); }
+  step(dt) { this.model.update(dt, { yaw: 0, since: 9, shot: -9, melee: -1, way: 0, lean: [0, 0], stage: true }); }
   draw(dt) {
     const el = this.renderer.domElement, w = el.parentElement?.clientWidth, h = el.parentElement?.clientHeight; if (!this.model || !w || !h) return;
     if (this.w !== w || this.h !== h) { this.w = w; this.h = h; this.renderer.setSize(w, h); this.camera.aspect = w / h; this.camera.updateProjectionMatrix(); }

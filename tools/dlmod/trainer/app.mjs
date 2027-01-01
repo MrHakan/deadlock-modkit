@@ -18,6 +18,7 @@ import { ACTIVES, GRADES, SLOTS, invested, isActive, offer, pointsSpent, souls, 
 import { Sound } from "./sound.mjs";
 import { STATES, STATS, language, num, pick, secs, setLanguage, statName, statValue, t } from "./text.mjs";
 import { nameTips } from "./tips.mjs";
+import * as pack from "./pack.mjs";
 import { Portrait, View, load3D } from "./view.mjs";
 
 const $ = id => document.getElementById(id);
@@ -533,7 +534,7 @@ const drawers = {
   details: { title: () => t("details"), body: detailsBody },
   duel: { title: () => t("duel"), back: "builds", body: duelBody },
   more: { title: () => t("more"), body() {
-    return `<nav class="menu"><button data-act="open" data-k="compare">${line("compare")}<b>${t("tabCompare")}</b><span>${t("compareAbout")}</span></button><button data-act="open" data-k="stats">${line("stats")}<b>${t("tabStats")}</b><span>${t("statsAbout")}</span></button><button data-act="open" data-k="log">${line("log")}<b>${t("tabLog")}</b><span>${t("logAbout")}</span></button>${game ? `<a href="/?t=${encodeURIComponent(TOKEN)}">${line("studio")}<b>${t("studio")}</b></a>` : ""}<a class="star" href="${PROJECT}" target="_blank" rel="noopener">${line("star")}<b>${t("starRepo")}</b></a></nav>
+    return `<nav class="menu"><button data-act="open" data-k="compare">${line("compare")}<b>${t("tabCompare")}</b><span>${t("compareAbout")}</span></button><button data-act="open" data-k="stats">${line("stats")}<b>${t("tabStats")}</b><span>${t("statsAbout")}</span></button><button data-act="open" data-k="log">${line("log")}<b>${t("tabLog")}</b><span>${t("logAbout")}</span></button><button data-act="open" data-k="anims">${line("anims")}<b>${t("anims")}</b><span>${t("animsAbout")}</span></button>${game ? `<a href="/?t=${encodeURIComponent(TOKEN)}">${line("studio")}<b>${t("studio")}</b></a>` : ""}<a class="star" href="${PROJECT}" target="_blank" rel="noopener">${line("star")}<b>${t("starRepo")}</b></a></nav>
       ${field(t("speed"), `<div class="pips">${[0.25, 0.5, 1, 2].map(v => `<button data-act="speed" data-v="${v}" aria-pressed="${v === state.speed}">${num(v)}×</button>`).join("")}</div>`)}
       ${sound ? field(t("sound"), slider("volume", 0, 1, 0.05, state.muted ? 0 : state.volume, t("sound")), Math.round((state.muted ? 0 : state.volume) * 100) + "%") : ""}
       ${field(t("lang"), `<div class="pips">${[["tr", "Türkçe"], ["en", "English"]].map(([k, n]) => `<button data-act="lang" data-v="${k}" lang="${k}" aria-pressed="${k === language()}">${n}</button>`).join("")}</div>`)}
@@ -544,9 +545,30 @@ const drawers = {
   } },
   builds: { title: () => t("buildMenu"), body: () => `<nav class="menu">${[["popular", "popular", "popularAbout"], ["best", "best", "bestAbout"], ["order", "tabOrder", "orderAbout"], ["duel", "duel", "duelAbout"]].map(([k, name, about]) => `<button data-act="open" data-k="${k}">${line(k)}<b>${t(name)}</b><span>${t(about)}</span></button>`).join("")}</nav>` },
   popular: { title: () => t("popular"), back: "builds", body: popularBody }, best: { title: () => t("best"), back: "builds", body: bestBody }, order: { title: () => t("tabOrder"), back: "builds", body: orderBody },
-  compare: { title: () => t("tabCompare"), back: "more", body: compareBody }, stats: { title: () => t("statsOf", unitName(state.selected)), back: "more", body: statsBody }, log: { title: () => t("tabLog"), back: "more", body: logBody },
+  compare: { title: () => t("tabCompare"), back: "more", body: compareBody }, stats: { title: () => t("statsOf", unitName(state.selected)), back: "more", body: statsBody }, log: { title: () => t("tabLog"), back: "more", body: logBody }, anims: { title: () => t("anims"), back: "more", body: animsBody },
 };
-const sourceNote = () => { const from = view && view.sources(); return [no3d || (from?.has("figure") ? "" : t(from?.has("game") ? "modelsGame" : "modelsWeb")), view?.stuck() && t("noClips", view.stuck()), game && game.values ? t("valuesGame", game.build, game.values) : t("valuesData", data.clientVersion)].filter(Boolean).join(". ") + "."; };
+// --- the game's own animations: saved to a file where the game is, and brought along to the web ---
+let clips = null, packing = ""; // what is kept in this browser, and what there is to say about the file
+const hintsOf = cls => ix.heroes.get(cls).abilities.map(c => [c, ix.abilities[c].name[0], ...(book.sources[c]?.acts || [])]);
+function animsBody() { return `<p>${game ? t("animsGame") : clips ? t("animsOn", clips.heroes, clips.build || "?") : t("animsFree")}</p>
+  ${game ? `<button data-act="saveanims"${packing && packing.busy ? " disabled" : ""}>${t("animsSave")}</button>` : `${clips ? "" : `<h3>${t("animsHow")}</h3><ol><li>${t("anims1")}</li><li>${t("anims2")}</li><li>${t("anims3")}</li></ol>`}
+  <label class="file"><input type="file" data-act="anims" accept=".dlanim">${t("animsPick")}</label>${clips ? `<button data-act="dropanims">${t("animsOff")}</button>` : ""}`}
+  ${packing ? `<p role="status"${packing.bad ? ' class="bad"' : ""}>${esc(packing.say)}</p>` : ""}<p class="dim">${t(game ? "animsOwn" : "animsStay")}</p>`; }
+function sayAnims(say, more) { packing = say && { say, ...more }; if (drawer === "anims") renderDrawer(); }
+async function saveAnims() {
+  try {
+    const list = data.heroes.filter(h => game.heroes.has(h.cls.slice(5))), name = cls => pick(ix.heroes.get(cls).name);
+    const { blob, heroes, missed } = await pack.write(api, game.build, list.map(h => h.cls), hintsOf, (n, all, cls) => sayAnims(t("animsBusy", n + 1, all, name(cls)), { busy: true }));
+    const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = pack.FILE; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+    sayAnims(t("animsSaved", heroes, pack.FILE, num(blob.size / 1e6, 1)) + (missed.length ? " " + t("animsMissed", missed.map(m => name(m[0])).join(", ")) : ""));
+  } catch (e) { sayAnims(t("animsFailed", e.message), { bad: true }); }
+}
+async function loadAnims(file) {
+  sayAnims(t("animsReading"));
+  try { const found = await pack.read(file); try { await pack.keep(found); } catch (e) { throw new Error(t("animsFull", e?.message || e)); } clips = await pack.about(); await view?.recast(); sayAnims(""); } catch (e) { sayAnims({ not: t("animsNot"), newer: t("animsNewer") }[e.message] || e.message, { bad: true }); }
+}
+if (!game) pack.about().then(a => { clips = a; if (a) renderDrawer(); }).catch(() => {}); // some browsers keep nothing in a private window
+const sourceNote = () => { const from = view && view.sources(); return [no3d || (from?.has("figure") ? "" : t(from?.has("game") ? "modelsGame" : from?.has("pack") ? "modelsPack" : "modelsWeb")), view?.stuck() && t("noClips", view.stuck()), game && game.values ? t("valuesGame", game.build, game.values) : t("valuesData", data.clientVersion)].filter(Boolean).join(". ") + "."; };
 function renderDrawer() {
   const el = $("drawer"), d = drawers[drawer], on = !!d;
   if (el.classList.toggle("open", on), el.inert = !on, view?.inset(insets()), older && pastView?.inset(pastInsets()), !on) return;
@@ -1144,6 +1166,7 @@ const clicks = {
   async share() { try { await navigator.clipboard.writeText(WEB + "#" + writeLink(state)); setText($("why"), t("copied")); whyUntil = performance.now() + 2500; } catch { news = "link"; renderNews(); $("news").firstChild.select(); } },
   mine() { const { lang, speed, volume, muted } = state; state = { ...own, lang, speed, volume, muted }; own = null; news = ""; drawer = ""; rebuild(true); renderNews(); },
   duel() { const foe = mine(), { lang, speed, volume, muted } = state; state = { ...own, lang, speed, volume, muted }; own = null; rivalry(foe); }, endduel: endDuel, samelevel() { state.rival.level = mine().level; const foe = state.scenario === FACE && who("e1"); if (foe) foe.level = mine().level; rebuild(); },
+  saveanims: saveAnims, async dropanims() { await pack.forget().catch(() => {}); clips = null; await view?.recast(); sayAnims(""); },
   async update() { news = "busy"; renderNews(); try { await api("selfupdate"); news = "done"; } catch (e) { news = e.message; } renderNews(); }, later() { news = ""; renderNews(); },
   close() { drawer = ""; state.selected = "me"; renderTools(); renderDrawer(); },
   unit(d) { const again = drawer === "unit" && state.selected === d.id; state.selected = again ? "me" : d.id; drawer = again ? "" : "unit"; save(); renderTools(); renderDrawer(); },
@@ -1185,7 +1208,7 @@ document.addEventListener("contextmenu", e => {
 });
 document.addEventListener("toggle", e => { const k = e.target.dataset?.k; if (k && e.target.tagName === "DETAILS") opened[e.target.open ? "add" : "delete"](k); }, true);
 const changes = {
-  rival: v => { if (v.trim()) readRival(v); },
+  rival: v => { if (v.trim()) readRival(v); }, anims: (v, el) => { if (el.files[0]) loadAnims(el.files[0]); },
   auto: (v, el) => { state.auto = el.checked; if (state.auto && state.item) { choose(state.item); drawer = "scene"; renderTools(); renderDrawer(); } else save(); },
   copy: v => v && change(() => { const u = selected(), o = who(v); u.items = [...o.items]; u.imbue = { ...o.imbue }; }),
   level: v => change(() => { selected().level = +v; }), hpPct: v => change(() => { selected().hpPct = +v; }), immortal: (v, el) => change(() => { state.immortal = el.checked; }),
@@ -1276,7 +1299,7 @@ if (!linked && state.units.length === 1 && state.item) choose(state.item); else 
 requestAnimationFrame(frame);
 try {
   await load3D();
-  view = new View($("arena"), { assets: data.assets, game, hints: hero => ix.heroes.get(hero).abilities.map(c => [c, ix.abilities[c].name[0], ...(book.sources[c]?.acts || [])]), picture: image, kind: kindOf, color: () => null, floor: () => shade("--floor"), grabbed: v => { lead = v; } });
+  view = new View($("arena"), { assets: data.assets, game, hints: hintsOf, clips: pack.hero, picture: image, kind: kindOf, color: () => null, floor: () => shade("--floor"), grabbed: v => { lead = v; } });
   view.pov = state.pov; view.focus = state.item; view.inset(insets()); view.reset(sim.units); view.frame(sim.units, faced());
   if (older) rebuild(true);
 } catch (e) { console.warn(e); no3d = t("no3d"); view = null; }
