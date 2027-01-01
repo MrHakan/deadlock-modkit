@@ -1,6 +1,8 @@
 // Ready-made situations. Each gives the other units; yours keeps its hero, level and items.
 // Positions are in metres with you at 0, 0.
 
+import { FACE, person } from "./share.mjs";
+
 const enemy = (hero, x, y, order = {}, more = {}) => ({ role: "enemy", hero, x, y, items: [], tiers: [1, 1, 1, 1], order, ...more });
 const ally = (hero, x, y, order = {}, more = {}) => ({ role: "ally", hero, x, y, items: [], tiers: [1, 1, 1, 1], order, ...more });
 const all = [true, true, true, true];
@@ -32,3 +34,16 @@ export const SCENARIOS = [
   { id: "stealth", name: ["Out of sight", "Görünmezlik"], about: ["An enemy walks up to you, and you look through their eyes. Use [cloaking_device_active] or [ability_smoke_bomb].", "Bir düşman sana doğru yürüyor ve onun gözünden bakıyorsun. [cloaking_device_active] ya da [ability_smoke_bomb] kullan."],
     immortal: true, view: "enemy", order: {}, units: [enemy("hero_wraith", 42, 0, { move: "approach" })] },
 ];
+
+// The scene of a duel in which the two builds fight each other (duel.mjs); it has no units of its own.
+export { FACE };
+const MEET = { id: FACE, name: ["Against each other", "Birbirine karşı"], order: {}, units: [] };
+export const sceneOf = id => SCENARIOS.find(s => s.id === id) || (id === FACE ? MEET : SCENARIOS[0]);
+
+// field gives a scene's other units, ready to stand in a fight.
+export function field(scene, level) {
+  const count = { ally: 0, enemy: 0 };
+  const units = scene.units.map(u => person((u.role === "ally" ? "a" : "e") + ++count[u.role], u.role, u.hero, { ...structuredClone(u), level }));
+  for (const u of units) if (u.order.target === "ally") u.order.target = units.find(o => o.role === "ally")?.id || null;
+  return units;
+}

@@ -346,11 +346,11 @@ export class View {
       Object.assign(a, { melee: null, cast: null, x: u.x, z: u.y, px: u.x, pz: u.y, v: [0, 0], push: [0, 0], off: [0, 0], leapt: -1, shot: -9, y: 0, fall: 0, scale: 1 });
     }
   }
-  // inset says how much of the picture's edges lies under the page: the camera keeps clear of it.
+  // inset says how much of the picture's edges lies under the page: the camera keeps clear of it. With a top, it looks at the middle of what is left; without, heads just stay under the buttons.
   inset(pad) {
-    const moved = ["left", "right", "bottom"].some(k => pad[k] !== this.pad[k]); this.pad = pad;
+    const moved = ["left", "right", "bottom", "top"].some(k => pad[k] !== this.pad[k]); this.pad = pad;
     const { clientWidth: w, clientHeight: h } = this.renderer.domElement;
-    if (w && h) this.camera.setViewOffset(w, h, (pad.right - pad.left) / 2, pad.bottom / 2, w, h);
+    if (w && h) this.camera.setViewOffset(w, h, (pad.right - pad.left) / 2, (pad.bottom - (pad.top || 0)) / 2, w, h);
     if (moved && this.shot && !this.held) this.frame(...this.shot);
   }
   // frame steps back until all of them fit, with room for the names over them; id is who the card is about.
@@ -359,7 +359,7 @@ export class View {
     const box = new THREE.Box3(), spots = units.flatMap(u => [V().set(u.x, 0, u.y), V().set(u.x, 3.1, u.y)]); for (const p of spots) box.expandByPoint(p);
     const el = this.renderer.domElement, w = el.clientWidth, h = el.clientHeight, one = units.length > 1 && units.find(u => u.id === id), target = box.getCenter(V());
     if (one) target.lerp(V().set(one.x, target.y, one.y), 0.15);
-    const eye = this.camera.clone(), top = w > 820 ? 90 : 62;
+    const eye = this.camera.clone(), top = this.pad.top ?? (w > 820 ? 90 : 62);
     const fits = (away, d) => {
       eye.position.copy(target).addScaledVector(away, d); eye.lookAt(target); eye.updateMatrixWorld();
       return spots.every(p => { const q = p.clone().project(eye), x = (q.x + 1) / 2 * w, y = (1 - q.y) / 2 * h; return q.z < 1 && x > this.pad.left + 76 && x < w - this.pad.right - 76 && y > top && y < h - this.pad.bottom - 24; });
