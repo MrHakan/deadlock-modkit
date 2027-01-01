@@ -282,8 +282,8 @@ export class View {
     this.controls = new OrbitControls(this.camera, r.domElement);
     Object.assign(this.controls, { enableDamping: true, maxPolarAngle: 1.52, minDistance: 3, maxDistance: 70 }); this.controls.target.set(4, 1, 0);
     this.numbers = document.createElement("div"); this.numbers.className = "numbers"; el.append(this.numbers);
-    const size = () => { const b = el.getBoundingClientRect(); if (!b.width || !b.height) return; r.setSize(b.width, b.height); this.camera.aspect = b.width / b.height; this.inset(this.pad); };
-    this.controls.addEventListener("start", () => { this.goal = null; this.held = true; });
+    const size = () => { const b = el.getBoundingClientRect(); if (!b.width || !b.height) return; r.setSize(b.width, b.height); this.camera.aspect = b.width / b.height; this.inset(this.pad); if (this.shot && !this.held) this.frame(...this.shot); };
+    this.controls.addEventListener("start", () => { this.goal = null; this.held = true; options.grabbed?.(this); });
     new ResizeObserver(size).observe(el); size();
   }
 
@@ -481,6 +481,8 @@ export class View {
     this.controls.enabled = !viewer;
     this.renderer.render(this.scene, this.camera);
   }
+  // match looks from where another arena's camera is, for two fights side by side.
+  match(other) { this.goal = null; this.held = true; this.camera.position.copy(other.camera.position); this.controls.target.copy(other.controls.target); }
   glide(dt) { // to where frame wants the camera, unless a hand takes it first
     const g = this.goal; if (!g) return;
     const k = 1 - Math.exp(-dt * 6); this.controls.target.lerp(g.target, k); this.camera.position.lerp(g.at, k);

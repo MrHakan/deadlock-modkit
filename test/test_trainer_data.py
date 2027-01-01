@@ -7,7 +7,7 @@ import tempfile
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
-from update_trainer_data import ASSETS, assemble, number, text, write  # noqa: E402
+from update_trainer_data import ASSETS, KEEP, assemble, differences, number, remember, text, write, write_history  # noqa: E402
 
 PICTURE = ASSETS + "images/x.webp"
 
@@ -84,6 +84,24 @@ class TrainerDataTest(unittest.TestCase):
             path = Path(folder) / "data.json"
             write(path, self.data)
             self.assertEqual(json.loads(path.read_text(encoding="utf-8")), self.data)
+
+    def test_history(self):
+        def data(build, props, cost=800, cls="a"):
+            return {"clientVersion": build, "labels": [["Old", "Eski", "", ""], ["Cooldown", "Dolum", "", "s"]], "items": [{"cls": cls, "cost": cost, "props": props}]}
+        was = {"Cooldown": {"v": 30, "l": 1, "i": 1}, "Gone": {"v": 2, "l": 0}, "Pitch": {"v": 1}, "Same": {"v": 4, "l": 0}}
+        now = {"Cooldown": {"v": 40, "l": 1}, "New": {"v": 1, "l": 1}, "Pitch": {"v": 2}, "Same": {"v": 4, "l": 1, "i": 1}}
+        old, new = data(1, was), data(2, now, cost=900)
+        changed = {"a": {"cost": 800, "props": {"Cooldown": {"v": 30}, "Gone": {"v": 2, "l": ["Old", "Eski", "", ""]}, "New": None}}}
+        self.assertEqual(differences(old, new), changed)  # not the pitch, nor the tooltip's changes around the same value
+        self.assertEqual(differences(old, data(2, now, cls="b")), {})  # a new item has no past
+        history = remember({"patches": [{"build": 1, "date": "", "items": {}}] * KEEP}, old, new, "2026-12-19")
+        self.assertEqual((len(history["patches"]), history["patches"][0]), (KEEP, {"build": 2, "date": "2026-12-19", "items": changed}))
+        empty = {"patches": []}
+        self.assertEqual([remember(empty, new, old, ""), remember(empty, old, {**old, "clientVersion": 2}, "")], [empty, empty])
+        with tempfile.TemporaryDirectory() as folder:
+            for value in (history, empty):
+                write_history(Path(folder) / "history.json", value)
+                self.assertEqual(json.loads((Path(folder) / "history.json").read_text(encoding="utf-8")), value)
 
     def test_bundled_data_is_for_the_catalog_build_or_older(self):
         root = Path(__file__).resolve().parents[1]

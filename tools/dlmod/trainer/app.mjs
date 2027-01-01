@@ -2,6 +2,7 @@
 // engine.mjs plays the fight, view.mjs draws it, probe.mjs answers "what does this item do".
 
 import { Sim, TICK, distance, imbuable, imbueSlot, index, itemRules, itemState, scaled } from "./engine.mjs";
+import { bundled, changed, past, span, withOld } from "./patches.mjs";
 import { SHOWN, facts, imbueDiff, ranking, score, statDiff, withItem, withoutItem } from "./probe.mjs";
 import { SCENARIOS } from "./scenarios.mjs";
 import { person, readLink, writeLink } from "./share.mjs";
@@ -17,7 +18,7 @@ const PROJECT = "https://github.com/MrHakan/deadlock-modkit";
 // Links go to the trainer on the web: the address dlmod serves it at opens on this computer alone.
 const WEB = /^(127\.0\.0\.1|localhost|\[::1\])$/.test(location.hostname) ? "https://mrhakan.github.io/deadlock-modkit/" : location.origin + location.pathname;
 
-const [data, book] = await Promise.all(["data.json", "sounds.json"].map(f => fetch(f).then(r => r.json())));
+const [data, book, notes] = await Promise.all(["data.json", "sounds.json", "history.json"].map(f => fetch(f).then(r => r.json())));
 const ix = index(data);
 
 // With a token, dlmod's studio serves this page and can read the installed game.
@@ -32,23 +33,28 @@ let game = null;
 if (TOKEN) {
   try {
     const g = await api("trainer");
-    game = { api, heroes: new Set(g.heroes), build: g.build, values: g.build && g.build !== data.clientVersion ? useValues(g.values) : 0 };
+    game = { api, heroes: new Set(g.heroes), build: g.build, values: g.build && g.build !== data.clientVersion ? useValues(g.values, g.build) : 0 };
   } catch { game = null; }
 }
 // useValues puts the installed game's own numbers in place of the bundled ones, for a game of
 // another build. Most numbers stay the same between builds: when they do not agree, the game's
-// file is read wrong or has changed too much, and the bundled numbers are the better ones.
-function useValues(values) {
+// file is read wrong or has changed too much, and the bundled numbers are the better ones. When the
+// game is the newer one, the bundled numbers become the items' older selves.
+function useValues(values, build) {
   const change = [];
   let same = 0;
   for (const [cls, props] of Object.entries(values)) {
     const row = ix.items.get(cls) || ix.abilities[cls];
-    if (row) for (const [name, v] of Object.entries(props)) if (row.props[name]) { if (Math.abs(row.props[name].v - v) < 1e-3) same++; else change.push([row.props[name], v]); }
+    if (row) for (const [name, v] of Object.entries(props)) if (row.props[name]) { if (Math.abs(row.props[name].v - v) < 1e-3) same++; else change.push([row.props[name], v, cls, name]); }
   }
   if (same < 500 || change.length > same / 4) return 0;
+  const items = change.filter(([prop, , cls]) => ix.items.has(cls) && prop.l !== undefined);
+  if (build > data.clientVersion && items.length) notes.patches.unshift(bundled(build, items.map(([prop, , cls, name]) => ({ cls, name, prop }))));
   for (const [prop, v] of change) prop.v = v;
   return change.length;
 }
+
+const before = past(data, notes, game?.values ? game.build : 0), pastOf = cls => before.get(cls) || [];
 
 // --- state ---
 // item is the one on show and trying says it is only being tried: the next one picked replaces it.
@@ -80,6 +86,8 @@ function save() {
 addEventListener("hashchange", () => location.reload()); // another link, opened in the same tab
 setLanguage(state.lang || (navigator.language || "").slice(0, 2));
 
+// versus says which of the item's older selves fights next to today's (null: none); older is that fight.
+let versus = null, older = null, pastView = null, lead = null;
 let sim, view = null, sound = null, running = true, left = 0, log = [], no3d = "", ranks = null, compared = null, job = 0, seen = new Map(), drawer = "";
 const who = id => state.units.find(u => u.id === id);
 const selected = () => who(state.selected) || state.units[0], mine = () => state.units[0];
@@ -113,11 +121,21 @@ function rebuild(aim) {
   for (const u of state.units) for (const c of u.items) if (ix.items.get(c).imbue) u.imbue[c] = imbueSlot(data, ix.items.get(c), u.hero, u.imbue[c] ?? 0);
   save();
   sim = new Sim(data, state, { explain: true });
+  older = versus !== null && mine().items.includes(state.item) && pastOf(state.item)[versus] || null;
+  if (older) { older = { ...older, data: withOld(data, older.item), seconds: span(state.seconds, older.item, ix.items.get(state.item)) }; older.sim = new Sim(older.data, state); } else versus = null;
+  document.body.classList.toggle("versus", !!older); $("past").hidden = !older;
   left = 0; log = []; ranks = null; compared = null; job++;
   sound?.prepare(cast());
-  if (view) { view.pov = state.pov; view.focus = state.item; view.reset(sim.units); if (aim) view.frame(sim.units, faced()); }
+  if (view) { view.pov = state.pov; view.focus = state.item; view.reset(sim.units); if (aim) view.frame(sim.units, faced()); view.inset(insets()); }
+  if (older && view) {
+    pastView ||= Object.assign(new View($("past"), { ...view.o, floor: () => shade("--past") }), { gameModels: view.gameModels ||= new Map() });
+    Object.assign(pastView, { pov: state.pov, focus: state.item }); pastView.reset(older.sim.units); pastView.inset(pastInsets()); if (aim) pastView.frame(older.sim.units, faced());
+  }
   renderAll();
+  if (older) weigh();
 }
+const shade = name => getComputedStyle(document.body).getPropertyValue(name).trim();
+const views = () => older && pastView ? [view, pastView] : view ? [view] : [];
 const cast = () => state.units.map(u => ({ hero: u.hero, abilities: ix.heroes.get(u.hero).abilities, items: u.items }));
 const change = run => { run(); if (selected() !== mine()) state.auto = false; rebuild(); }; // a changed enemy stays: no item picks another scene over it
 function put(u, cls, slot = 0) { if (!u.items.includes(cls)) { u.items.push(cls); if (ix.items.get(cls).imbue) u.imbue[cls] ??= slot; } }
@@ -129,8 +147,9 @@ const faced = () => ({ me: mine(), ally: state.units.find(u => u.role === "ally"
 function look(face) { state.face = face; state.pov = face === "sees" ? (state.units.find(u => u.role === "enemy")?.id ?? null) : null; }
 
 // choose puts an item on show: on you, in place of the one being tried, in a scene that suits it.
-function choose(cls) {
+function choose(cls, old = null) {
   const me = mine();
+  versus = old; scouted = "";
   if (!me.items.includes(cls)) { if (state.trying) take(me, state.trying); put(me, cls, state.imbueSlot); state.trying = cls; }
   state.item = cls; state.shelf = ix.items.get(cls).slot; state.selected = "me";
   if (drawer !== "details" && drawer !== "compare") drawer = "";
@@ -140,17 +159,18 @@ function choose(cls) {
   running = true; rebuild(true);
 }
 // suit sets up the fight in which the item does its thing.
-function suit(f) {
+function suit(f, want) {
   const i = ix.items.get(state.item), def = itemRules(i) || {}, me = mine(), slot = i.imbue ? imbueSlot(data, i, me.hero, me.imbue[i.cls] ?? state.imbueSlot) : 0;
   const good = s => f.me.some(x => x.status === s);
-  const id = good("stealth") ? "stealth" : def.on === "ally" || (!def.aura && f.ally.some(x => x.kind === "heal" || x.kind === "barrier" || (x.kind === "effect" && !x.aura))) ? "support" : def.ccd || def.ward || good("unstoppable") ? "control"
+  const id = want ? want : good("stealth") ? "stealth" : def.on === "ally" || (!def.aura && f.ally.some(x => x.kind === "heal" || x.kind === "barrier" || (x.kind === "effect" && !x.aura))) ? "support" : def.ccd || def.ward || good("unstoppable") ? "control"
     : def.parried ? "melee" : def.foecast ? "burst" : def.guard || def.deflect || good("bulletproof") || def.dying || def.hurt || (f.me.some(x => x.kind === "barrier") && def.active) ? "gun" : def.on === "aoe" || f.me.some(x => x.key === "extraTargets") || f.zones.length || f.beam ? "group" : "dummy";
   scenario(id);
+  if (versus !== null) state.immortal = true; // a fight that goes on, for cooldowns to come round
   const o = me.order, spell = def.cast || def.ability || i.imbue || (def.dealt && !def.bullet && !def.hit);
   Object.assign(o, { shoot: id !== "stealth", use: !!def.active, parry: !!def.parried || !!def.parryup, dash: !!(def.dashjump || def.stamina) });
   if (def.headshot) o.headshots = 0.5;
   if (def.melee || def.swing || def.throughParry) o.melee = "heavy";
-  if (spell) o.cast = i.imbue ? [0, 1, 2, 3].map(n => n === slot) : [true, true, true, false];
+  if (spell) o.cast = i.imbue ? [0, 1, 2, 3].map(n => n === slot) : [true, true, true, versus !== null];
 }
 
 // --- small pieces of page ---
@@ -227,6 +247,7 @@ const nameOf = (a, r) => esc(r.name === "charges" ? statName("charges") : pick(d
 function renderCard() {
   const u = mine(), i = state.item && ix.items.get(state.item);
   document.body.dataset.slot = i?.slot || "weapon";
+  if (older) { $("card").innerHTML = versusCard(i); $("card").dataset.key = ""; return; }
   if (!i) { $("card").innerHTML = `<h1>${t("title")}</h1><p class="desc">${t("pickItem")}</p><div class="row"><button class="main" data-act="shop">${t("chooseItem")}</button></div>`; return; }
   const def = itemRules(i), build = buildOf(u), has = u.items.includes(i.cls), slot = i.imbue ? imbueSlot(data, i, u.hero, u.imbue[i.cls] ?? state.imbueSlot) : 0;
   if (i.imbue) build.imbue[i.cls] = slot;
@@ -237,6 +258,7 @@ function renderCard() {
   const key = i.cls + language(), picked = $("card").dataset.key !== key; $("card").dataset.key = key;
   $("card").innerHTML = `<h1${picked ? ' class="in"' : ""}>${esc(pick(i.name))}</h1>
     <p class="meta">${t(i.slot)}, ${i.cost < 9999 ? t("cost", num(i.cost, 0)) : t("brawl")}</p>
+    ${pastOf(i.cls).length ? `<button class="link since" data-act="versus" data-n="0">${esc(t(pastOf(i.cls)[0].patch.date ? "versus" : "versusBuild", patchName(pastOf(i.cls)[0].patch)))}</button>` : ""}
     ${words ? `<p class="desc">${esc(words)}</p>` : ""}
     ${i.imbue ? `<div class="imbue"><p>${t("imbueOn")} <b>${esc(pick(ability.name))}</b></p><div class="row">${ix.heroes.get(u.hero).abilities.map((c, n) => tile("slot", `data-slot="${n}" title="${esc(pick(ix.abilities[c].name))}" aria-pressed="${n === slot}"${imbuable(data, i, u.hero, n) ? "" : " disabled"}`, pic(ix.abilities[c].img, "") + (n === slot ? pic(i.img, "badge") : ""), n === slot ? "on" : "")).join("")}</div>
       ${imb.length ? `<ul>${imb.slice(0, 3).map(r => change1(nameOf(ability, r), num(r.from) + unitOf(ability, r), num(r.to) + unitOf(ability, r))).join("")}</ul>` : ""}</div>` : ""}
@@ -244,6 +266,59 @@ function renderCard() {
     <ul class="says">${list.slice(0, MOST).join("") || `<li>${t(state.face === "enemy" ? "nothingEnemy" : "nothingAlly")}</li>`}${list.length > MOST ? `<li><button class="link" data-act="open" data-k="details">${t("moreLines", list.length - MOST)}</button></li>` : ""}</ul>
     <div class="row wrap"><button class="main" data-act="shop">${t("chooseItem")}</button>${!has || state.trying === i.cls ? `<button data-act="keep">${t("keep")}</button>` : `<button data-act="sell" data-cls="${i.cls}">${t("sell")}</button>`}<button class="link" data-act="open" data-k="details">${t("details")}</button></div>
     ${def?.missing || itemState(i) === "stats" ? `<button class="link small" data-act="open" data-k="details">${t("statePart")}</button>` : ""}`;
+}
+
+// --- an item against its older self ---
+function patchName({ build, date }) {
+  if (!date) return t("aBuild", build);
+  const day = new Date(date + "T12:00"), far = Date.now() - day > 300 * 864e5;
+  return day.toLocaleDateString(language() === "tr" ? "tr-TR" : "en-US", { day: "numeric", month: "long", ...(far && { year: "numeric" }) });
+}
+const patchTitle = p => p.date ? t("changedOn", patchName(p)) : patchName(p);
+function versusCard(i) {
+  const list = pastOf(i.cls), value = (r, v) => { // as the tooltip writes it
+    if (v === undefined) return t("noValue");
+    const l = data.labels[r.l]; return l && r.part === "v" ? (v > 0 && l[2] !== "-" ? esc(l[2]) : "") + num(v) + esc(l[3]) : r.part === "cost" ? num(v, 0) : num(v, 3);
+  };
+  const rows = changed(older.item, i).map(r => change1(r.part === "cost" ? t("price") : esc(pick(data.labels[r.l])) + (r.part === "v" ? "" : ", " + t("per_" + r.part)), value(r, r.from), value(r, r.to)));
+  const s = older.score, team = state.units.some(u => u.role === "ally"), share = k => Math.abs(s.b[k] - s.a[k]) / Math.max(1, Math.abs(s.a[k]));
+  const differs = s && [...MEASURES, ["foeHeal", "mFoeHeal"]].filter(([k]) => (k !== "foes" || team) && share(k) > 0.001 && measure(k, s.a[k], older.seconds) !== measure(k, s.b[k], older.seconds)).sort(([a], [b]) => share(b) - share(a)).slice(0, 4); // the four that differ most
+  return `<h1>${esc(pick(i.name))}</h1>
+    ${list.length > 1 ? `<div class="whens">${list.map((o, n) => `<button data-act="versus" data-n="${n}" aria-pressed="${n === versus}">${esc(t("beforePatch", patchName(o.patch)))}</button>`).join("")}</div>` : `<p class="meta">${esc(patchTitle(older.patch))}</p>`}
+    <div class="was"><h3>${t("whatChanged")}</h3><ul class="was">${rows.join("")}</ul>
+    <h3>${t("sameSeconds", older.seconds)}</h3>${!s ? `<p>…</p>` : differs.length ? `<ul class="was">${differs.map(([k, name]) => change1(t(name), measure(k, s.a[k], older.seconds), measure(k, s.b[k], older.seconds))).join("")}</ul>` : `<p>${t(scouted ? "sameEverywhere" : "sameFight")}</p>`}</div>
+    ${older.redone ? `<p>${t("redone")}</p>` : ""}<p>${t("restToday")}</p>
+    <div class="row wrap"><button class="main" data-act="versus">${t("endVersus")}</button><button data-act="shop">${t("chooseItem")}</button></div>`;
+}
+// weigh plays both fights ahead, long enough for the item's cooldown to come round. When the scene
+// shows no difference and the item may pick its scene, it looks for the one that shows it best.
+let scouted = "";
+function weigh() {
+  const now = job, o = older, cls = state.item, key = cls + versus, seconds = o.seconds;
+  const play = (setup, seeds) => ({ a: score(o.data, setup, "me", seconds, seeds), b: score(data, setup, "me", seconds, seeds) });
+  const gap = s => Math.max(...Object.keys(s.a).map(k => Math.abs(s.b[k] - s.a[k]) / Math.max(1, Math.abs(s.a[k]), Math.abs(s.b[k]))));
+  const show = s => { o.score = s; renderCard(); }, later = run => setTimeout(() => { if (now === job) run(); }, 20);
+  later(() => {
+    const here = play(state, [7, 21, 42]), f = factsOf(buildOf(mine()), cls);
+    if (!state.auto || scouted === key || gap(here) >= 0.01) return show(here);
+    scouted = key;
+    let best = null;
+    const look = ([s, ...rest]) => {
+      if (!s) { if (!best) return show(here); suit(f, best.id); return rebuild(true); }
+      const real = state; state = structuredClone(real); suit(f, s.id); const found = gap(play(state, [7])); state = real;
+      if (found >= 0.01 && found > (best?.found || 0)) best = { id: s.id, found };
+      later(() => look(rest));
+    };
+    look(SCENARIOS);
+  });
+}
+function updateEras() {
+  if (!older) return;
+  const sums = [older.sim, sim].map(s => s.totals("me")), heals = sums.some(s => s.heal >= 1);
+  [["past", "oldOne", t("beforePatch", patchName(older.patch))], ["arena", "newOne", t("today")]].forEach(([id, name, when], n) => {
+    const html = `<b>${t(name)}</b><span>${esc(when)}</span><span>${t("eraDamage", num(sums[n].damage, 0))}${heals ? ", " + t("eraHeal", num(sums[n].heal, 0)) : ""}</span>`, el = $(id).querySelector(".era");
+    if (el.dataset.html !== html) el.innerHTML = el.dataset.html = html;
+  });
 }
 
 // --- the bar: you, what you carry, what you can cast ---
@@ -314,12 +389,14 @@ const drawers = {
 const sourceNote = () => { const from = view && view.sources(); return [no3d || (from?.has("figure") ? "" : t(from?.has("game") ? "modelsGame" : "modelsWeb")), view?.stuck() && t("noClips", view.stuck()), game && game.values ? t("valuesGame", game.build, game.values) : t("valuesData", data.clientVersion)].filter(Boolean).join(". ") + "."; };
 function renderDrawer() {
   const el = $("drawer"), d = drawers[drawer], on = !!d;
-  if (el.classList.toggle("open", on), el.inert = !on, view?.inset(insets()), !on) return;
+  if (el.classList.toggle("open", on), el.inert = !on, view?.inset(insets()), older && pastView?.inset(pastInsets()), !on) return;
   const at = el.scrollTop, key = drawer + (drawer === "unit" ? state.selected : ""), same = el.dataset.key === key;
   el.innerHTML = `<header>${d.back ? `<button class="link" data-act="open" data-k="${d.back}">${t("back")}</button>` : ""}<h2>${esc(d.title())}</h2><button data-act="close">${t("close")}</button></header>${d.body()}`;
   el.dataset.key = key; el.scrollTop = same ? at : 0;
 }
-const insets = () => innerWidth <= 820 ? { left: 0, right: 0, bottom: 0 } : { left: 400, right: drawer ? 400 : 0, bottom: 90 };
+// With two arenas the page itself makes room for the drawer, and the card lies on the past one.
+const insets = () => innerWidth <= 820 ? { left: 0, right: 0, bottom: 0 } : older ? { left: 0, right: 0, bottom: 90 } : { left: 400, right: drawer ? 400 : 0, bottom: 90 };
+const pastInsets = () => innerWidth <= 820 ? insets() : { left: 400, right: 0, bottom: 90 };
 
 const opened = new Set(["does"]); // the sections of a character that stand open
 const part = (k, title, inner) => `<details data-k="${k}"${opened.has(k) ? " open" : ""}><summary>${title}</summary>${inner}</details>`;
@@ -359,7 +436,7 @@ function detailsBody() {
 
 // --- comparing ---
 const MEASURES = [["dps", "mDps", 1], ["heal", "mHeal", 1], ["taken", "mTaken", -1], ["foes", "mFoes", -1], ["kill", "mKill", -1], ["death", "mDeath", 1]];
-const measure = (k, v) => (k === "kill" || k === "death") ? (v >= state.seconds - 0.01 ? k === "kill" ? t("never", state.seconds) : secs(state.seconds) + "+" : secs(v)) : num(v, 0);
+const measure = (k, v, s = state.seconds) => (k === "kill" || k === "death") ? (v >= s - 0.01 ? k === "kill" ? t("never", s) : secs(s) + "+" : secs(v)) : num(v, older ? undefined : 0);
 function compareBody() {
   const i = state.item && ix.items.get(state.item), sorts = { dps: "mDps", heal: "mHeal", taken: "mTaken", death: "mDeath", kill: "mKill" };
   return `${i ? `<p>${esc(t("compareInfo", pick(i.name), state.seconds))}</p>${compared ? `<table><thead><tr><th></th><th>${t("without")}</th><th>${t("with")}</th></tr></thead><tbody>${MEASURES.map(([k, name, way]) => { const a = compared.a[k], b = compared.b[k], d = (b - a) * way; return `<tr><td>${t(name)}</td><td class="dim">${measure(k, a)}</td><td class="${Math.abs(b - a) < Math.max(0.5, Math.abs(a) * 0.005) ? "" : d > 0 ? "ok" : "bad"}">${measure(k, b)}</td></tr>`; }).join("")}</tbody></table>` : `<p class="dim">…</p>`}` : ""}
@@ -441,26 +518,27 @@ function logBody() {
 let find = "", shopFor = "me";
 function renderShop() {
   const u = who(shopFor) || mine(), lower = s => (s || "").toLocaleLowerCase(language()), q = lower(find.trim()), box = $("shop");
+  const lately = u === mine() && !q && state.shelf === "changed", shelves = ["weapon", "vitality", "spirit", ...(u === mine() && before.size ? ["changed"] : [])];
   const list = data.items.filter(i => q ? [...i.name, ...i.text.flatMap(x => [x[1], x[2]])].some(s => lower(s).includes(q)) : i.slot === state.shelf);
   const first = i => i.name.some(n => lower(n).includes(q)) ? 0 : 1; // names before descriptions
   if (!box.querySelector("header")) box.innerHTML = `<header><div class="sides shelves" role="tablist"></div><input type="search" id="find" placeholder="${t("search")}" aria-label="${t("search")}"><button data-act="closeshop">${t("close")}</button></header><div class="shelf"></div>`;
-  box.dataset.slot = state.shelf;
-  box.querySelector(".shelves").innerHTML = ["weapon", "vitality", "spirit"].map(k => `<button role="tab" data-act="shelf" data-k="${k}" aria-selected="${!q && k === state.shelf}">${t(k)}</button>`).join("");
-  const goods = l => `<div class="goods">${l.map(i => `<button class="good ${i.slot}" data-act="good" data-cls="${i.cls}" aria-pressed="${u.items.includes(i.cls)}">${pic(i.img, "")}<span>${esc(pick(i.name))}</span></button>`).join("")}</div>`;
+  box.dataset.slot = state.shelf === "changed" ? document.body.dataset.slot : state.shelf;
+  box.querySelector(".shelves").innerHTML = shelves.map(k => `<button role="tab" data-act="shelf" data-k="${k}" aria-selected="${!q && k === state.shelf}">${t(k === "changed" ? "changedShelf" : k)}</button>`).join("");
+  const goods = (l, patch) => `<div class="goods">${l.map(i => `<button class="good ${i.slot}" data-act="good" data-cls="${i.cls}"${patch ? ` data-n="${pastOf(i.cls).findIndex(o => o.patch === patch)}"` : ""} aria-pressed="${u.items.includes(i.cls)}">${pic(i.img, "")}<span>${esc(pick(i.name))}</span></button>`).join("")}</div>`;
   const byName = (a, b) => pick(a.name).localeCompare(pick(b.name)), costs = [...new Set(list.map(i => i.cost))].sort((a, b) => a - b);
-  box.querySelector(".shelf").innerHTML = (u !== mine() ? `<p>${esc(t("shopFor", unitName(u.id)))}</p>` : "") + (!list.length ? `<p>${esc(t("notFound", find))}</p>` : q ? goods(list.sort((a, b) => first(a) - first(b) || byName(a, b))) : costs.map(c => `<h3>${c < 9999 ? t("cost", num(c, 0)) : t("brawl")}</h3>${goods(list.filter(i => i.cost === c).sort(byName))}`).join(""));
+  box.querySelector(".shelf").innerHTML = (u !== mine() ? `<p>${esc(t("shopFor", unitName(u.id)))}</p>` : "") + (lately ? notes.patches.map(p => [p, data.items.filter(i => pastOf(i.cls).some(o => o.patch === p))]).filter(([, l]) => l.length).map(([p, l]) => `<h3>${esc(patchTitle(p))}</h3>${goods(l, p)}`).join("") : !list.length ? `<p>${esc(t("notFound", find))}</p>` : q ? goods(list.sort((a, b) => first(a) - first(b) || byName(a, b))) : costs.map(c => `<h3>${c < 9999 ? t("cost", num(c, 0)) : t("brawl")}</h3>${goods(list.filter(i => i.cost === c).sort(byName))}`).join(""));
 }
 
 // --- names, health and effects over the units ---
-function updatePlates() {
-  const box = $("plates"), viewer = state.pov && sim.unit(state.pov), key = state.units.map(u => u.id + u.hero).join() + language();
+function updatePlates(box, view, sim) {
+  const viewer = state.pov && sim.unit(state.pov), key = state.units.map(u => u.id + u.hero).join() + language();
   if (box.childElementCount !== sim.units.length || box.dataset.for !== key) {
-    box.innerHTML = sim.units.map(u => `<div class="plate ${u.role}" id="pl-${u.id}"><span class="state"></span><button data-act="unit" data-id="${u.id}">${esc(unitName(u.id))}</button><div class="hp"><i></i><b></b></div><div class="fx"></div></div>`).join("");
+    box.innerHTML = sim.units.map(u => `<div class="plate ${u.role}"><span class="state"></span><button data-act="unit" data-id="${u.id}">${esc(unitName(u.id))}</button><div class="hp"><i></i><b></b></div><div class="fx"></div></div>`).join("");
     box.dataset.for = key;
   }
   const spots = [];
   sim.units.forEach((u, n) => {
-    const el = $("pl-" + u.id), a = view?.actors.get(u.id), p = a ? view.project(view.chest(u.id, 2.75)) : { x: insets().left + 90 + (n % 4) * 170, y: 190 + Math.floor(n / 4) * 110, on: true };
+    const el = box.children[n], a = view?.actors.get(u.id), p = a ? view.project(view.chest(u.id, 2.75)) : { x: (sim === older?.sim ? pastInsets() : insets()).left + 90 + (n % 4) * (older ? 130 : 170), y: 190 + Math.floor(n / 4) * 110, on: true };
     const off = !p.on || (viewer && (u === viewer || (a && !a.visible) || sim.hidden(u, viewer)));
     el.style.display = off ? "none" : ""; if (off) return;
     spots.push({ el, x: p.x, y: p.y });
@@ -496,16 +574,18 @@ function renderAll() { renderTools(); renderNews(); renderCard(); renderBar(); r
 // --- acting ---
 let whyUntil = 0;
 function told(why) { if (why) { setText($("why"), t("why_" + why)); whyUntil = performance.now() + 1500; } }
-function act(name, arg, id = "me") {
-  const u = sim.unit(id), foe = sim.targetOf(u); if (!u?.alive) return;
+function act(name, arg, id = "me") { if (older) perform(older.sim, () => {}, name, arg, id); perform(sim, told, name, arg, id); }
+function perform(sim, told, name, arg, id) {
+  const u = sim.unit(id), foe = u && sim.targetOf(u); if (!u?.alive) return;
   if (name === "cast") told(sim.cast(u, arg, u.abilities[arg].spec.on === "ally" ? sim.alliesOf(u).find(o => o !== u) || u : foe));
   else if (name === "use") told(sim.use(u, arg, itemRules(ix.items.get(arg)).on === "ally" ? sim.alliesOf(u).filter(o => o !== u).sort((a, b) => a.hp / a.S.hp - b.hp / b.S.hp)[0] || u : foe));
   else if (name === "lightm" || name === "heavym") told(sim.melee(u, name === "heavym", foe)); else if (name === "parry") told(sim.parry(u)); else if (name === "dash") told(sim.dash(u));
 }
 // order changes what a unit keeps doing, in the running fight too.
-function order(key, value, u = selected()) { u.order[key] = value; sim.unit(u.id).order[key] = value; if (u !== mine()) state.auto = false; save(); renderDrawer(); }
+function order(key, value, u = selected()) { u.order[key] = value; for (const s of [sim, older?.sim]) if (s) s.unit(u.id).order[key] = value; if (u !== mine()) state.auto = false; save(); renderDrawer(); }
 const actor = el => el?.closest("#drawer") ? state.selected : "me";
-const refocus = () => view?.frame(sim.units, faced());
+const refocus = () => { for (const v of views()) v.frame(sim.units, faced()); };
+const aim = () => { for (const v of views()) v.pov = state.pov; if (!state.pov) refocus(); };
 
 // loud sets the sound as the state has it, and fetches the sounds a silent page skipped.
 function loud() { sound?.set(state.muted ? 0 : state.volume); if (!state.muted) sound?.prepare(cast()); save(); }
@@ -525,15 +605,16 @@ const clicks = {
   add(d) { change(() => { const n = state.units.filter(u => u.role === d.role).length; let k = 1; while (who((d.role === "ally" ? "a" : "e") + k)) k++; const u = person((d.role === "ally" ? "a" : "e") + k, d.role, d.role === "ally" ? "hero_dynamo" : "hero_atlas", { level: mine().level, x: d.role === "ally" ? -1 : 9, y: (n % 2 ? 1 : -1) * (2.5 + n * 1.2) }); state.units.push(u); state.selected = u.id; drawer = "unit"; }); refocus(); },
   remove() { const id = state.selected; state.auto = false; state.units = state.units.filter(u => u.id !== id); for (const u of state.units) if (u.order.target === id) u.order.target = null; if (state.pov === id) look("me"); state.selected = "me"; drawer = "scene"; rebuild(true); },
   item(d, el) { if (el.dataset.active !== undefined && d.cls === state.item && el.closest("#bar")) act("use", d.cls); else choose(d.cls); },
-  good(d) { if (shopFor === "me") { $("shop").close(); choose(d.cls); } else { const u = who(shopFor); if (u.items.includes(d.cls)) take(u, d.cls); else put(u, d.cls, 0); state.auto = false; rebuild(); } },
+  good(d) { if (shopFor === "me") { $("shop").close(); choose(d.cls, d.n ? +d.n : null); } else { const u = who(shopFor); if (u.items.includes(d.cls)) take(u, d.cls); else put(u, d.cls, 0); state.auto = false; rebuild(); } },
+  versus(d) { drawer = ""; choose(state.item, d.n ? +d.n : null); },
   keep() { if (!mine().items.includes(state.item)) put(mine(), state.item, state.imbueSlot); state.trying = null; rebuild(); },
   sell(d, el) { const u = who(actor(el)); if (u !== mine()) state.auto = false; take(u, d.cls); rebuild(); }, clear() { change(() => { for (const c of [...selected().items]) take(selected(), c); }); },
   shop(d) { shopFor = d.for || "me"; find = ""; $("shop").innerHTML = ""; renderShop(); $("shop").showModal(); $("shop").querySelector(".shelf").scrollTop = 0; if (matchMedia("(hover: hover)").matches) $("find").focus(); }, closeshop() { $("shop").close(); },
   shelf(d) { state.shelf = d.k; find = $("find").value = ""; save(); renderShop(); $("shop").querySelector(".shelf").scrollTop = 0; },
   tier(d) { change(() => { selected().tiers[+d.slot] = +d.n; }); }, slot(d) { state.imbueSlot = +d.slot; const u = mine(); if (u.items.includes(state.item)) u.imbue[state.item] = +d.slot; if (state.auto) u.order.cast = [0, 1, 2, 3].map(n => n === +d.slot); rebuild(); },
   loop(d) { const o = selected().order, k = d.k; if (k.startsWith("cast")) order("cast", o.cast.map((v, n) => n === +k[4] ? !v : v)); else if (k === "heavy" || k === "light") order("melee", o.melee === k ? "" : k); else order(k, !o[k]); },
-  face(d) { look(d.k); save(); if (view) { view.pov = state.pov; if (!state.pov) refocus(); } renderCard(); }, logkind(d) { state.log = d.k; renderDrawer(); }, rank,
-  pov(d) { state.pov = d.id && d.id !== state.pov ? d.id : null; if (!state.pov && state.face === "sees") state.face = "enemy"; if (view) { view.pov = state.pov; if (!state.pov) refocus(); } save(); renderCard(); renderDrawer(); }, cast(d, el) { act("cast", +d.slot, actor(el)); },
+  face(d) { look(d.k); save(); aim(); renderCard(); }, logkind(d) { state.log = d.k; renderDrawer(); }, rank,
+  pov(d) { state.pov = d.id && d.id !== state.pov ? d.id : null; if (!state.pov && state.face === "sees") state.face = "enemy"; aim(); save(); renderCard(); renderDrawer(); }, cast(d, el) { act("cast", +d.slot, actor(el)); },
 };
 for (const k of ["lightm", "heavym", "parry", "dash"]) clicks[k] = (d, el) => act(k, null, actor(el));
 document.addEventListener("click", e => { const el = e.target.closest("[data-act]"); if (el && !["SELECT", "INPUT"].includes(el.tagName)) { clicks[el.dataset.act]?.(el.dataset, el); if (el.closest("#bar")) el.blur(); } else if (e.target === $("shop")) $("shop").close(); });
@@ -545,7 +626,7 @@ const changes = {
   distance: v => { change(() => { const u = selected(), me = mine(), far = distance(u, me) || 1, x = far > 0.1 ? (u.x - me.x) / far : 1, y = far > 0.1 ? (u.y - me.y) / far : 0; u.x = me.x + x * v; u.y = me.y + y * v; }); if (!state.pov) refocus(); },
   imbue: (v, el) => change(() => { selected().imbue[el.dataset.cls] = +v; }), headshots: v => order("headshots", +v), accuracy: v => order("accuracy", +v), move: v => order("move", v), target: v => order("target", v || null),
   volume: v => { state.volume = +v; state.muted = !+v; loud(); renderTools(); },
-  seconds: v => { state.seconds = +v; compared = null; ranks = null; job++; compare(); renderDrawer(); }, sort: v => { state.sort = v; renderDrawer(); }, most: v => { state.most = +v; ranks = null; job++; renderDrawer(); },
+  seconds: v => { state.seconds = +v; compared = null; ranks = null; job++; compare(); if (older) rebuild(); renderDrawer(); }, sort: v => { state.sort = v; renderDrawer(); }, most: v => { state.most = +v; ranks = null; job++; renderDrawer(); },
 };
 document.addEventListener("change", e => {
   const el = e.target, d = el.dataset;
@@ -567,14 +648,13 @@ addEventListener("keydown", e => {
   const acts = { q: "lightm", e: "heavym", f: "parry", " ": "dash" }, use = document.querySelector(`#bar [data-key="${CSS.escape(k)}"]`);
   if (k.length === 1 && k >= "1" && k <= "4") act("cast", +k - 1);
   else if (k === " " && button) return;
-  else if (acts[k]) { e.preventDefault(); act(acts[k]); } else if (k === "r") order("shoot", !mine().order.shoot, mine()); else if (k === "p") clicks.play(); else if (k === "m" && sound) clicks.mute(); else if (k === "b") { e.preventDefault(); clicks.shop({}); } else if (k === "escape" && drawer) clicks.close(); else if (use) act("use", use.dataset.cls);
+  else if (acts[k]) { e.preventDefault(); act(acts[k]); } else if (k === "r") order("shoot", !mine().order.shoot, mine()); else if (k === "p") clicks.play(); else if (k === "m" && sound) clicks.mute(); else if (k === "b") { e.preventDefault(); clicks.shop({}); } else if (k === "escape" && drawer) clicks.close(); else if (k === "escape" && older) clicks.versus({}); else if (use) act("use", use.dataset.cls);
 });
 addEventListener("keyup", e => held.delete(e.key.toLowerCase())); addEventListener("blur", () => held.clear());
 function walk(dt) {
   if (!held.size) return;
-  const u = sim.unit("me"); if (!u?.alive || u.stops("move")) return;
   const [fx, fy] = view ? view.ahead() : [1, 0], f = held.has("w") - held.has("s"), r = held.has("d") - held.has("a"), x = fx * f - fy * r, y = fy * f + fx * r, n = Math.hypot(x, y);
-  if (n) { u.x += x / n * u.S.speed * dt; u.y += y / n * u.S.speed * dt; }
+  if (n) for (const s of [sim, older?.sim]) { const u = s?.unit("me"); if (u?.alive && !u.stops("move")) { u.x += x / n * u.S.speed * dt; u.y += y / n * u.S.speed * dt; } }
 }
 
 // A click on a character opens it; a drag turns the camera.
@@ -582,23 +662,25 @@ let down = null;
 $("arena").addEventListener("pointerdown", e => { down = [e.clientX, e.clientY]; });
 $("arena").addEventListener("pointerup", e => {
   if (!view || !down || e.target.tagName !== "CANVAS" || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 5) return;
-  const hit = sim.units.map(u => { const p = view.project(view.chest(u.id, 1.2)); return [u.id, p.on && u.id !== state.pov ? Math.hypot((p.x - e.clientX) * 1.4, p.y - e.clientY) : 1e9]; }).sort((a, b) => a[1] - b[1])[0];
+  const left = $("arena").getBoundingClientRect().left, hit = sim.units.map(u => { const p = view.project(view.chest(u.id, 1.2)); return [u.id, p.on && u.id !== state.pov ? Math.hypot((p.x + left - e.clientX) * 1.4, p.y - e.clientY) : 1e9]; }).sort((a, b) => a[1] - b[1])[0];
   if (hit && hit[1] < 80) clicks.unit({ id: hit[0] }); else if (drawer) clicks.close();
 });
-addEventListener("resize", () => view?.inset(insets()));
+addEventListener("resize", () => { view?.inset(insets()); if (older) pastView?.inset(pastInsets()); });
 
 // --- running ---
 let last = performance.now(), slowAt = 0;
 function frame(now) {
   requestAnimationFrame(frame);
   const real = Math.min(0.1, (now - last) / 1000), dt = real * state.speed; last = now;
-  if (running) { left += dt; while (left >= TICK) { left -= TICK; walk(TICK); sim.step(); } }
+  if (running) { left += dt; while (left >= TICK) { left -= TICK; walk(TICK); sim.step(); older?.sim.step(); } }
+  if (older) for (const e of older.sim.events.splice(0)) pastView?.event(e, older.sim);
   for (const e of sim.events.splice(0)) { view?.event(e, sim); sound?.mixer.event(e, sim); if (e.type !== "shot" && !e.quiet) log.push(e); }
   if (log.length > 3000) log.splice(0, 1500);
-  view?.draw(sim, dt, running);
-  updatePlates();
+  if (older && pastView && !state.pov && lead?.held) (lead === view ? pastView : view).match(lead); // one camera for both
+  view?.draw(sim, dt, running); if (older) pastView?.draw(older.sim, dt, running);
+  updatePlates($("arena").querySelector(".plates"), view, sim); if (older) updatePlates($("past").querySelector(".plates"), pastView, older.sim);
   if (now - slowAt > 100) {
-    slowAt = now; updateBar(); updateNotes();
+    slowAt = now; updateBar(); updateNotes(); updateEras();
     if (now > whyUntil) setText($("why"), "");
     if (running && (drawer === "stats" || drawer === "log") && (frame.n = (frame.n || 0) + 1) % 4 === 0 && !$("drawer").matches(":active")) renderDrawer();
   }
@@ -608,7 +690,8 @@ if (!linked && state.units.length === 1 && state.item) choose(state.item); else 
 requestAnimationFrame(frame);
 try {
   await load3D();
-  view = new View($("arena"), { assets: data.assets, game, hints: hero => ix.heroes.get(hero).abilities.map(c => [c, ix.abilities[c].name[0], ...(book.sources[c]?.acts || [])]), picture: image, kind: kindOf, color: () => null, floor: () => getComputedStyle(document.body).getPropertyValue("--floor").trim() });
+  view = new View($("arena"), { assets: data.assets, game, hints: hero => ix.heroes.get(hero).abilities.map(c => [c, ix.abilities[c].name[0], ...(book.sources[c]?.acts || [])]), picture: image, kind: kindOf, color: () => null, floor: () => shade("--floor"), grabbed: v => { lead = v; } });
   view.pov = state.pov; view.focus = state.item; view.inset(insets()); view.reset(sim.units); view.frame(sim.units, faced());
+  if (older) rebuild(true);
 } catch (e) { console.warn(e); no3d = t("no3d"); view = null; }
-window.trainer = { get sim() { return sim; }, get state() { return state; }, get view() { return view; }, get sound() { return sound; }, data }; // for tests and the curious
+window.trainer = { get sim() { return sim; }, get state() { return state; }, get view() { return view; }, get older() { return older; }, get sound() { return sound; }, data }; // for tests and the curious
