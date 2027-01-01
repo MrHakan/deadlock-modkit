@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import { ABILITIES } from "../tools/dlmod/trainer/abilities.mjs";
 import { STATUS, Sim, TICK, imbuable, imbueSlot, index, investment, itemRules, itemState } from "../tools/dlmod/trainer/engine.mjs";
+import { GOALS, power } from "../tools/dlmod/trainer/goals.mjs";
 import { ITEMS } from "../tools/dlmod/trainer/items.mjs";
 import { facts, gradeDiff, imbueDiff, score, spellDamage, spellRanking, statChange, statDiff, withItem } from "../tools/dlmod/trainer/probe.mjs";
 import { ART, LINE_ICONS, iconButton } from "../tools/dlmod/trainer/icons.mjs";
@@ -390,4 +391,16 @@ test("every picture of the page is drawn, and a button always has its name", () 
   for (const path of Object.values(ART)) assert.match(path, /^(icons|images)\/[\w/]+\.(svg|webp)$/);
   const used = [...read("app.mjs").matchAll(/\bline\("(\w+)"\)|iconButton\("\w+", "(\w+)"/g)].map(m => m[1] || m[2]);
   assert.ok(used.length > 8); for (const name of used) assert.ok(LINE_ICONS.includes(name), name);
+});
+
+test("a build's worth grows with what serves the goal, and only with that", () => {
+  const worth = (goal, items = [], more = {}) => power(data, { hero: "hero_inferno", level: 15, tiers: [1, 1, 1, 1], items: items.map(c => "upgrade_" + c), imbue: {}, ...more }, goal);
+  const gun = ["rapid_rounds"], life = ["health"];
+  for (const c of [...gun, ...life]) assert.ok(item(c), c);
+  for (const goal of [...GOALS, "use1"]) { const n = worth(goal); assert.ok(Number.isFinite(n) && n > 0, `${goal} is ${n}`); assert.equal(worth(goal), n); }
+  assert.ok(worth("gun", gun) > worth("gun") * 1.02 && worth("tough", life) > worth("tough") * 1.02);
+  near(worth("gun", life), worth("gun"), 0.01);
+  for (const goal of ["gun", "tough", "all"]) assert.ok(worth(goal, [], { level: 30 }) > worth(goal) * 1.1, goal);
+  const healer = ["vampire", "health_stealing_magic", "unstoppable", "colossus"].filter(c => item(c)); // somebody hard to kill still has a number
+  assert.ok(Number.isFinite(worth("tough", healer, { level: 36 })) && worth("tough", healer) > worth("tough"));
 });

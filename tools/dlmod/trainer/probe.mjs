@@ -124,20 +124,21 @@ export function gradeDiff(data, build, slot, from, to) {
 // everything it sets off included, or, where it works through the gun, what it adds to GUN_SECONDS
 // of shooting. Each is played with and without the ability, so whatever the items do by themselves
 // drops out.
-export const GUN_SECONDS = 10;
-function meter(data, build) {
+export const GUN_SECONDS = 10, SPELL_SECONDS = 15;
+export function meter(data, build) {
   const foe = plain(data), kept = new Map();
   const play = (items, imbue, slot, gun, seed) => {
     const sim = new Sim(data, { immortal: true, units: [{ id: "me", role: "me", ...build, items, imbue, x: 0, order: { shoot: gun, headshots: 0.25, use: true } }, { id: "foe", role: "enemy", hero: foe, level: build.level, x: 3, order: {} }] }, { quiet: true, seed });
     const me = sim.unit("me"); for (const a of me.abilities) if (a.slot !== slot) a.spec = [];
-    for (let n = (gun ? GUN_SECONDS : 15) * 20, todo = slot >= 0 && !me.abilities[slot].spec.passive; n > 0; n--) { if (todo && sim.time >= 1) todo = !!sim.cast(me, slot); sim.step(); }
+    for (let n = (gun ? GUN_SECONDS : SPELL_SECONDS) * 20, todo = slot >= 0 && !me.abilities[slot].spec.passive; n > 0; n--) { if (todo && sim.time >= 1) todo = !!sim.cast(me, slot); sim.step(); }
     const own = new Set(me.items.filter(i => itemRules(i)?.active).map(i => i.cls)); // what an item does when used is its own, whenever that is
     return Object.entries(sim.dealt.me || {}).reduce((n, [src, r]) => own.has(src) ? n : n + r.bullet + r.spirit + r.melee + r.pure, 0);
   };
   const without = (items, imbue, gun, seed) => { const key = [items, gun, seed].join(); if (!kept.has(key)) kept.set(key, play(items, imbue, -1, gun, seed)); return kept.get(key); };
   return {
-    adds(items, slot, gun, imbue = build.imbue) { const seeds = gun ? [7, 21, 42] : [7], sum = seeds.reduce((n, s) => n + play(items, imbue, slot, gun, s) - without(items, imbue, gun, s), 0) / seeds.length; return sum < 0.5 ? 0 : sum; },
+    adds(items, slot, gun, imbue = build.imbue, seeds = gun ? [7, 21, 42] : [7]) { const sum = seeds.reduce((n, s) => n + play(items, imbue, slot, gun, s) - without(items, imbue, gun, s), 0) / seeds.length; return sum < 0.5 ? 0 : sum; },
     wait(items, slot, imbue = build.imbue) { const u = still(data, { ...build, imbue }, items); return u.abilities[slot].spec.passive ? 0 : u.cooldown(slot); },
+    seconds: gun => gun ? GUN_SECONDS : SPELL_SECONDS,
     viaGun(slot) { const { spec } = still(data, build, []).abilities[slot]; return !!spec.passive || spec.some?.(([op]) => op === "bullets") || false; },
   };
 }
@@ -170,7 +171,7 @@ export function* spellRanking(data, build, slot, wanted) {
 }
 // plain is the hero whose own resistances come closest to none.
 const plains = new WeakMap();
-function plain(data) {
+export function plain(data) {
   const armor = cls => { const S = new Sim(data, { units: [{ id: "u", hero: cls, level: 20 }] }).unit("u").S; return Math.abs(S.bres) + Math.abs(S.sres) + Math.abs(S.mres); };
   return plains.get(data) ?? plains.set(data, data.heroes.map(h => [h.cls, armor(h.cls)]).reduce((a, b) => b[1] < a[1] ? b : a)[0]).get(data);
 }
