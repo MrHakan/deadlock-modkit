@@ -1,11 +1,15 @@
 // The Item Trainer's page: scenarios, builds, the item pages and the controls around the arena.
 // engine.mjs plays the fight, view.mjs draws it, probe.mjs answers "what does this item do".
 
+import { crew, find as findBest } from "./best.mjs";
+import { DAYS, earned, outfit, popular, upgraded } from "./builds.mjs";
 import { rush, steer } from "./motion.mjs";
 import { bouts, everything, opponent, DUEL_SECONDS } from "./duel.mjs";
-import { Sim, TICK, distance, imbuable, imbueSlot, index, itemRules, itemState, scaled } from "./engine.mjs";
+import { Sim, TICK, distance, imbuable, imbueSlot, index, itemRules, itemState, levelOf, scaled } from "./engine.mjs";
 import { bundled, changed, past, span, withOld } from "./patches.mjs";
 import { GUN_SECONDS, SHOWN, facts, gradeDiff, imbueDiff, ranking, score, spellDamage, spellRanking, statChange, statDiff, withItem, withoutItem } from "./probe.mjs";
+import { GOALS } from "./goals.mjs";
+import { replay, valueAt, wanted as ordered } from "./order.mjs";
 import { beside, called } from "./roster.mjs";
 import { FACE, SCENARIOS, field as others, sceneOf } from "./scenarios.mjs";
 import { person, readLink, writeLink } from "./share.mjs";
@@ -66,7 +70,7 @@ const before = past(data, notes, game?.values ? game.build : 0), pastOf = cls =>
 // item is the one on show. trying says it is only being tried, from a list or a link: the next one
 // replaces it. What the shop sells is yours until you sell it, and opening the shop settles a try.
 // face is whose side of it the card tells; auto lets the item choose the scene that shows it best.
-const fresh = () => ({ scenario: "dummy", auto: true, immortal: true, units: [person("me", "me", "hero_haze", { items: ["upgrade_toxic_bullets"] })], selected: "me", item: "upgrade_toxic_bullets", trying: null, face: "enemy", shelf: "weapon", imbueSlot: 0, lang: "", speed: 1, volume: 0.6, muted: false, pov: null, seconds: 15, rival: null, sort: "dps", spell: -1, spellSort: "amount", most: 9999, log: "items" });
+const fresh = () => ({ scenario: "dummy", auto: true, immortal: true, units: [person("me", "me", "hero_haze", { items: ["upgrade_toxic_bullets"] })], selected: "me", item: "upgrade_toxic_bullets", trying: null, face: "enemy", shelf: "weapon", imbueSlot: 0, lang: "", speed: 1, volume: 0.6, muted: false, pov: null, seconds: 15, rival: null, sort: "dps", spell: -1, spellSort: "amount", most: 9999, goal: "all", once: false, budget: 0, log: "items" });
 let state = fresh(), own = null, news = ""; // own is your build while a link's is on show; news is what the notice says
 try {
   const old = JSON.parse(localStorage.getItem(SAVED));
@@ -133,7 +137,7 @@ function rebuild(aim) {
   older = state.rival ? state.scenario === FACE ? null : { rival: true, data, sim: new Sim(data, rivalSide()) } : versus !== null && mine().items.includes(state.item) && pastOf(state.item)[versus] || null;
   if (older && !older.rival) { older = { ...older, data: withOld(data, older.item), seconds: span(state.seconds, older.item, ix.items.get(state.item)) }; older.sim = new Sim(older.data, state); } else if (!older) versus = null;
   document.body.classList.toggle("versus", !!older); document.body.classList.toggle("rivals", !!older?.rival); $("past").hidden = !older;
-  left = 0; log = []; ranks = null; compared = null; verdict = null; job++; if (drawer === "compare") compare();
+  left = 0; log = []; ranks = null; compared = null; verdict = null; job++; unseek(); if (drawer === "compare") compare(); if (drawer === "order") workOut();
   sound?.prepare(cast());
   if (view) { view.pov = state.pov; view.focus = state.item; view.reset(sim.units); if (aim) view.frame(sim.units, faced()); view.inset(insets()); }
   if (older && view) {
@@ -180,11 +184,26 @@ function show(cls, old = null) {
   versus = old; scouted = "";
   state.item = cls; state.shelf = souls(ix.items.get(cls)) ? ix.items.get(cls).slot : "brawl"; state.selected = "me";
   if (state.rival) return rebuild(); // a duel stays in its scene
-  if (drawer !== "details" && drawer !== "compare") drawer = "";
+  if (!["details", "compare", "popular", "best", "order"].includes(drawer)) drawer = "";
   const f = factsOf(buildOf(me), cls), says = list => list.some(x => !x.always && sentence(x));
   look(itemRules(ix.items.get(cls))?.on === "ally" ? "ally" : says(f.enemy) ? "enemy" : says(f.ally) && !says(f.me) ? "ally" : "me");
   if (state.auto) suit(f);
   running = true; rebuild(true);
+}
+// wear puts a whole set of items on you, with the level and upgrades that come with it, if any. What
+// you had on before is kept until unwear brings it back; sets tried one after another do not replace it.
+let kept = null, worn = "";
+const wearing = () => { const { level, tiers, items, imbue } = mine(); return { level, tiers: [...tiers], items: [...items], imbue: { ...imbue } }; };
+function wear(items, imbue, more = {}) {
+  if (!kept || JSON.stringify(wearing()) !== worn) kept = wearing();
+  dress({ ...more, items: [...items], imbue: { ...imbue } });
+  worn = JSON.stringify(wearing());
+}
+function unwear() { const was = kept; kept = null; if (was) dress(was); }
+function dress(set) {
+  Object.assign(mine(), set); state.trying = null;
+  const item = set.items.includes(state.item) ? state.item : set.items.at(-1);
+  if (item) show(item); else { state.item = null; rebuild(); }
 }
 // suit sets up the fight in which the item does its thing.
 function suit(f, want) {
@@ -512,7 +531,6 @@ const drawers = {
   } },
   unit: { title: () => unitName(state.selected), body: unitBody },
   details: { title: () => t("details"), body: detailsBody },
-  builds: { title: () => t("buildMenu"), body: () => `<nav class="menu"><button data-act="open" data-k="duel">${line("duel")}<b>${t("duel")}</b><span>${t("duelAbout")}</span></button></nav>` },
   duel: { title: () => t("duel"), back: "builds", body: duelBody },
   more: { title: () => t("more"), body() {
     return `<nav class="menu"><button data-act="open" data-k="compare">${line("compare")}<b>${t("tabCompare")}</b><span>${t("compareAbout")}</span></button><button data-act="open" data-k="stats">${line("stats")}<b>${t("tabStats")}</b><span>${t("statsAbout")}</span></button><button data-act="open" data-k="log">${line("log")}<b>${t("tabLog")}</b><span>${t("logAbout")}</span></button>${game ? `<a href="/?t=${encodeURIComponent(TOKEN)}">${line("studio")}<b>${t("studio")}</b></a>` : ""}<a class="star" href="${PROJECT}" target="_blank" rel="noopener">${line("star")}<b>${t("starRepo")}</b></a></nav>
@@ -524,6 +542,8 @@ const drawers = {
       <button data-act="reset">${t("reset")}</button>
       <p class="app"><img src="icon.svg" width="28" height="28" alt=""> ${TOKEN ? "Deadlock Modkit " + esc(about?.version ?? "") : `<span><a href="${PROJECT}">Deadlock Modkit</a> <span class="dim">${t("getApp")}</span></span>`}</p>`;
   } },
+  builds: { title: () => t("buildMenu"), body: () => `<nav class="menu">${[["popular", "popular", "popularAbout"], ["best", "best", "bestAbout"], ["order", "tabOrder", "orderAbout"], ["duel", "duel", "duelAbout"]].map(([k, name, about]) => `<button data-act="open" data-k="${k}">${line(k)}<b>${t(name)}</b><span>${t(about)}</span></button>`).join("")}</nav>` },
+  popular: { title: () => t("popular"), back: "builds", body: popularBody }, best: { title: () => t("best"), back: "builds", body: bestBody }, order: { title: () => t("tabOrder"), back: "builds", body: orderBody },
   compare: { title: () => t("tabCompare"), back: "more", body: compareBody }, stats: { title: () => t("statsOf", unitName(state.selected)), back: "more", body: statsBody }, log: { title: () => t("tabLog"), back: "more", body: logBody },
 };
 const sourceNote = () => { const from = view && view.sources(); return [no3d || (from?.has("figure") ? "" : t(from?.has("game") ? "modelsGame" : "modelsWeb")), view?.stuck() && t("noClips", view.stuck()), game && game.values ? t("valuesGame", game.build, game.values) : t("valuesData", data.clientVersion)].filter(Boolean).join(". ") + "."; };
@@ -533,6 +553,7 @@ function renderDrawer() {
   const at = el.scrollTop, key = drawer + (drawer === "unit" ? state.selected : ""), same = el.dataset.key === key;
   el.innerHTML = `<header>${d.back ? iconButton("open", "back", t("back"), `data-k="${d.back}"`) : ""}<h2>${esc(d.title())}</h2>${iconButton("close", "close", t("close"), 'data-key="Esc"')}</header>${d.body()}`;
   el.dataset.key = key; el.scrollTop = same ? at : 0;
+  if (drawer === "order") readOrder();
 }
 // With two arenas the page itself makes room for the drawer, and the card lies on the past one, or on yours in a duel.
 const under = () => ({ top: Math.min(290, innerHeight * 0.42) }); // the names of a duel stand over its arenas, with the rival's items
@@ -581,6 +602,27 @@ function detailsBody() {
     ${i.from?.length ? `<section><h3>${t("builds")}</h3><div class="row wrap">${i.from.map(link).join("")}</div></section>` : ""}${into.length ? `<section><h3>${t("buildsInto")}</h3><div class="row wrap">${into.map(x => link(x.cls)).join("")}</div></section>` : ""}`;
 }
 
+// --- what players use ---
+const played = new Map(); // hero -> { list } once deadlock-api answered, { failed } when it did not
+function popularBody() {
+  const u = mine(), got = played.get(u.hero);
+  if (!got) {
+    const mark = {}; played.set(u.hero, mark);
+    popular(ix, u.hero).then(list => { mark.list = list; }, e => { console.warn(e); mark.failed = true; }).then(() => { if (drawer === "popular") renderDrawer(); });
+  }
+  if (got?.failed) return `<p>${t("popularFail")}</p><button data-act="repopular">${t("retry")}</button>`;
+  if (!got?.list) return `<p class="dim">…</p>`;
+  if (!got.list.length) return `<p>${t("popularNone")}</p>`;
+  const back = kept ? `<button data-act="unwear">${t("undoWear")}</button>` : "";
+  let any = false;
+  return `<p>${esc(t("popularOf", heroName(u), DAYS))}</p><div class="pubs">${got.list.map((b, n) => {
+    const { items, left } = b.set ||= outfit(ix, b), on = !any && items.length === u.items.length && items.every(c => u.items.includes(c)); any ||= on;
+    return `<button data-act="wear" data-n="${n}" aria-pressed="${on}"><b>${esc(b.name)}</b><span>${t("playedWon", num(b.matches, 0), num(b.wins / b.matches * 100, 0))}</span><span class="set">${items.map(c => pic(image(c), ix.items.get(c).slot)).join("")}</span></button>${on ? `<div class="plan"><p>${t(left.length ? "woreMost" : "woreAll", items.length, u.level, left.length)}</p>${back}${part("plan", t("wholeList"), b.groups.map(g => `<section><h3>${esc(g.optional ? t("optional", groupName(g)) : groupName(g))}</h3><div class="carry">${g.items.map(m => tile("item", `data-cls="${m.cls}" data-tip aria-label="${esc(sourceName(m.cls))}"`, pic(image(m.cls), ""), ix.items.get(m.cls).slot + (u.items.includes(m.cls) ? "" : " spare"))).join("")}</div></section>`).join(""))}</div>` : ""}`;
+  }).join("")}</div>${any ? "" : back}<p class="dim">${t("popularNote")}</p>`;
+}
+// Groups have their author's own names, or one of the game's, which builds hold by its key.
+const groupName = g => { const k = g.name.match(/^#Citadel_HeroBuilds_(Early|Mid|Late|Lane)(Game)?$/)?.[1]; return k ? t("grp" + k) : g.name.startsWith("#") || !g.name.trim() ? t("items") : g.name; };
+
 // --- comparing ---
 const MEASURES = [["dps", "mDps", 1], ["heal", "mHeal", 1], ["taken", "mTaken", -1], ["foes", "mFoes", -1], ["kill", "mKill", -1], ["death", "mDeath", 1]];
 const measure = (k, v, s = state.seconds) => (k === "kill" || k === "death") ? (v >= s - 0.01 ? k === "kill" ? t("never", s) : secs(s) + "+" : secs(v)) : num(v, older ? undefined : 0);
@@ -625,6 +667,105 @@ function rank() {
   };
   more();
 }
+
+// --- the best build for your souls and a goal ---
+// sought is the last search: { key: what it was for, hands: who plays for it, done, found or failed }.
+let sought = null;
+const purse = () => state.budget || Math.max(800, Math.ceil(data.levels[mine().level - 1][0] / 400) * 400), aimedAt = () => state.once && state.goal in [0, 1, 2, 3] ? "use" + state.goal : state.goal;
+const seeker = () => ({ hero: mine().hero, level: state.budget ? levelOf(data, state.budget) : mine().level, tiers: [...mine().tiers] }), seekKey = () => JSON.stringify([seeker(), aimedAt(), purse()]);
+const seeking = () => sought && !sought.found && !sought.failed;
+function unseek(always = false) { if (seeking() && (always || sought.key !== seekKey())) { sought.hands.stop(); sought = null; } }
+function seek() {
+  unseek();
+  if (seeking()) { unseek(true); return renderDrawer(); }
+  const u = mine(), goal = aimedAt(), me = sought = { key: seekKey(), hands: crew(data, goal), done: 0 }, over = more => { me.hands.stop(); Object.assign(me, more); if (sought === me && drawer === "best") renderDrawer(); };
+  renderDrawer();
+  findBest(data, { ...seeker(), items: [...u.items], imbue: { ...u.imbue } }, goal, purse(), me.hands.play, done => { me.done = done; const bar = sought === me && drawer === "best" && $("drawer").querySelector(".busy i"); if (bar) bar.style.width = done * 100 + "%"; })
+    .then(found => over({ found }), e => { console.warn(e); over({ failed: true }); });
+}
+function bestBody() {
+  const u = mine(), g = state.goal, spell = typeof g === "number", at = sought?.key === seekKey() ? sought : null, busy = at && seeking();
+  return `<button class="who me" data-act="roster">${pic(ix.heroes.get(u.hero).icon, "")}<span class="grow"><b>${esc(heroName(u))}</b><span>${line("swap")}${t("changeHero")}</span></span></button>
+    <div>${field(t("budget"), slider("budget", 800, 76800, 400, purse(), t("budget")), num(purse(), 0))}<p class="dim">${t("budgetLevel", seeker().level)}</p></div>
+    <section><h3>${t("bestFor")}</h3>${goalPicker("goal", t("bestFor"))}<b>${esc(goalName(g))}</b>${spell ? `<div class="pips">${[[0, "goalSteady"], [1, "goalOnce"]].map(([v, k]) => `<button data-act="once" data-v="${v}" aria-pressed="${!!v === state.once}">${t(k)}</button>`).join("")}</div>` : ""}
+      <button class="main" data-act="seek">${t(busy ? "stop" : "bestGo")}</button>${busy ? `<div class="busy"><i style="width:${at.done * 100}%"></i></div>` : ""}</section>
+    ${at?.failed ? `<p class="warn">${t("bestFail")}</p>` : at?.found ? foundBody(at.found) : ""}<p class="dim">${t("bestHow")}</p>`;
+}
+function foundBody({ parts, build, now, then }) {
+  const u = mine(), g = state.goal; if (!parts.length) return `<p>${esc(t(typeof g === "number" ? "bestNoDamage" : "bestNone", goalName(g)))}</p>`;
+  const cost = price(build), same = build.level === u.level && build.items.length === u.items.length && build.items.every(c => u.items.includes(c)), number = v => num(v, v < 100 ? 1 : 0);
+  const unit = g === "all" ? t("unitBest") : g === "gun" ? t("unitGun") : g === "tough" ? t("unitTough") : t(state.once ? "unitOnce" : "unitSpell", goalName(g));
+  return `<section><ul class="found">${change1(esc(unit), g === "all" ? "" : number(now), g === "all" ? num(then / now, 1) + "×" : number(then) + (moved(now, then) ? percent(now, then) : ""))}</ul>
+    ${same ? `<p>${t("bestSame")}</p>` : ""}<div class="row wrap">${same ? `<button data-act="open" data-k="order">${t("tabOrder")}</button>` : `<button class="main" data-act="wearbest">${t("bestWear")}</button>`}${kept ? `<button data-act="unwear">${t("undoWear")}</button>` : ""}</div>
+    <table class="parts"><thead><tr><th>${t("bestTotal", num(cost, 0))}</th><th>${t("bestPart")}</th></tr></thead><tbody>${parts.map(p => `<tr class="${ix.items.get(p.cls).slot}" data-tip data-cls="${p.cls}"><td>${pic(image(p.cls), "")}${esc(sourceName(p.cls))}</td><td>${share(-p.share)}</td></tr>`).join("")}</tbody></table>
+    ${purse() - cost >= 800 && parts.length < SLOTS ? `<p class="dim">${t("bestLeft")}</p>` : ""}</section>`;
+}
+
+// --- the buying order: your items in the order that makes you strong the soonest ---
+// plan is what is known of it, for the build and the goal in key; the worker plays the fights.
+let plan = null, planner = null, cursor = null;
+const plans = new Map();
+function workOut() {
+  const { hero, tiers, items, imbue } = mine(), build = { hero, tiers, items, imbue }, key = JSON.stringify([build, state.goal]);
+  if (plan?.key === key) return;
+  planner?.terminate(); planner = null; cursor = null; plan = plans.get(key) || { key, goal: state.goal, share: 0 };
+  if (plan.best || ordered(ix, items).length < 2) return;
+  const now = plan, done = more => { Object.assign(now, more); if (now.best) { plans.set(key, now); planner.terminate(); planner = null; } if (plan === now && drawer === "order") renderDrawer(); };
+  planner = new Worker(new URL("order-worker.mjs", import.meta.url), { type: "module" });
+  planner.onmessage = e => { if (e.data.best) return done(e.data); now.share = e.data.share; const bar = $("drawer").querySelector(".busy i"); if (plan === now && bar) bar.style.width = now.share * 100 + "%"; };
+  planner.onerror = e => { console.warn(e); done({ failed: true }); };
+  planner.postMessage({ data, build: structuredClone(build), goal: state.goal });
+}
+const goalName = g => g === "all" ? t("goalAll") : g === "gun" ? t("goalGun") : g === "tough" ? t("goalTough") : pick(abilityOf(mine(), g).name);
+const goalPicker = (act, label) => `<div class="deeds goals" role="group" aria-label="${label}">${GOALS.map(g => tile(act, `data-v="${g}" data-hint aria-label="${esc(goalName(g))}" aria-pressed="${state.goal === g}"`, g === "all" ? line("compare") : pic(g === "gun" ? ART.shoot : g === "tough" ? ART.vitality : abilityOf(mine(), g).img, ""))).join("")}</div>`;
+function orderBody() {
+  const g = state.goal, head = `<p>${t("orderFor")}</p>${goalPicker("goal", t("orderFor"))}`;
+  if (ordered(ix, mine().items).length < 2) return `${head}<p class="dim">${t("orderFew")}</p><button class="main" data-act="shop">${t("shop")}</button>`;
+  if (plan?.failed) return `${head}<p class="warn">${t("orderFail")}</p>`;
+  if (!plan?.best) return `${head}<p class="dim" role="status">${t("orderBusy")}</p><div class="busy"><i style="width:${(plan?.share || 0) * 100}%"></i></div>`;
+  if (!plan.best.at(-1).value) return `${head}<p class="dim">${esc(t("orderNone", goalName(g)))}</p>`;
+  const steps = replay(ix, plan.order, true), bought = new Map(plan.best.filter(p => p.was !== undefined).map(p => [p.souls, p]));
+  return `${head}<p class="dim">${esc(g === "all" ? t("unitAll") : g === "gun" ? t("unitGun") : g === "tough" ? t("unitTough") : t("unitSpell", goalName(g)))}</p>
+    <div class="read" id="read"></div>${orderChart()}
+    <ol class="steps">${steps.map((s, n) => { const p = bought.get(s.souls), i = ix.items.get(s.cls), up = p.value > p.was * 1.005; return `<li class="${i.slot}" data-n="${n + 1}" data-cls="${s.cls}" data-tip><span class="pic">${pic(i.img, "")}${s.used.length ? pic(image(s.used[0]), "badge") : ""}</span><span class="grow"><b>${esc(pick(i.name))}</b><span class="dim">${t("orderStep", num(s.price, 0), num(s.souls, 0))}</span></span><span class="${up ? "ok" : "dim"}">${up ? p.was > 0 ? percent(p.was, p.value) : "+" + num(p.value) : t("noGain")}</span></li>`; }).join("")}</ol><p class="dim">${t("orderNote")}</p>`;
+}
+// The chart: strength over souls, a step line for the best order and a grey one for yours. Pointing
+// at it, or the arrow keys, move a cursor that the line above it and the list below it follow.
+const PLOT = { w: 352, h: 190, l: 38, r: 8, t: 10, b: 24 };
+const strength = v => state.goal === "all" ? num(v / plan.best[0].value, 1) + "×" : num(v, v < 10 ? 1 : 0);
+const clean = most => { const e = 10 ** Math.floor(Math.log10(most)); return [1, 2, 5, 10].map(k => k * e).find(k => most / k <= 4.5) / (most / e < 2 ? 2 : 1); }; // a round step for three or four ticks
+function orderPlot() {
+  const { best, own } = plan, unit = state.goal === "all" ? best[0].value : 1, end = best.at(-1).souls, top = Math.max(...[...best, ...own].map(p => p.value));
+  return { unit, end, top, x: n => PLOT.l + n / end * (PLOT.w - PLOT.l - PLOT.r), y: v => PLOT.h - PLOT.b - v / top * (PLOT.h - PLOT.t - PLOT.b) };
+}
+function orderChart() {
+  const { unit, end, top, x, y } = orderPlot(), ticks = (most, step) => Array.from({ length: Math.floor(most / step + 1e-9) }, (_, n) => (n + 1) * step);
+  const path = points => points.map((p, n) => n ? `H${x(p.souls).toFixed(1)}V${y(p.value).toFixed(1)}` : `M${x(0)} ${y(p.value).toFixed(1)}`).join("");
+  return `<svg class="plot" id="plot" viewBox="0 0 ${PLOT.w} ${PLOT.h}" tabindex="0" role="slider" aria-label="${t("tabOrder")}" aria-valuemin="0" aria-valuemax="${end}">
+    ${ticks(top / unit, clean(top / unit)).map(v => `<path class="grid" d="M${PLOT.l} ${y(v * unit)}H${PLOT.w - PLOT.r}"/><text x="${PLOT.l - 6}" y="${y(v * unit) + 4}" text-anchor="end">${num(v, v < 10 && v % 1 ? 1 : 0)}${state.goal === "all" ? "×" : ""}</text>`).join("")}<path class="grid" d="M${PLOT.l} ${y(0)}H${PLOT.w - PLOT.r}"/>
+    ${ticks(end, clean(end)).map(n => `<text x="${x(n)}" y="${PLOT.h - 6}" text-anchor="${x(n) > PLOT.w - 30 ? "end" : "middle"}">${num(n, 0)}</text>`).join("")}
+    <path class="own" d="${path(plan.own)}"/><path class="best" d="${path(plan.best)}"/><path class="cross"/><circle class="own" r="4"/><circle class="best" r="5"/></svg>`;
+}
+// readOrder puts the cursor at a number of souls: at first where the two orders differ the most.
+function readOrder(n = cursor) {
+  const svg = $("plot"); if (!svg || !plan?.best) return;
+  const { best, own } = plan, { end, x, y } = orderPlot(), gap = p => p.value / (valueAt(own, p.souls).value || 1);
+  cursor = n = Math.max(0, Math.min(end, n ?? best.slice(1, -1).reduce((a, p) => gap(p) > gap(a) ? p : a, best[1]).souls));
+  const a = valueAt(best, n), b = valueAt(own, n);
+  svg.querySelector(".cross").setAttribute("d", `M${x(n)} ${PLOT.t}V${PLOT.h - PLOT.b}`);
+  for (const [k, p] of [["best", a], ["own", b]]) { const dot = svg.querySelector("circle." + k); dot.setAttribute("cx", x(n)); dot.setAttribute("cy", y(p.value)); }
+  const says = `${t("atSouls", num(n, 0))}, ${t("atLevel", a.level)}`;
+  svg.setAttribute("aria-valuenow", n); svg.setAttribute("aria-valuetext", `${says}. ${t("orderBest")}: ${strength(a.value)}. ${t("orderOwn")}: ${strength(b.value)}`);
+  $("read").innerHTML = `<p>${says}</p><div class="best"><b>${strength(a.value)}</b><span>${t("orderBest")}</span></div><div class="own"><b>${strength(b.value)}</b><span>${t("orderOwn")}</span></div>`;
+  for (const li of $("drawer").querySelectorAll(".steps li")) { li.classList.toggle("has", +li.dataset.n <= a.step); li.classList.toggle("at", +li.dataset.n === a.step); }
+}
+const pointed = e => { const r = $("plot").getBoundingClientRect(), { end } = orderPlot(); return Math.round(((e.clientX - r.left) / r.width * PLOT.w - PLOT.l) / (PLOT.w - PLOT.l - PLOT.r) * end / 100) * 100; };
+for (const k of ["pointermove", "pointerdown"]) $("drawer").addEventListener(k, e => { if (e.target.closest("#plot")) readOrder(pointed(e)); });
+$("drawer").addEventListener("pointerover", e => { const li = !byTouch(e) && e.target.closest(".steps li"); if (li && plan?.best) readOrder(replay(ix, plan.order, true)[li.dataset.n - 1].souls); });
+$("drawer").addEventListener("keydown", e => {
+  const way = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 }[e.key]; if (!way || e.target.id !== "plot") return;
+  e.preventDefault(); const at = plan.best.map(p => p.souls); readOrder(way > 0 ? at.find(n => n > cursor) : at.findLast(n => n < cursor));
+});
 
 // --- stats and log ---
 function statsBody() {
@@ -999,7 +1140,7 @@ const clicks = {
   reset() { state = { ...fresh(), lang: state.lang, volume: state.volume, muted: state.muted }; drawer = ""; choose(state.item); },
   mute(d, el) { if (el && sound.asleep && !state.muted) return; state.muted = !state.muted; if (!state.muted && !state.volume) state.volume = 0.6; loud(); renderTools(); renderDrawer(); },
   lang(d) { state.lang = d.v; setLanguage(d.v); $("shop").innerHTML = ""; save(); renderAll(); }, speed(d) { state.speed = +d.v; save(); renderDrawer(); },
-  open(d) { const again = drawer === d.k && !d.k.startsWith("details"); if (d.k === "stats" && drawer !== "unit") state.selected = "me"; drawer = again ? "" : d.k; if (drawer === "compare") compare(); renderTools(); renderDrawer(); if (drawer) $("drawer").querySelector("header button:last-child").focus({ preventScroll: true }); },
+  open(d) { const again = drawer === d.k && !d.k.startsWith("details"); if (d.k === "stats" && drawer !== "unit") state.selected = "me"; drawer = again ? "" : d.k; if (drawer === "compare") compare(); if (drawer === "order") workOut(); renderTools(); renderDrawer(); if (drawer) $("drawer").querySelector("header button:last-child").focus({ preventScroll: true }); },
   async share() { try { await navigator.clipboard.writeText(WEB + "#" + writeLink(state)); setText($("why"), t("copied")); whyUntil = performance.now() + 2500; } catch { news = "link"; renderNews(); $("news").firstChild.select(); } },
   mine() { const { lang, speed, volume, muted } = state; state = { ...own, lang, speed, volume, muted }; own = null; news = ""; drawer = ""; rebuild(true); renderNews(); },
   duel() { const foe = mine(), { lang, speed, volume, muted } = state; state = { ...own, lang, speed, volume, muted }; own = null; rivalry(foe); }, endduel: endDuel, samelevel() { state.rival.level = mine().level; const foe = state.scenario === FACE && who("e1"); if (foe) foe.level = mine().level; rebuild(); },
@@ -1014,11 +1155,15 @@ const clicks = {
   pocket(d, el, e) { if (!wanted && byTouch(e)) return showTip(el, true); if (wanted) { if (swappable(d.cls)) { const cls = wanted; take(shopper(), d.cls); shopBuy(cls); } } else if (shopper() === mine()) show(d.cls); },
   tipbuy(d) { hideTip(); shopBuy(d.cls); }, tipsell(d) { hideTip(); sellFrom(shopper(), d.cls); }, tipclose() { hideTip(); },
   raise(d, el, e) { if (byTouch(e)) showTip(el, true); else grade(+d.slot, 1); }, tipgrade(d) { grade(+d.slot, 1); }, tiplower(d) { grade(+d.slot, -1); }, tipcast(d) { hideTip(); act("cast", +d.slot); },
+  goal(d) { state.goal = GOALS.find(g => String(g) === d.v); save(); if (drawer === "order") workOut(); unseek(); renderDrawer(); },
+  once(d) { state.once = d.v === "1"; save(); unseek(); renderDrawer(); }, seek, wearbest() { const { build } = sought.found; wear(build.items, build.imbue, { level: build.level }); },
   often(d) { once = d.v === "1"; renderDrawer(); },
   deed(d, el) {
     const k = d.k, id = actor(el); if (!once) return clicks.loop({ k });
     if (k.startsWith("cast")) act("cast", +k[4], id); else if (k === "use") for (const c of who(id).items) { if (itemRules(ix.items.get(c))?.active) act("use", c, id); } else act({ light: "lightm", heavy: "heavym" }[k] || k, null, id);
   },
+  wear(d) { const b = played.get(mine().hero)?.list?.[+d.n]; if (!b) return; const { items, imbue } = b.set, level = earned(data.levels, items.reduce((n, c) => n + souls(ix.items.get(c)), 0)); wear(items, imbue, { level, ...(b.points.length && { tiers: upgraded(b.points, data.levels[level - 1][2]) }) }); },
+  unwear, repopular() { played.delete(mine().hero); renderDrawer(); },
   versus(d) { drawer = ""; choose(state.item, d.n ? +d.n : null); },
   keep() { const why = mine().items.includes(state.item) ? "" : buy(mine(), state.item); if (why) return told(why); state.trying = null; rebuild(); },
   sell(d, el) { const u = who(actor(el)); if (u !== mine()) state.auto = false; take(u, d.cls); rebuild(); }, clear() { change(() => { for (const c of [...selected().items]) take(selected(), c); }); },
@@ -1046,6 +1191,7 @@ const changes = {
   level: v => change(() => { selected().level = +v; }), hpPct: v => change(() => { selected().hpPct = +v; }), immortal: (v, el) => change(() => { state.immortal = el.checked; }),
   distance: v => { change(() => { const u = selected(), me = mine(), far = distance(u, me) || 1, x = far > 0.1 ? (u.x - me.x) / far : 1, y = far > 0.1 ? (u.y - me.y) / far : 0; u.x = me.x + x * v; u.y = me.y + y * v; }); if (!state.pov) refocus(); },
   imbue: (v, el) => change(() => { selected().imbue[el.dataset.cls] = +v; }), headshots: v => order("headshots", +v), accuracy: v => order("accuracy", +v), move: v => order("move", v), target: v => order("target", v || null),
+  budget: v => { state.budget = +v; save(); unseek(); renderDrawer(); },
   volume: v => { state.volume = +v; state.muted = !+v; loud(); renderTools(); },
   seconds: v => { state.seconds = +v; compared = null; ranks = null; job++; compare(); if (older) rebuild(); renderDrawer(); }, sort: v => { state[state.spell < 0 ? "sort" : "spellSort"] = v; renderDrawer(); }, most: v => { state.most = +v; ranks = null; job++; compare(); renderDrawer(); },
 };
@@ -1058,7 +1204,7 @@ document.addEventListener("input", e => {
   if (e.target.id === "find") { find = e.target.value; renderShop(); return; }
   const out = e.target.type === "range" && e.target.parentElement.querySelector("output"), v = +e.target.value, a = e.target.dataset.act;
   if (a === "volume") sound?.set(v);
-  if (out) out.textContent = ["hpPct", "headshots", "accuracy", "volume"].includes(a) ? Math.round(v * 100) + "%" : a === "distance" ? num(v, 1) + " m" : v;
+  if (out) out.textContent = ["hpPct", "headshots", "accuracy", "volume"].includes(a) ? Math.round(v * 100) + "%" : a === "budget" ? num(v, 0) : a === "distance" ? num(v, 1) + " m" : v;
 });
 const held = new Set();
 // Space is the trigger: from the first time you hold it you shoot by hand, until R hands the gun back.
