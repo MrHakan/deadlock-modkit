@@ -467,7 +467,7 @@ function renderBar() {
     <div class="group">${h.abilities.map((c, i) => {
       const a = ix.abilities[c], im = u.items.find(x => ix.items.get(x).imbue && (u.imbue[x] ?? 0) === i);
       return `<div class="skill"><div class="grades" aria-hidden="true">${[3, 2, 1].map(n => `<i${u.tiers[i] >= n ? ' class="has"' : ""}>${u.tiers[i] >= n ? "" : GRADES[n - 1]}</i>`).join("")}</div>${tile("raise", `data-slot="${i}" id="ab${i}" data-tip aria-label="${esc(pick(a.name))}, ${t("gradeOf", u.tiers[i])}"`, `${pic(a.img, "")}<kbd>${i + 1}</kbd>${im ? pic(image(im), "badge") : ""}<span class="n"></span><span class="cd"></span>`)}</div>`;
-    }).join("")}</div><div class="points${rest < 0 ? " over" : ""}" role="img" data-hint aria-label="${esc(t("pointsOf", points - rest, points, u.level))}">${pic(ART.point, "")}${rest}</div>${Control.possible() ? `<button class="take" data-act="control" id="take">${line("aim")}<span>${t("control")}</span><kbd>T</kbd></button>` : ""}`;
+    }).join("")}</div><div class="points${rest < 0 ? " over" : ""}" role="img" data-hint aria-label="${esc(t("pointsOf", points - rest, points, u.level))}">${pic(ART.point, "")}${rest}</div>${Control.possible() ? `<button class="take" data-act="control" id="take" data-hint data-key="T" aria-label="${t("control")}">${line("aim")}<span>${t("control")}</span><kbd>T</kbd></button>` : ""}`;
   if (on) $(on)?.focus({ preventScroll: true });
   renderHud();
 }

@@ -55,7 +55,7 @@ input[type=range] { width: 100%; min-width: 0; accent-color: var(--floor); } inp
 #card .imbue .tile { background: var(--ink); opacity: .55; } #card .imbue .tile.on { opacity: 1; box-shadow: 0 0 0 3px var(--floor), 0 0 0 6px var(--ink); } #card .imbue .row { gap: 12px; padding: 4px 6px; } #card .imbue .tile:disabled { opacity: .2; }
 
 /* the bar */
-#dock { left: 400px; right: 0; bottom: 22px; display: flex; flex-direction: column; align-items: center; gap: 8px; pointer-events: none; transition: right .25s; } #dock > * { pointer-events: auto; }
+#dock { container: dock / inline-size; left: 400px; right: 0; bottom: 22px; display: flex; flex-direction: column; align-items: center; gap: 8px; pointer-events: none; transition: right .25s; } #dock > * { pointer-events: auto; }
 body:has(#drawer.open) #dock, body:has(#drawer.open) #notes { right: 400px; }
 #bar { display: flex; gap: 18px; padding: 10px; border-radius: 14px; background: var(--ink); color: var(--paper); max-width: calc(100% - 24px); align-items: flex-end; } #bar .group { display: flex; gap: 7px; min-width: 0; }
 .skill { display: grid; gap: 5px; } .grades { display: grid; gap: 3px; } .grades i { height: 11px; border-radius: 3px; background: var(--ink3); color: var(--soft); font: 700 9px/11px "Libre Franklin", sans-serif; text-align: center; } .grades .has { background: #6fd6a5; }
@@ -187,6 +187,7 @@ table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nu
 .diff > small { grid-column: 1 / -1; margin-top: -4px; } #ranks td:last-child { white-space: nowrap; } td:first-child > small { display: block; margin: 2px 0 0 34px; } td small, .diff span small { font-size: 12px; font-weight: 500; color: var(--soft); }
 #tip.touch { pointer-events: auto; inset: auto 8px 8px; max-height: 84dvh; overflow: auto; background: #1b1513; border-radius: 10px; } #tip.touch:popover-open { display: block; } #tip.touch article, #tip.touch aside { width: auto; margin: 0; box-shadow: none; } #tip.touch .row { position: sticky; bottom: 0; padding: 10px; background: #1b1513; } #tip.touch .row button { flex: 1; background: var(--ink3); } #tip.touch .row button:first-child { background: #99ffd6; color: var(--ink); }
 
+@media (max-width: 1390px) { body:has(#drawer.open) #tools [data-k=scene] b { display: none; } }
 @media (max-width: 1180px) { body:has(#drawer.open) #tools { visibility: hidden; } }
 @media (max-height: 800px) and (min-width: 821px) { #card { padding-top: 22px; gap: 11px; } #card h1 { font-size: 62px; } .desc { -webkit-line-clamp: 3; } .says { min-height: 70px; } }
 /* a phone: the arena above, the item under it, the drawer over all */
@@ -205,8 +206,11 @@ table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nu
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
 
 /* controlling the hero as in the game: only what the game shows, round a crosshair in the middle */
-.take { align-self: center; display: flex; align-items: center; gap: 8px; min-height: 52px; background: var(--floor); color: var(--ink); white-space: nowrap; } .take:hover:not(:disabled) { background: var(--paper); } .take kbd { font: 700 12px/1 "Libre Franklin", sans-serif; background: var(--ink); color: var(--paper); padding: 3px 5px; border-radius: 4px; }
+.take { align-self: center; flex: none; display: flex; align-items: center; gap: 8px; min-height: 52px; background: var(--floor); color: var(--ink); white-space: nowrap; } .take:hover:not(:disabled) { background: var(--paper); } .take kbd { font: 700 12px/1 "Libre Franklin", sans-serif; background: var(--ink); color: var(--paper); padding: 3px 5px; border-radius: 4px; }
 .control :is(#card, #tools, #news, #drawer, .take, .swap, .self) { display: none; } .control #hud { background: none; } .control :is(#notes, #dock) { left: 0; right: 0; } .control.versus #notes { top: 84px; } .control .era, .control.versus .era, .control.versus #past .era { left: 24px; top: 24px; } .control #past, .control.rivals #arena, .control.rivals #past { flex: 1 1 0; }
+/* beside the open drawer or in a small window: first the button loses its words, then the bar takes a second row, and last it makes way */
+@container dock (max-width: 600px) { #bar { gap: 12px; flex-wrap: wrap; justify-content: center; } .take > :not(svg) { display: none; } .take { width: 52px; padding: 0; justify-content: center; } }
+@container dock (max-width: 330px) { #bar { display: none; } }
 @media (max-width: 1279px) { .control #dock { left: 380px; } }
 .aim, #vitals { display: none; } .control .aim { display: block; position: absolute; left: 50%; top: 50%; width: 0; height: 0; z-index: 1; pointer-events: none; }
 .aim i, .aim > b { position: absolute; background: var(--paper); box-shadow: 0 0 0 1px #000; } .aim i { opacity: .62; width: 3px; height: 12px; left: -1.5px; } .aim i:nth-child(1) { top: -18px; } .aim i:nth-child(2) { top: 6px; } .aim i:nth-child(3), .aim i:nth-child(4) { width: 12px; height: 3px; top: -1.5px; } .aim i:nth-child(3) { left: -18px; } .aim i:nth-child(4) { left: 6px; } .aim > b { width: 4px; height: 4px; left: -2px; top: -2px; border-radius: 50%; }
