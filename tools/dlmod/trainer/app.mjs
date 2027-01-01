@@ -393,7 +393,7 @@ function updateBar() {
 function renderTools() {
   const s = SCENARIOS.find(s => s.id === state.scenario);
   const asleep = sound?.asleep && !state.muted, opens = k => `data-k="${k}" aria-expanded="${drawer === k}"`;
-  $("tools").innerHTML = `<button data-act="open" ${opens("scene")} class="icon" data-hint="${t("scenario")}" aria-label="${t("scenario")}: ${esc(pick(s.name))}">${line("scene")}<b>${esc(pick(s.name))}</b></button>${iconButton("play", "pause", t("pause"), 'id="play" data-key="P"')}${iconButton("restart", "restart", t("restart"))}${sound ? iconButton("mute", state.muted ? "silent" : "sound", t(asleep ? "wakeSound" : "sound"), `data-key="M" aria-pressed="${!state.muted}"`, asleep ? '<i class="dot"></i>' : "") : ""}${iconButton("share", "share", t("share"), `data-hint="${t("shareAbout")}"`)}${iconButton("open", "build", t("builds"), opens("builds"))}${iconButton("open", "more", t("more"), opens("more"))}`;
+  $("tools").innerHTML = `<button data-act="open" ${opens("scene")} class="icon" data-hint="${t("scenario")}" aria-label="${t("scenario")}: ${esc(pick(s.name))}">${line("scene")}<b>${esc(pick(s.name))}</b></button>${iconButton("play", "pause", t("pause"), 'id="play" data-key="P"')}${iconButton("restart", "restart", t("restart"))}${sound ? iconButton("mute", state.muted ? "silent" : "sound", t(asleep ? "wakeSound" : "sound"), `data-key="M" aria-pressed="${!state.muted}"`, asleep ? '<i class="dot"></i>' : "") : ""}${iconButton("share", "share", t("share"), `data-hint="${t("shareAbout")}"`)}${iconButton("open", "build", t("buildMenu"), opens("builds"))}${iconButton("open", "more", t("more"), opens("more"))}`;
   document.documentElement.lang = language(); document.title = "Deadlock Modkit: " + t("title");
   renderPlay();
 }
@@ -436,7 +436,7 @@ const drawers = {
       <button data-act="reset">${t("reset")}</button>
       <p class="app"><img src="icon.svg" width="28" height="28" alt=""> ${TOKEN ? "Deadlock Modkit " + esc(about?.version ?? "") : `<span><a href="${PROJECT}">Deadlock Modkit</a> <span class="dim">${t("getApp")}</span></span>`}</p>`;
   } },
-  builds: { title: () => t("builds"), body: () => `<nav class="menu"><button data-act="open" data-k="order">${line("order")}<b>${t("tabOrder")}</b><span>${t("orderAbout")}</span></button></nav>` },
+  builds: { title: () => t("buildMenu"), body: () => `<nav class="menu"><button data-act="open" data-k="order">${line("order")}<b>${t("tabOrder")}</b><span>${t("orderAbout")}</span></button></nav>` },
   order: { title: () => t("tabOrder"), back: "builds", body: orderBody },
   compare: { title: () => t("tabCompare"), back: "more", body: compareBody }, stats: { title: () => t("statsOf", unitName(state.selected)), back: "more", body: statsBody }, log: { title: () => t("tabLog"), back: "more", body: logBody },
 };

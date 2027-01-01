@@ -458,3 +458,8 @@ test("a build that the shop would not sell still gets an order", () => {
   assert.equal(finish(curve(data, { ...ordering([]), items: many }, "all", list, { worth: b => b.items.length })).at(-1).value, many.length);
   assert.deepEqual(finish(bestOrder(data, ordering([]), "all", { worth: () => 1 })), []);
 });
+
+test("no text of the page is written twice", () => { // the later one would win without a word
+  const keys = [...read("text.mjs").split("export const TEXT")[1].matchAll(/(?:^|[,{]) *(\w+): \[["']/gm)].map(m => m[1]);
+  assert.ok(keys.length > 200); assert.deepEqual(keys.filter((k, i) => keys.indexOf(k) !== i), []);
+});
