@@ -663,6 +663,12 @@ test("no text of the page is written twice", () => { // the later one would win 
 // --- the best build ---
 const seek = (budget, worth, start = []) => { const run = search(data, budget, { start }); let r = run.next(), n = 0; while (!r.done) { n += r.value.sets.length; r = run.next(r.value.sets.map(worth)); } return { ...r.value, played: n }; };
 
+test("no table row wears a class that something else is styled by", () => { // the roster's cards once folded Compare's rows into one line
+  const css = read("trainer.css"), rows = [...read("app.mjs").matchAll(/<tr class="([a-z]+)"/g)].map(m => m[1]);
+  assert.ok(rows.length);
+  for (const name of rows) assert.doesNotMatch(css, new RegExp(`(?<!tr)\\.${name}(?![\\w-])`), name);
+});
+
 test("the best build is the best of every set that a small budget buys", () => {
   const build = { hero: "hero_inferno", level: 5, tiers: [1, 1, 0, 0], items: [], imbue: {} }, known = new Map(), goal = "use0";
   const worth = s => { const k = [...s].sort().join(); if (!known.has(k)) known.set(k, power(data, dressed(data, build, goal, s), goal, [7])); return known.get(k); };
