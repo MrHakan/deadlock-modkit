@@ -614,12 +614,17 @@ function unitBody() {
     <div class="row">${iconButton("pov", "eye", t("eyes"), `data-id="${u.id}" aria-pressed="${state.pov === u.id}"`)}${iconButton("open", "stats", t("tabStats"), 'data-k="stats"')}${u !== me ? iconButton("remove", "remove", t("remove")) : ""}</div>`;
 }
 // deeds are the things a character can do, one picture each. A picture does it once or keeps doing
-// it, as the switch above them says; a lit one is being kept up.
+// it, as the switch above them says; a lit one is being kept up, and a click on it ends that. The gun
+// is only ever kept up. A character who still keeps something up is not on Once, whatever was chosen
+// for another one: every restart of the fight would have them do it again.
 let once = false;
+const atRest = u => ({ cast: [false, false, false, false], melee: "", parry: false, dash: false, ...(u !== mine() && { use: false }) }); // your own items have a switch of their own
+const keepsUp = u => Object.keys(atRest(u)).filter(k => k === "cast" ? u.order.cast.some(Boolean) : u.order[k]);
+const onOnce = u => once && !keepsUp(u).length;
 function deeds(u, h) {
-  const o = u.order, me = u === mine(), use = u.items.find(c => itemRules(ix.items.get(c))?.active);
-  const deed = (k, name, img, key, on, more = "data-hint") => tile("deed", `data-k="${k}" ${more} aria-label="${esc(name)}" aria-pressed="${!!on}"${me && key ? ` data-key="${key}"` : ""}${once && k === "shoot" ? " disabled" : ""}`, `${pic(img, "")}${me && key ? `<kbd>${key}</kbd>` : ""}`);
-  return `<div class="pips">${[[1, "once"], [0, "always"]].map(([v, k]) => `<button data-act="often" data-v="${v}" aria-pressed="${!!v === once}">${t(k)}</button>`).join("")}</div>
+  const o = u.order, me = u === mine(), one = onOnce(u), use = u.items.find(c => itemRules(ix.items.get(c))?.active);
+  const deed = (k, name, img, key, on, more = "data-hint") => tile("deed", `data-k="${k}" ${more} aria-label="${esc(name)}" aria-pressed="${!!on}"${me && key ? ` data-key="${key}"` : ""}`, `${pic(img, "")}${me && key ? `<kbd>${key}</kbd>` : ""}`);
+  return `<div class="pips">${[[1, "once"], [0, "always"]].map(([v, k]) => `<button data-act="often" data-v="${v}" aria-pressed="${!!v === one}">${t(k)}</button>`).join("")}</div>
     <div class="deeds">${deed("shoot", t("shoot"), ART.shoot, t("space"), o.shoot && !(me && byHand))}${h.abilities.map((c, i) => deed("cast" + i, pick(ix.abilities[c].name), ix.abilities[c].img, i + 1, o.cast[i], `data-tip data-slot="${i}"`)).join("")}${deed("light", t("lightM"), ART.light, "Q", o.melee === "light")}${deed("heavy", t("heavyM"), ART.heavy, "E", o.melee === "heavy")}${deed("parry", t("parry"), ART.parry, "F", o.parry)}${deed("dash", t("dash"), ART.dash, "Shift", o.dash)}${use ? deed("use", t("autoItems"), image(use), "", me ? itemsAlone() : o.use) : ""}</div>`;
 }
 
@@ -1205,9 +1210,10 @@ const clicks = {
   goal(d) { state.goal = GOALS.find(g => String(g) === d.v); save(); if (drawer === "order") workOut(); unseek(); renderDrawer(); },
   once(d) { state.once = d.v === "1"; save(); unseek(); renderDrawer(); }, seek, wearbest() { const { build } = sought.found; wear(build.items, build.imbue, { level: build.level }); },
   autoitems(d, el, e) { autoItems(); if (!e.detail) $("hud").querySelector(".self")?.focus({ preventScroll: true }); },
-  often(d) { once = d.v === "1"; renderDrawer(); },
+  often(d) { once = d.v === "1"; const u = selected(), rest = atRest(u); if (once) for (const k of keepsUp(u)) order(k, rest[k], u); renderDrawer(); },
   deed(d, el) {
-    const k = d.k, id = actor(el); if (!once) return clicks.loop({ k });
+    const k = d.k, id = actor(el), one = onOnce(who(id)); if (!one) once = false; // the switch stays where it was seen
+    if (!one || k === "shoot" || el.getAttribute("aria-pressed") === "true") return clicks.loop({ k });
     if (k.startsWith("cast")) act("cast", +k[4], id); else if (k === "use") for (const c of who(id).items) { if (itemRules(ix.items.get(c))?.active) act("use", c, id); } else act({ light: "lightm", heavy: "heavym" }[k] || k, null, id);
   },
   wear(d) { const b = played.get(mine().hero)?.list?.[+d.n]; if (!b) return; const { items, imbue } = b.set, level = earned(data.levels, items.reduce((n, c) => n + souls(ix.items.get(c)), 0)); wear(items, imbue, { level, ...(b.points.length && { tiers: upgraded(b.points, data.levels[level - 1][2]) }) }); },
