@@ -8,6 +8,7 @@
 //   wait S, channel S   what follows comes later / the caster stands still for it
 //   hit, hitw, hitm D [times]    spirit, weapon, melee damage       pct P cur|max|missing
 //   dot, dotw D S, dotpct P S    damage a second for S seconds; dotpct in % of current health
+//   field D S, fieldpct P S      the same from a burning floor, an aura or a turret: it is no debuff, so debuff resist does not shorten it
 //   stun, silence, sleep, immobilize, disarm, curse, petrify, lift, fear, movesilence, nostamina S
 //   slow P S, amp P S [max], debuff S values…, buff S values…
 //   heal H, healpct P, regen H S, barrier B S, self STATE S, give STATE S, bullets D S, ammo, endless
@@ -36,7 +37,7 @@ const every = (k, key, seconds) => (k.mem[key] || 0) <= k.sim.time && (k.mem[key
 
 export const ABILITIES = {
   // Abrams
-  citadel_ability_bull_heal: use({ on: "aoe", range: "Radius", leech: "HealingFactor" }, ["near", "Radius"], ["dot", "DPS", "AbilityDuration"]),
+  citadel_ability_bull_heal: use({ on: "aoe", range: "Radius", leech: "HealingFactor" }, ["near", "Radius"], ["field", "DPS", "AbilityDuration"]),
   citadel_ability_bull_charge: enemy(["blink"], ["wait", 0.4], ["hit", "Damage"], ["stun", "StunDuration"], ["slow", "SlowPercent", "SlowDuration"], ["buff", "WeaponPowerIncreaseDuration", "WeaponDamageBonus"]),
   citadel_ability_passive_beefy: passive({
     tick: always(["BonusMaxHealth", "hp", 1], ["BonusHealthRegen", "regen", 1], ["StatusResistancePercent", "tenacity"]),
@@ -153,7 +154,7 @@ export const ABILITIES = {
   ability_gravity_lasso: enemy(["hit", "Damage"], ["pull"], ["stun", "AbilityDuration"]),
   // Infernus
   ability_incendiary_projectile: enemy(["hit", "Damage"], ["slow", "SlowPercent", "SlowDuration"], ["amp", "IncomingDamagePercentFromCaster", "DebuffDuration"], ["debuff", "DebuffDuration", "HealAmpReceivePenaltyPercent", "HealAmpRegenPenaltyPercent"]),
-  ability_flame_dash: aoe("FlameAuraRadius", ["dot", "DPS", "AbilityDuration"], ["buff", "AbilityDuration", "SlowResistance"]),
+  ability_flame_dash: aoe("FlameAuraRadius", ["field", "DPS", "AbilityDuration"], ["buff", "AbilityDuration", "SlowResistance"]),
   ability_afterburn: passive({
     hit(k, shot) {
       const burning = k.to.effects.find(e => e.src === k.a.cls && e.by === k.me), row = k.mem[k.to.id] ||= { v: 0, at: 0 };
@@ -170,7 +171,7 @@ export const ABILITIES = {
     for (const f of k.sim.near(k.me, r, k.sim.enemiesOf(k.me))) { pay(k, f, k.v("Damage")); k.sim.effect(f, { src: k.a.cls, by: k.me, bad: true, status: "stun", key: "stun", dur: k.v("StunDuration"), ult: true }); }
   }]),
   // Ivy
-  citadel_ability_tengu_urn: enemy(["around", "Radius"], ["dot", "DPS", "AbilityDuration"], ["slow", "SlowPercent", "AbilityDuration"], ["wait", "TimeToEntangle"], ["immobilize", "EntangleDuration"]),
+  citadel_ability_tengu_urn: enemy(["around", "Radius"], ["field", "DPS", "AbilityDuration"], ["slow", "SlowPercent", "AbilityDuration"], ["wait", "TimeToEntangle"], ["immobilize", "EntangleDuration"]),
   citadel_ability_tangotether: ally(["buff", "AbilityDuration", "BonusFireRate", "BulletLifestealPercent"], ["me"], ["buff", "AbilityDuration", "BonusFireRate", "BulletLifestealPercent"]),
   citadel_ability_tengu_stone_form: self(["self", "void", "AbilityDuration"], ["run", k => k.sim.effect(k.me, { src: k.a.cls, by: k.me, key: "regen", dur: k.v("AbilityDuration"), hot: k.me.S.hp * k.v("MaxHealthRegen") / 100 })], ["wait", 0.8], ["near", "Radius"], ["hit", "Damage"], ["stun", "StunDuration"]),
   citadel_ability_tengu_airlift: enemy(["self", "airborne", 2], ["wait", 2], ["blink"], ["around", "OnLandDamageRadius"], ["hit", "ExplodeDamage"], ["silence", "SilenceDuration"], ["slow", "SlowPercent", "DebuffDuration"]),
@@ -180,7 +181,7 @@ export const ABILITIES = {
   ability_icebeam: enemy(["channel", "AbilityDuration"], ["dot", "DPS", "AbilityDuration"], ["debuff", "AbilityDuration", "MaxSlowPercent", "MaxFireRateSlowPercent", "MaxGroundDashReductionPercent"]),
   ability_ice_dome: ally(["allies", "Radius"], ["regen", "BonusHealthRegen", "AbilityDuration"], ["near", "Radius"], ["slow", "SlowPercent", "AbilityDuration"], ["debuff", "AbilityDuration", "FireRateSlow"], ["run", k => { if (k.v("PurgeOnCast")) k.sim.purge(k.me); }]),
   // Lady Geist
-  ability_blood_bomb: enemy(["run", k => k.sim.damage(k.me, k.me, k.v("Damage") * k.v("SelfDamagePct") / 100, "spirit", { src: k.a.cls, nonlethal: true })], ["wait", "ArmingDuration"], ["around", "Radius"], ["hit", "Damage"], ["dotpct", "BloodSpillDPSPercent", "BloodSpillDuration"]),
+  ability_blood_bomb: enemy(["run", k => k.sim.damage(k.me, k.me, k.v("Damage") * k.v("SelfDamagePct") / 100, "spirit", { src: k.a.cls, nonlethal: true })], ["wait", "ArmingDuration"], ["around", "Radius"], ["hit", "Damage"], ["fieldpct", "BloodSpillDPSPercent", "BloodSpillDuration"]),
   ability_life_drain: use({ on: "enemy", leech: "LifeDrainHealthMult" }, ["dot", "LifeDrainPerSecond", "AbilityDuration"]),
   ability_blood_shards: enemy(["run", k => k.sim.damage(k.me, k.me, k.me.hp * k.v("SelfDamagePct") / 100, "spirit", { src: k.a.cls, nonlethal: true })], ["hit", "HealthToDamage"], ["amp", "VulnerabilityPerStack", "DebuffDuration", "MaxStacks"], ["slow", 12, "SlowDuration"]),
   ability_health_swap: enemy(["run", (k, foes) => {
@@ -197,7 +198,7 @@ export const ABILITIES = {
   ability_lash_flog: use({ on: "enemy", leech: "HealPctVsHeroes" }, ["hit", "Damage"], ["slow", "EnemySlowPct", "EnemySlowDuration"], ["debuff", "EnemySlowDuration", "FireRateSlow"]),
   citadel_ability_lash_ultimate: aoe("AbilityCastRange", ["self", "airborne", 2.3], ["wait", 0.7], ["lift", 1.6], ["wait", 1.6], ["hit", "ImpactDamage"], ["slow", "SlowPercent", "SlowDuration"], ["stun", "StunDuration"]),
   // McGinnis
-  citadel_ability_shieldedsentry: enemy(["dot", "TurretDPS", 8]),
+  citadel_ability_shieldedsentry: enemy(["field", "TurretDPS", 8]),
   citadel_ability_mobile_resupply: self(["allies", "HealRadius"], ["regen", "ExternalBonusHealthRegen", "AbilityDuration"], ["buff", "AbilityDuration", "SpiritResist"], ["run", (k, foes, friends) => { const p = k.v("MaxHealthRegenPct"); if (p) for (const f of friends) k.sim.effect(f, { src: k.a.cls, by: k.me, key: "pct", dur: k.v("AbilityDuration"), hot: f.S.hp * p / 100 }); }]),
   citadel_ability_fissure_wall: enemy(["wait", 0.8], ["around", "WallImpactRange"], ["hit", "Damage"], ["slow", "SlowPercent", "SlowDuration"]),
   citadel_ability_rocket_barrage: enemy(["channel", 0.1], ["run", k => {
@@ -236,7 +237,7 @@ export const ABILITIES = {
   mirage_teleport: self(["channel", 2], ["wait", 2], ["blink"], ["barrier", "CombatBarrier", 10], ["buff", 8, "BonusFireRate", "BonusMoveSpeed"]),
   // Mo & Krill
   ability_intimidate: aoe("Radius", ["hit", "Damage"], ["run", (k, foes) => { for (const f of foes) k.sim.heal(k.me, k.me, k.v("Damage") * k.v("DamageHealMult") * (1 - f.S.sres), { src: k.a.cls }); }]),
-  ability_burrow: enemy(["buff", 1.5, "TechResist", "BulletResist", "BonusMoveSpeed"], ["self", "busy", 1.5], ["wait", 1.5], ["blink"], ["around", "Radius"], ["lift", 0.4], ["dot", "DPS", "SpinDuration"], ["slow", "SpinSlowPercent", "SpinDuration"]),
+  ability_burrow: enemy(["buff", 1.5, "TechResist", "BulletResist", "BonusMoveSpeed"], ["self", "busy", 1.5], ["wait", 1.5], ["blink"], ["around", "Radius"], ["lift", 0.4], ["field", "DPS", "SpinDuration"], ["slow", "SpinSlowPercent", "SpinDuration"]),
   ability_throw_sand: enemy(["hit", "Damage"], ["disarm", "AbilityDuration"], ["slow", "SlowPercent", "AbilityDuration"]),
   ability_ult_combo: enemy(["blink"], ["channel", "AbilityChannelTime"], ["stun", "AbilityChannelTime"], ["dot", "DPS", "AbilityChannelTime"], ["buff", "AbilityChannelTime", "BulletResist"]),
   // Nurse Harrow
@@ -245,7 +246,7 @@ export const ABILITIES = {
   ability_nurse_healing_needles: ally(["wait", 1.3], ["regen", "HealRegen", 5]),
   ability_nurse_fear: enemy(["channel", "AbilityChannelTime"], ["dot", "DPS", "AbilityChannelTime"], ["slow", "SlowPercent", "AbilityChannelTime"], ["debuff", "AbilityChannelTime", "FireRateSlow"], ["wait", "AbilityChannelTime"], ["fear", "DebuffDuration"]),
   // Paige
-  ability_bookworm_dragonfire: enemy(["wait", "StartupDelay"], ["around", "Radius"], ["hit", "Damage"], ["dot", "DPS", "GroundFlameDuration"]),
+  ability_bookworm_dragonfire: enemy(["wait", "StartupDelay"], ["around", "Radius"], ["hit", "Damage"], ["field", "DPS", "GroundFlameDuration"]),
   ability_bookworm_knightbarrier: ally(["barrier", "CombatBarrier", "AbilityDuration"], ["buff", "AbilityDuration", "BaseAttackDamagePercent", "BonusFireRate"]),
   ability_bookworm_aoemagic: enemy(["around", "Radius"], ["slow", "SlowPercent", "DetonationDelay"], ["wait", "DetonationDelay"], ["hit", "Damage"], ["immobilize", "ImmobilizeDuration"], ["debuff", "DebuffDuration", "TechArmorDamageReduction"]),
   ability_bookworm_knightcharge: enemy(["wait", 0.7], ["hit", "Damage"], ["stun", "StunDuration"], ["allies", 1000], ["heal", "HealAmount"]),
@@ -273,7 +274,7 @@ export const ABILITIES = {
   ability_familiar_helpinghands: ally(["buff", 15, "TechArmorGain"], ["regen", "InfestHeal", "PlayerInfestDuration"]),
   ability_familiar_ability01: aoe("AbilityCastRange", ["channel", "AbilityChannelTime"], ["debuff", "AbilityChannelTime", "MoveSpeedAndDashSlowPct"], ["movesilence", "AbilityChannelTime"], ["wait", "AbilityChannelTime"], ["sleep", "SleepDuration"], ["wait", "SleepDuration"], ["hit", "AwakeDamage"]),
   // Seven
-  citadel_ability_lightning_ball: enemy(["wait", 0.5], ["around", "ShockRadius"], ["dot", "DPS", 2.5], ["slow", "SlowPercent", 2.5]),
+  citadel_ability_lightning_ball: enemy(["wait", 0.5], ["around", "ShockRadius"], ["field", "DPS", 2.5], ["slow", "SlowPercent", 2.5]),
   citadel_ability_static_charge: enemy(["wait", "ShockDelay"], ["around", "ShockRadius"], ["hit", "Damage"], ["stun", "StunDuration"]),
   ability_power_surge: self(["buff", "AbilityDuration", "BonusMoveSpeed"], ["run", k => k.sim.effect(k.me, {
     src: k.a.cls, by: k.me, key: "surge", dur: k.v("AbilityDuration"),
@@ -355,7 +356,7 @@ export const ABILITIES = {
   ability_warden_crowd_control: enemy(["wait", 0.4], ["around", "Radius"], ["hit", "Damage"], ["debuff", "DebuffDuration", "WeaponPowerDebuff", "FireRateSlow"], ["debuff", "SlowDuration", "MoveSpeedSlowPct"]),
   ability_warden_high_alert: self(["barrier", "CombatBarrier", "AbilityDuration"], ["buff", "AbilityDuration", "StatusResistancePercent"], ["run", k => k.sim.effect(k.me, { src: k.a.cls, by: k.me, key: "speed", dur: k.v("AbilityDuration"), mods: { speedPct: k.v("MoveSpeedBonusPct") / 100 } })]),
   ability_warden_lock_down: enemy(["wait", 2], ["hit", "Damage"], ["immobilize", "ImmobilizeDuration"]),
-  ability_warden_riot_protocol: use({ leech: "HealthStealPctHero" }, ["buff", "AbilityDuration", "BulletResist", "TechResist"], ["near", "Radius"], ["dot", "PulseDPS", "AbilityDuration"]),
+  ability_warden_riot_protocol: use({ leech: "HealthStealPctHero" }, ["buff", "AbilityDuration", "BulletResist", "TechResist"], ["near", "Radius"], ["field", "PulseDPS", "AbilityDuration"]),
   // Wraith
   citadel_ability_card_toss: enemy(["wait", 0.4], ["hit", "Damage"], ["run", (k, foes) => {
     const suit = Math.floor(k.sim.random() * 4), dur = k.v("DiamondResistShredDuration"), shred = Math.abs(k.v("DiamondResistShred")) / 100;

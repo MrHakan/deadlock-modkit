@@ -5,6 +5,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { allowed, find, dressed, search } from "../tools/dlmod/trainer/best.mjs";
+import { arm, counters } from "../tools/dlmod/trainer/counters.mjs";
 import { ABILITIES } from "../tools/dlmod/trainer/abilities.mjs";
 import { earned, outfit, popular, published, upgraded } from "../tools/dlmod/trainer/builds.mjs";
 import { STATUS, Sim, TICK, imbuable, imbueSlot, index, investment, itemRules, itemState } from "../tools/dlmod/trainer/engine.mjs";
@@ -750,4 +751,38 @@ test("what an effect adds to a hit is the hit with it less the hit without it", 
     const whole = hit(type, null, pierce);
     for (const src of Object.keys(put)) near(whole.credit[src] || 0, whole.amount - hit(type, src, pierce).amount, 1e-6);
   }
+});
+
+const verdicts = async jobs => jobs.map(j => power(data, j, "counter", [7])), up = list => list.map(c => "upgrade_" + c);
+const shooter = { hero: "hero_haze", level: 25, tiers: [1, 2, 3, 2], items: up(["rapid_rounds", "fervor", "vampire", "ricochet"]), imbue: {} };
+const caster = { hero: "hero_gigawatt", level: 25, tiers: [3, 3, 1, 2], items: up(["improved_spirit", "magic_burst", "boundless_spirit"]), imbue: {} };
+
+test("a build's counters are the items that take from what it does", async () => {
+  const gun = await counters(data, shooter, verdicts), spell = await counters(data, caster, verdicts), at = (list, c) => list.find(r => r.cls === "upgrade_" + c);
+  assert.ok(gun.length > 10 && spell.length > 10);
+  assert.ok(gun.slice(0, 5).some(r => r.cls === "upgrade_metal_skin"), "nobody stops bullets like Metal Skin");
+  assert.ok(at(gun, "metal_skin").damage < -0.3 && (at(spell, "metal_skin")?.damage ?? 0) > -0.3, "and it does little against spirit");
+  assert.ok(at(gun, "return_fire").taken > 0.2, "bullets that come back are what the shooter brings upon themselves");
+  assert.ok(at(gun, "healbane").heal < -0.1, "less healing");
+  for (const r of gun) assert.ok(r.loss < 1 && [r.loss, r.damage, r.heal, r.taken].every(Number.isFinite), r.cls);
+  for (let n = 1; n < gun.length; n++) assert.ok(gun[n - 1].loss >= gun[n].loss);
+  const plainGuns = ["rapid_rounds", "high_velocity_mag", "close_range"].filter(c => item(c)); // stronger, but no answer to anybody
+  for (const c of plainGuns) assert.ok((at(gun, c)?.loss ?? 0) < 0.05, c);
+});
+
+test("enemies buy counters by the shop's rules, and leave you with less", async () => {
+  const list = (await counters(data, shooter, verdicts)).map(r => r.cls), units = [person("me", "me", shooter.hero, { ...shooter, order: { shoot: true, use: true, cast: [true, true, true, true] } }), ...field(sceneOf("team"), 25)];
+  const was = JSON.stringify(units), got = await arm(data, units, list, 1, verdicts);
+  assert.equal(JSON.stringify(units), was, "the scene itself is left alone");
+  assert.deepEqual(Object.keys(got.bought), ["e1", "e2", "e3"]);
+  assert.ok(got.loss > 0.15 && got.now.damage < got.was.damage);
+  for (const u of got.units) {
+    const before = units.find(x => x.id === u.id).items;
+    assert.ok((got.bought[u.id] || []).every(c => u.items.includes(c) && list.includes(c)) && u.items.length <= before.length + 1);
+  }
+});
+
+test("debuff resist shortens a burn, but not a burning floor or a beam", () => {
+  const lasts = more => { const sim = fight({}, { items: up(["weighted_shots"]) }), e = sim.effect(sim.unit("foe"), { src: "x", by: sim.unit("me"), bad: true, key: "dot", dur: 4, dot: { dps: 10 }, ...more }); return e.until - sim.time; };
+  assert.ok(lasts({}) < 3.5); near(lasts({ field: true }), 4); near(lasts({ channel: true }), 4);
 });

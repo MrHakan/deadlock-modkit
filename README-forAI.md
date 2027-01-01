@@ -37,7 +37,7 @@ Read this before you change the repository. People should read [README.md](READM
 | Animations | `animation.go`, `source2/anim.go`, `clipwrite.go` |
 | Sounds, voice lines | `sounds.go`, `voicestudio.go`, `studio_voices.go`, `source2/sound.go` |
 | Meshy character creator | `creator*.go`, `meshy_client.go`, `workspace*.go` (off with build tag `nomeshy`) |
-| Trainer rules | `trainer/engine.mjs`; items: `items.mjs`; hero abilities: `abilities.mjs`; scenes: `scenarios.mjs`; shop rules and investments: `shop.mjs`; items before a patch: `patches.mjs`; what a set is worth: `goals.mjs`; the search for the best set: `best.mjs`; two builds against each other: `duel.mjs` |
+| Trainer rules | `trainer/engine.mjs`; items: `items.mjs`; hero abilities: `abilities.mjs`; scenes: `scenarios.mjs`; shop rules and investments: `shop.mjs`; items before a patch: `patches.mjs`; what a set is worth: `goals.mjs`; the search for the best set: `best.mjs`; two builds against each other: `duel.mjs`; what beats a build, and enemies who buy it: `counters.mjs` |
 | Trainer links (*Share*), trainer on the web | `trainer/share.mjs`; `.github/workflows/pages.yml` |
 | Trainer heroes on the web | `trainer/hero.mjs` (materials, bones, weapons in hands, clips); free clips: `clips.json`; the player's own game's clips as a file: `pack.mjs` |
 | Trainer page | `trainer/app.mjs`, `view.mjs`, `control.mjs` (controlling the hero with the mouse), `motion.mjs` (running, jumping, dashing), `sound.mjs`, `roster.mjs` (hero select), `icons.mjs`, `tips.mjs`, `trainer.css`; its own text, English and Turkish: `text.mjs` |
