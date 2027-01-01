@@ -4,7 +4,7 @@
 import { rush, steer } from "./motion.mjs";
 import { Sim, TICK, distance, imbuable, imbueSlot, index, itemRules, itemState, scaled } from "./engine.mjs";
 import { bundled, changed, past, span, withOld } from "./patches.mjs";
-import { SHOWN, facts, gradeDiff, imbueDiff, ranking, score, statChange, statDiff, withItem, withoutItem } from "./probe.mjs";
+import { GUN_SECONDS, SHOWN, facts, gradeDiff, imbueDiff, ranking, score, spellDamage, spellRanking, statChange, statDiff, withItem, withoutItem } from "./probe.mjs";
 import { beside, called } from "./roster.mjs";
 import { SCENARIOS } from "./scenarios.mjs";
 import { person, readLink, writeLink } from "./share.mjs";
@@ -65,7 +65,7 @@ const before = past(data, notes, game?.values ? game.build : 0), pastOf = cls =>
 // item is the one on show. trying says it is only being tried, from a list or a link: the next one
 // replaces it. What the shop sells is yours until you sell it, and opening the shop settles a try.
 // face is whose side of it the card tells; auto lets the item choose the scene that shows it best.
-const fresh = () => ({ scenario: "dummy", auto: true, immortal: true, units: [person("me", "me", "hero_haze", { items: ["upgrade_toxic_bullets"] })], selected: "me", item: "upgrade_toxic_bullets", trying: null, face: "enemy", shelf: "weapon", imbueSlot: 0, lang: "", speed: 1, volume: 0.6, muted: false, pov: null, seconds: 15, sort: "dps", most: 9999, log: "items" });
+const fresh = () => ({ scenario: "dummy", auto: true, immortal: true, units: [person("me", "me", "hero_haze", { items: ["upgrade_toxic_bullets"] })], selected: "me", item: "upgrade_toxic_bullets", trying: null, face: "enemy", shelf: "weapon", imbueSlot: 0, lang: "", speed: 1, volume: 0.6, muted: false, pov: null, seconds: 15, sort: "dps", spell: -1, spellSort: "amount", most: 9999, log: "items" });
 let state = fresh(), own = null, news = ""; // own is your build while a link's is on show; news is what the notice says
 try {
   const old = JSON.parse(localStorage.getItem(SAVED));
@@ -130,7 +130,7 @@ function rebuild(aim) {
   older = versus !== null && mine().items.includes(state.item) && pastOf(state.item)[versus] || null;
   if (older) { older = { ...older, data: withOld(data, older.item), seconds: span(state.seconds, older.item, ix.items.get(state.item)) }; older.sim = new Sim(older.data, state); } else versus = null;
   document.body.classList.toggle("versus", !!older); $("past").hidden = !older;
-  left = 0; log = []; ranks = null; compared = null; job++;
+  left = 0; log = []; ranks = null; compared = null; job++; if (drawer === "compare") compare();
   sound?.prepare(cast());
   if (view) { view.pov = state.pov; view.focus = state.item; view.reset(sim.units); if (aim) view.frame(sim.units, faced()); view.inset(insets()); }
   if (older && view) {
@@ -494,34 +494,40 @@ function detailsBody() {
 const MEASURES = [["dps", "mDps", 1], ["heal", "mHeal", 1], ["taken", "mTaken", -1], ["foes", "mFoes", -1], ["kill", "mKill", -1], ["death", "mDeath", 1]];
 const measure = (k, v, s = state.seconds) => (k === "kill" || k === "death") ? (v >= s - 0.01 ? k === "kill" ? t("never", s) : secs(s) + "+" : secs(v)) : num(v, older ? undefined : 0);
 function compareBody() {
-  const i = state.item && ix.items.get(state.item), sorts = { dps: "mDps", heal: "mHeal", taken: "mTaken", death: "mDeath", kill: "mKill" };
-  return `${i ? `<p>${esc(t("compareInfo", pick(i.name), state.seconds))}</p>${compared ? `<table><thead><tr><th></th><th>${t("without")}</th><th>${t("with")}</th></tr></thead><tbody>${MEASURES.map(([k, name, way]) => { const a = compared.a[k], b = compared.b[k], d = (b - a) * way; return `<tr><td>${t(name)}</td><td class="dim">${measure(k, a)}</td><td class="${Math.abs(b - a) < Math.max(0.5, Math.abs(a) * 0.005) ? "" : d > 0 ? "ok" : "bad"}">${measure(k, b)}</td></tr>`; }).join("")}</tbody></table>` : `<p class="dim">…</p>`}` : ""}
+  const i = state.item && ix.items.get(state.item), sorts = { dps: "mDps", heal: "mHeal", taken: "mTaken", death: "mDeath", kill: "mKill" }, spell = state.spell;
+  return `${i ? `<p>${esc(t("compareInfo", pick(i.name), state.seconds))}</p>${compared ? `<table><thead><tr><th></th><th>${t("without")}</th><th>${t("with")}</th></tr></thead><tbody>${MEASURES.map(([k, name, way]) => { const a = compared.a[k], b = compared.b[k], d = (b - a) * way; return `<tr><td>${t(name)}</td><td class="dim">${measure(k, a)}</td><td class="${Math.abs(b - a) < Math.max(0.5, Math.abs(a) * 0.005) ? "" : d > 0 ? "ok" : "bad"}">${measure(k, b)}</td></tr>`; }).join("")}</tbody></table>${compared.spells ? spellTable(compared.spells) : ""}` : `<p class="dim">…</p>`}` : ""}
     ${field(t("seconds"), slider("seconds", 5, 40, 5, state.seconds, t("seconds")), state.seconds)}
-    <section><h3>${t("rank")}</h3><p class="dim">${t("rankAbout")}</p>${field(t("sortBy"), `<select data-act="sort" aria-label="${t("sortBy")}">${Object.entries(sorts).map(([k, n]) => option(k, t(n), state.sort)).join("")}</select>`)}
+    <section><h3>${t("rank")}</h3>${spellPicker()}<p class="dim">${spell < 0 ? t("rankAbout") : esc(t("rankSpell", pick(abilityOf(mine(), spell).name)))}</p>${field(t("sortBy"), `<select data-act="sort" aria-label="${t("sortBy")}">${Object.entries(spell < 0 ? sorts : { amount: "sortUse", steady: "sortSteady" }).map(([k, n]) => option(k, t(n), spell < 0 ? state.sort : state.spellSort)).join("")}</select>`)}
     ${field(t("maxCost"), `<select data-act="most" aria-label="${t("maxCost")}">${[800, 1600, 3200, 6400, 9999].map(v => option(v, v === 9999 ? t("anyCost") : t("cost", num(v, 0)), state.most)).join("")}</select>`)}
     <button class="main" data-act="rank">${ranks && !ranks.done ? t("stop") : t("rankGo")}</button></section><div id="ranks">${rankTable()}</div>`;
 }
+// spellPicker chooses what the items are tried on: the whole fight, or one of your abilities.
+const spellPicker = () => `<div class="deeds">${tile("spell", `data-v="-1" data-hint aria-label="${t("wholeFight")}" aria-pressed="${state.spell < 0}"`, line("compare"))}${ix.heroes.get(mine().hero).abilities.map((c, i) => tile("spell", `data-v="${i}" data-hint aria-label="${esc(pick(ix.abilities[c].name))}" aria-pressed="${state.spell === i}"`, pic(ix.abilities[c].img, ""))).join("")}</div>`;
+const spellTable = rows => rows.some(r => r.from || r.to) ? `<table><thead><tr><th>${t("spellDamage")}</th><th>${t("without")}</th><th>${t("with")}</th></tr></thead><tbody>${rows.filter(r => r.from || r.to).map(r => `<tr><td>${pic(abilityOf(mine(), r.slot).img, "")}${spellName(mine(), r)}${sooner(r)}</td><td class="dim">${num(r.from, 0)}</td><td class="${!moved(r.from, r.to) ? "" : r.to > r.from ? "ok" : "bad"}">${num(r.to, 0)}</td></tr>`).join("")}</tbody></table>` : "";
 function rankTable() {
   if (!ranks) return "";
-  const k = state.sort, unit = v => (v > 0 ? "+" : "") + (k === "death" || k === "kill" ? secs(v) : num(v, 1));
+  const spell = state.spell >= 0, k = spell ? state.spellSort : state.sort, unit = v => (v > 0 ? "+" : "") + (k === "death" || k === "kill" ? secs(v) : num(v, spell ? 0 : 1));
   const rows = [...ranks.rows].sort((a, b) => b[k] - a[k]).slice(0, 40);
-  return `${ranks.done ? "" : `<p class="dim">${t("ranking", ranks.rows.length, ranks.n || "…")}</p>`}<table><tbody>${rows.map(r => `<tr class="pick" data-act="item" data-cls="${r.item.cls}" data-tip><td>${pic(r.item.img, "")}${esc(pick(r.item.name))}${r.item.imbue ? ` <span class="dim">→ ${r.now.slot + 1}</span>` : ""}</td><td class="dim">${r.item.cost < 9999 ? num(r.item.cost, 0) : ""}</td><td class="${r[k] > 0.5 ? "ok" : r[k] < -0.5 ? "bad" : "dim"}">${unit(r[k])}</td></tr>`).join("")}</tbody></table>`;
+  return `${ranks.done ? "" : `<p class="dim">${t("ranking", ranks.rows.length, ranks.n || "…")}</p>`}<table><tbody>${rows.map(r => `<tr class="pick" data-act="item" data-cls="${r.item.cls}" data-tip><td>${pic(r.item.img, "")}${esc(pick(r.item.name))}${r.item.imbue && !spell ? ` <span class="dim">→ ${r.now.slot + 1}</span>` : ""}</td><td class="dim">${r.item.cost < 9999 ? num(r.item.cost, 0) : ""}</td><td class="${r[k] > (k === "steady" ? 0.005 : 0.5) ? "ok" : r[k] < (k === "steady" ? -0.005 : -0.5) ? "bad" : "dim"}">${k === "steady" ? share(r[k]) || "0" : unit(r[k])}${k === "amount" && moved(r.from, r.to) ? percent(r.from, r.to) : ""}</td></tr>`).join("")}</tbody></table>`;
 }
 function compare() { // the numbers come a moment after the drawer
-  if (!state.item) return;
+  if (!state.item || compared) return;
   const now = job, setup = structuredClone(state), cls = state.item, seeds = [7, 21, 42];
   setTimeout(() => {
     if (now !== job || drawer !== "compare" || compared) return;
     compared = { a: score(data, withoutItem(setup, "me", cls), "me", state.seconds, seeds), b: score(data, withItem(setup, "me", cls, state.imbueSlot), "me", state.seconds, seeds) };
     renderDrawer();
+    const was = compared, u = setup.units[0], items = s => s.units[0].items, to = withItem(setup, "me", cls, state.imbueSlot), run = spellDamage(data, { ...buildOf(u), imbue: to.units[0].imbue }, items(withoutItem(setup, "me", cls)), items(to)), rows = [];
+    const next = () => { if (compared !== was) return; const r = run.next(); if (!r.done) { rows.push(r.value); return setTimeout(next); } was.spells = rows; if (drawer === "compare") renderDrawer(); };
+    setTimeout(next);
   }, 30);
 }
 function rank() {
-  if (ranks && !ranks.done) { ranks.done = true; job++; renderDrawer(); return; }
-  const mine = ++job, run = ranking(data, structuredClone(state), "me", state.seconds, i => state.most === 9999 ? i.cost < 9999 : i.cost <= state.most);
-  ranks = { rows: [], n: 0, done: false }; renderDrawer();
+  if (ranks && !ranks.done) { ranks.done = true; job++; compare(); renderDrawer(); return; }
+  const go = ++job, wanted = i => state.most === 9999 ? i.cost < 9999 : i.cost <= state.most, run = state.spell < 0 ? ranking(data, structuredClone(state), "me", state.seconds, wanted) : spellRanking(data, structuredClone(buildOf(mine())), state.spell, wanted);
+  ranks = { rows: [], n: 0, done: false }; compare(); renderDrawer();
   const more = () => {
-    if (mine !== job) return;
+    if (go !== job) return;
     const until = performance.now() + 40;
     while (performance.now() < until) { const r = run.next(); if (r.done) { ranks.done = true; break; } ranks.rows.push(r.value); ranks.n = r.value.n; }
     if (ranks.done) renderDrawer(); else { if (drawer === "compare" && $("ranks")) $("ranks").innerHTML = rankTable(); setTimeout(more, 10); }
@@ -658,9 +664,15 @@ function weighItem(i, u, done) {
   const key = [writeLink(state), u.id, i.cls].join(), kept = effects.get(key); if (kept) return done(kept);
   const me = u === mine(), own = u.items.includes(i.cls), without = u.items.filter(c => c !== i.cls && (own || !me || c !== state.trying)), o = offer(ix, without, i.cls), from = without, to = own ? u.items : o.items;
   const slot = i.imbue ? imbueSlot(data, i, u.hero, u.imbue[i.cls] ?? o.used.map(c => u.imbue[c]).find(n => n !== undefined) ?? (me ? state.imbueSlot : 0)) : 0, build = { ...buildOf(u), items: to, imbue: { ...u.imbue, ...(i.imbue && { [i.cls]: slot }) } };
-  const e = { own, slot, stats: statChange(data, build, from, to), facts: factsOf(build, i.cls), imbue: i.imbue ? imbueDiff(data, build, i.cls, slot, from, to) : [], fight: null };
+  const e = { own, slot, stats: statChange(data, build, from, to), facts: factsOf(build, i.cls), imbue: i.imbue ? imbueDiff(data, build, i.cls, slot, from, to) : [], spells: [], fight: null };
   done(e);
-  const scene = trial(u, i.cls); fight(key, e, scene, u.id, [from, to].map(items => ({ items, imbue: build.imbue })), done);
+  const scene = trial(u, i.cls), job = tipJob, run = spellDamage(data, build, from, to), rows = [];
+  const next = () => { // an ability at a time, and then the fight
+    if (job !== tipJob) return;
+    const r = run.next(); if (!r.done) { rows.push(r.value); return setTimeout(next); }
+    e.spells = rows; done(e); fight(key, e, scene, u.id, [from, to].map(items => ({ items, imbue: build.imbue })), done);
+  };
+  setTimeout(next);
 }
 // fight plays a scene with a character in each of two states, and writes what that came to in e.
 function fight(key, e, scene, id, states, done) {
@@ -682,6 +694,11 @@ function weighGrade(u, slot, done) {
   fight(key, e, state, u.id, [from, from + 1].map(n => ({ tiers: tiers(n), order: { ...u.order, cast: u.order.cast.map((on, i) => on || i === slot) } })), done);
 }
 const percent = (a, b) => a > 0 ? ` <small>${b > a ? "+" : "−"}%${num(Math.abs(b - a) / a * 100, 0)}</small>`.replace(/%([\d.,]+)/, language() === "tr" ? "%$1" : "$1%") : "";
+// spellRows are the abilities whose damage an item changes, by one use or by how soon the next one comes.
+const moved = (a, b) => Math.abs(b - a) > Math.max(0.5, a * 0.01), share = v => percent(1, 1 + v);
+const spellName = (u, r) => esc(pick(abilityOf(u, r.slot).name)) + (r.gun ? ` <small>${t("gunTime", GUN_SECONDS)}</small>` : "");
+const sooner = r => r.from > 0 && Math.abs(r.cooldown[1] - r.cooldown[0]) > 0.05 ? `<small>${t("steady", share(r.steady))}</small>` : "";
+const spellRows = (u, rows) => rows.filter(r => moved(r.from, r.to) || sooner(r)).map(r => `<li class="diff"><span>${spellName(u, r)}</span><span class="from">${moved(r.from, r.to) ? num(r.from, 0) : ""}</span><b class="${!moved(r.from, r.to) ? "" : r.to > r.from ? "ok" : "bad"}">${num(r.to, 0)}${moved(r.from, r.to) ? percent(r.from, r.to) : ""}</b>${sooner(r)}</li>`).join("");
 const gradeDiffs = (a, rows) => rows.map(r => change1(nameOf(a, r), num(r.from) + unitOf(a, r), num(r.to) + unitOf(a, r))).join("");
 function fightPart(f) {
   const rows = f && [...MEASURES, ["foeHeal", "mFoeHeal", -1]].filter(([k]) => Math.abs(f.b[k] - f.a[k]) > Math.max(0.5, Math.abs(f.a[k]) * 0.01)).map(([k, name, way]) => `<li class="diff"><span>${t(name)}</span><span class="from">${measure(k, f.a[k], f.seconds)}</span><b class="${(f.b[k] - f.a[k]) * way > 0 ? "ok" : "bad"}">${measure(k, f.b[k], f.seconds)}${k === "kill" || k === "death" ? "" : percent(f.a[k], f.b[k])}</b></li>`).join("");
@@ -693,6 +710,7 @@ function realCard(i, u, e) {
   return `<aside><h4>${t("realEffect")}</h4><p class="dim">${esc(t(e.own ? "realOwn" : "realNew", unitName(u.id), u.level))}</p>
     ${part(t("yourNumbers"), e.stats.map(r => change1(esc(statName(r.stat)), statValue(r.stat, r.from), statValue(r.stat, r.to) + (flat(r.stat) ? percent(r.from, r.to) : ""))).join(""))}
     ${a ? part(esc(pick(a.name)), gradeDiffs(a, e.imbue.slice(0, 4))) : ""}
+    ${part(t("spellDamage"), spellRows(u, e.spells))}
     ${me ? part(t("toEnemy"), says(e.facts.enemy, 3)) + part(t("toAlly"), says(e.facts.ally, 2)) + part(t("toYou"), says(e.facts.me, 3)) : ""}
     ${fightPart(e.fight)}
     ${itemRules(i)?.missing || itemState(i) === "stats" ? `<p class="dim">${t("statePart")}.</p>` : itemRules(i)?.guess ? `<p class="dim">${t("guess")}: ${esc(pick(itemRules(i).guess))}</p>` : ""}</aside>`;
@@ -915,7 +933,7 @@ const clicks = {
   shelf(d) { state.shelf = d.k; find = $("find").value = ""; save(); renderShop(); $("shop").querySelector(".page").scrollTop = 0; },
   tier(d) { change(() => { selected().tiers[+d.slot] = +d.n; }); }, slot(d) { state.imbueSlot = +d.slot; const u = mine(); if (u.items.includes(state.item)) u.imbue[state.item] = +d.slot; if (state.auto) u.order.cast = [0, 1, 2, 3].map(n => n === +d.slot); rebuild(); },
   loop(d) { const o = selected().order, k = d.k; if (k === "shoot" && selected() === mine()) return autoFire(); if (k.startsWith("cast")) order("cast", o.cast.map((v, n) => n === +k[4] ? !v : v)); else if (k === "heavy" || k === "light") order("melee", o.melee === k ? "" : k); else order(k, !o[k]); },
-  face(d) { look(d.k); save(); aim(); renderCard(); }, logkind(d) { state.log = d.k; renderDrawer(); }, rank,
+  face(d) { look(d.k); save(); aim(); renderCard(); }, spell(d) { state.spell = +d.v; ranks = null; job++; compare(); save(); renderDrawer(); }, logkind(d) { state.log = d.k; renderDrawer(); }, rank,
   pov(d) { state.pov = d.id && d.id !== state.pov ? d.id : null; if (!state.pov && state.face === "sees") state.face = "enemy"; aim(); save(); renderCard(); renderDrawer(); },
 };
 document.addEventListener("click", e => { const el = e.target.closest("[data-act]"); if (el && !["SELECT", "INPUT"].includes(el.tagName)) { clicks[el.dataset.act]?.(el.dataset, el, e); if (e.detail && el.closest("#bar, #hud, #tools")) el.blur(); } else if (e.target === $("shop") && !tip.contains(e.target)) { const r = $("shop").getBoundingClientRect(); if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) closeShop(); } });
@@ -934,7 +952,7 @@ const changes = {
   distance: v => { change(() => { const u = selected(), me = mine(), far = distance(u, me) || 1, x = far > 0.1 ? (u.x - me.x) / far : 1, y = far > 0.1 ? (u.y - me.y) / far : 0; u.x = me.x + x * v; u.y = me.y + y * v; }); if (!state.pov) refocus(); },
   imbue: (v, el) => change(() => { selected().imbue[el.dataset.cls] = +v; }), headshots: v => order("headshots", +v), accuracy: v => order("accuracy", +v), move: v => order("move", v), target: v => order("target", v || null),
   volume: v => { state.volume = +v; state.muted = !+v; loud(); renderTools(); },
-  seconds: v => { state.seconds = +v; compared = null; ranks = null; job++; compare(); if (older) rebuild(); renderDrawer(); }, sort: v => { state.sort = v; renderDrawer(); }, most: v => { state.most = +v; ranks = null; job++; renderDrawer(); },
+  seconds: v => { state.seconds = +v; compared = null; ranks = null; job++; compare(); if (older) rebuild(); renderDrawer(); }, sort: v => { state[state.spell < 0 ? "sort" : "spellSort"] = v; renderDrawer(); }, most: v => { state.most = +v; ranks = null; job++; compare(); renderDrawer(); },
 };
 document.addEventListener("change", e => {
   const el = e.target, d = el.dataset;
