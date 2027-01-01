@@ -261,7 +261,8 @@ def gun(weapon):
             "crit": info.get("crit_bonus_start") or 1.65,
             "falloff": [metres("damage_falloff_start_range"), metres("damage_falloff_end_range"),
                         info.get("damage_falloff_end_scale") or 0.1],
-            "speed": metres("bullet_speed")} | spin
+            "speed": metres("bullet_speed"), "radius": round((info.get("bullet_radius") or 0) * INCH, 2),
+            "zoom": info.get("can_zoom") and info.get("zoom_fov") or 0} | spin
 
 
 def hero(english, turkish, by_class):

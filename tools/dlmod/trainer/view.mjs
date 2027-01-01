@@ -303,14 +303,26 @@ class Figure { // stands in until, or in case, no model loads
 }
 
 // --- the arena ---
+const FOV = 36; // of the arena's camera
+const FASTEST = 120; // m/s: most guns' bullets are five times as fast, and gone before you see them
+const HEAD = 0.21, NEAR = 0.3; // metres round the middle of a head, and how far off the crosshair, in radians, abilities and items still find someone
+let STREAK, BALL, CORE, HOT; // the bullets' shapes, made once three.js is here
+// ray is how far along a line of sight it meets a capsule from a to b, or 1e9 if it does not.
+export function ray(eye, way, a, b, radius) {
+  const ab = b.clone().sub(a), from = eye.clone().sub(a), long = ab.lengthSq(), k = way.dot(ab), d = way.dot(from), e = ab.dot(from), gap = long - k * k;
+  const s = long ? Math.min(1, Math.max(0, gap > 1e-9 ? (e - k * d) / gap : 0)) : 0, t = k * s - d; if (t <= 0) return 1e9;
+  const off = from.addScaledVector(way, t).addScaledVector(ab, -s).length();
+  return off > radius ? 1e9 : t - Math.sqrt(radius * radius - off * off);
+}
 export class View {
   constructor(el, options) {
+    STREAK ||= new THREE.CylinderGeometry(1, 0.55, 1, 7); BALL ||= new THREE.IcosahedronGeometry(1, 1); CORE ||= new THREE.MeshBasicMaterial({ color: 0xfffdf4 }); HOT ||= new THREE.MeshBasicMaterial({ color: 0xffe08a });
     this.el = el; this.o = options; this.actors = new Map(); this.fx = []; this.zones = new Map(); this.icons = new Map(); this.sums = new Map(); this.pov = null; this.focus = null; this.clock = 0; this.pad = { left: 0, right: 0, bottom: 0 };
     const r = this.renderer = new THREE.WebGLRenderer({ antialias: true });
     r.setPixelRatio(Math.min(devicePixelRatio, 2)); r.outputColorSpace = THREE.SRGBColorSpace; r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFSoftShadowMap;
     el.prepend(r.domElement);
     const scene = this.scene = new THREE.Scene(); this.color = new THREE.Color(options.floor()); scene.background = this.color; scene.fog = new THREE.Fog(this.color, 45, 120); scene.fog.color = this.color;
-    this.camera = new THREE.PerspectiveCamera(36, 1, 0.1, 400);
+    this.camera = new THREE.PerspectiveCamera(FOV, 1, 0.1, 400);
     this.sky = new THREE.HemisphereLight(0xffffff, 0x888888, 2.6); scene.add(this.sky);
     const sun = new THREE.DirectionalLight(0xfff1dc, 2.4); sun.position.set(-12, 22, 14); sun.castShadow = true;
     sun.shadow.mapSize.set(2048, 2048); Object.assign(sun.shadow.camera, { left: -30, right: 30, top: 30, bottom: -30, far: 70 }); scene.add(sun, sun.target); this.sun = sun;
@@ -355,7 +367,7 @@ export class View {
   }
   // frame steps back until all of them fit, with room for the names over them; id is who the card is about.
   frame(units, id) {
-    this.shot = [units, id]; this.held = false; this.middle = null; this.mine = false; this.chase = 0;
+    this.shot = [units, id]; if (this.drive) return; this.held = false; this.middle = null; this.mine = false; this.chase = 0;
     const box = new THREE.Box3(), spots = units.flatMap(u => [V().set(u.x, 0, u.y), V().set(u.x, 3.1, u.y)]); for (const p of spots) box.expandByPoint(p);
     const el = this.renderer.domElement, w = el.clientWidth, h = el.clientHeight, one = units.length > 1 && units.find(u => u.id === id), target = box.getCenter(V());
     if (one) target.lerp(V().set(one.x, target.y, one.y), 0.15);
@@ -403,6 +415,63 @@ export class View {
   // --- effects ---
   add(obj, dur, update) { this.scene.add(obj); this.fx.push({ obj, t: 0, dur, update }); update?.(0); return obj; }
   chest(id, up = 1.45) { const a = this.actors.get(id); return a ? V().set(a.root.position.x, a.root.position.y + up * a.scale, a.root.position.z) : V(); }
+  // bullets fly from the gun to where the shot goes: one streak for each pellet, in the hero's color,
+  // as fast as the gun's own but never too fast to see. One geometry serves them all.
+  bullets(e, sim) {
+    const a = this.actors.get(e.from), u = sim.unit(e.from), to = e.to && this.actors.get(e.to); if (!a || !u) return;
+    const gun = u.hero.gun, by = e.from === "me" && u.aim, from = this.muzzle(a), end = by ? V().set(...u.aim.point) : to ? this.chest(e.to, e.crit ? 1.72 : 1.25) : null; if (!end) return;
+    const way = end.clone().sub(from), far = way.length(); if (far < 0.3) return; way.divideScalar(far);
+    if (e.miss && !by) { end.addScaledVector(way, 14).add(V().set(Math.random() - 0.5, Math.random() * 0.5, Math.random() - 0.5).multiplyScalar(2.4)); }
+    const thick = Math.min(0.2, Math.max(0.035, (gun.radius || 0.08) * 0.45)) * (gun.bullets > 1 ? 0.6 : 1), fast = Math.min(FASTEST, gun.speed || FASTEST) * (1 + (u.S.bulletSpeed || 0)), n = Math.min(9, gun.bullets);
+    const shine = this.glow(u.hero.color), side = V().crossVectors(way, V().set(0, 1, 0)).normalize(), up = V().crossVectors(side, way);
+    for (let i = 0; i < n; i++) {
+      const turn = i * 2.4, off = n > 1 ? 0.045 * Math.sqrt(i / n) * far : 0, goal = end.clone().addScaledVector(side, Math.cos(turn) * off).addScaledVector(up, Math.sin(turn) * off), span = from.distanceTo(goal), long = Math.min(span, Math.max(thick * 2, fast * 0.014));
+      const m = new THREE.Group(), core = new THREE.Mesh(STREAK, e.crit ? HOT : CORE), halo = new THREE.Mesh(STREAK, shine); core.scale.set(thick, long, thick); halo.scale.set(thick * 2.3, long * 1.25, thick * 2.3); halo.renderOrder = 1; core.renderOrder = 2; m.add(halo, core);
+      m.quaternion.setFromUnitVectors(V().set(0, 1, 0), goal.clone().sub(from).normalize());
+      const dur = Math.max(0.03, span / fast); this.add(m, dur, k => m.position.copy(from).lerp(goal, Math.max(long / 2 / span, k)));
+      if (!i) this.fx.at(-1).end = () => this.spark(goal, shine, e.miss ? 0.1 : e.crit ? 0.3 : 0.18);
+    }
+    this.spark(from, shine, 0.16);
+  }
+  spark(at, material, size) { const m = new THREE.Group(), core = new THREE.Mesh(BALL, CORE), halo = new THREE.Mesh(BALL, material); core.scale.setScalar(0.55); core.renderOrder = 2; halo.renderOrder = 1; m.add(halo, core); m.position.copy(at); this.add(m, 0.09, k => m.scale.setScalar(size * (1 - k * 0.7))); }
+  glow(color) { const key = color.join(); this.glows ||= new Map(); if (!this.glows.has(key)) { const c = new THREE.Color().setRGB(...color.map(v => v / 255), THREE.SRGBColorSpace), hsl = c.getHSL({}); c.setHSL(hsl.h, Math.min(1, hsl.s * 1.6), Math.min(0.36, Math.max(0.24, hsl.l))); this.glows.set(key, new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: 0.75, depthWrite: false })); } return this.glows.get(key); }
+  // muzzle is where an actor's bullets leave the gun, or about there if their model cannot tell.
+  muzzle(a) { const p = a.root.position, s = a.scale, [x, z] = [Math.sin(a.yaw), Math.cos(a.yaw)]; return a.model?.muzzle?.() || V().set(p.x + (x * 0.75 - z * 0.24) * s, p.y + 1.38 * s, p.z + (z * 0.75 + x * 0.24) * s); }
+  headAt(a) { const p = a.root.position, x = Math.sin(a.yaw), z = Math.cos(a.yaw); return a.model?.headAt?.() || V().set(p.x + x * 0.05, p.y + 1.72 * a.scale, p.z + z * 0.05); }
+
+  // --- controlling a hero ---
+  // drive is set while you control your hero: yaw and pitch are where you look, fov is how wide, in
+  // the game's own degrees, and sights how wide with the gun raised, or 0. The camera stands where
+  // the game has it (citadel_camera_height, citadel_camera_offset and cam_idealdist, in metres).
+  look() { const d = this.drive, c = Math.cos(d.pitch); return V().set(Math.sin(d.yaw) * c, Math.sin(d.pitch), Math.cos(d.yaw) * c); }
+  shoulder(dt) {
+    const a = this.actors.get("me"), d = this.drive, way = this.look(), p = a.root.position;
+    this.wide = (this.wide || d.fov) + ((d.sights || d.fov) - (this.wide || d.fov)) * (1 - Math.exp(-dt * 18));
+    const fov = 2 * Math.atan(Math.tan(this.wide * Math.PI / 360) * 0.75) * 180 / Math.PI; // the game counts it across a 4:3 screen
+    if (Math.abs(fov - this.camera.fov) > 0.01) { this.camera.fov = fov; this.camera.updateProjectionMatrix(); }
+    const at = V().set(p.x - Math.cos(d.yaw) * 0.635, p.y + 1.6 * a.scale, p.z + Math.sin(d.yaw) * 0.635);
+    const back = way.y > 0 ? Math.min(3.81, (at.y - 0.25) / way.y) : 3.81; // never under the floor
+    this.camera.position.copy(at).addScaledVector(way, -back); this.controls.target.copy(at); this.camera.lookAt(at.add(way)); this.camera.updateMatrixWorld();
+    this.middle = null; this.light(p);
+  }
+  // letGo gives the camera back to the arena.
+  letGo() { this.drive = null; this.wide = 0; this.camera.fov = FOV; this.camera.updateProjectionMatrix(); }
+  // aim says what is under the crosshair: whom a shot would hit and whether in the head, where it
+  // ends, and who is nearest to the crosshair.
+  aim(sim) {
+    const me = sim.unit("me"), way = this.look(), eye = this.camera.position, start = this.behind(me), out = { on: null, crit: false, near: null, yaw: this.drive.yaw };
+    let best = way.y < -0.01 ? Math.min(90, -eye.y / way.y) : 90, close = NEAR;
+    for (const u of sim.enemiesOf(me)) {
+      const a = this.actors.get(u.id); if (!a || a.visible === false || u.has("void") || u.has("untargetable") || sim.hidden(u, me)) continue;
+      const head = this.headAt(a), p = a.root.position, s = a.scale, body = ray(eye, way, V().set(p.x, p.y + 0.35 * s, p.z), V().set(p.x, Math.max(p.y + 0.5 * s, head.y - 0.45 * s), p.z), 0.4 * s), top = ray(eye, way, head, head, HEAD * s), hit = Math.min(body, top);
+      if (hit > start && hit < best) { best = hit; out.on = u.id; out.crit = top < 1e9 && top <= body + 0.35; } // a head in front of the chest counts, as does one over it
+      const to = V().set(p.x, p.y + 1.1 * s, p.z).sub(eye), off = to.angleTo(way); if (to.length() > start && off < close) { close = off; out.near = u.id; }
+    }
+    if (out.on) out.near = out.on;
+    out.point = eye.clone().addScaledVector(way, best).toArray();
+    return out;
+  }
+  behind(me) { const a = this.actors.get(me.id); return a ? this.camera.position.distanceTo(V().set(a.root.position.x, this.camera.position.y, a.root.position.z)) * 0.9 : 3; } // who stands behind you is not in the way
   line(from, to, color, dur, width = 0.03) {
     const len = from.distanceTo(to), m = new THREE.Mesh(new THREE.CylinderGeometry(width, width, len, 6, 1, true), new THREE.MeshBasicMaterial({ color, transparent: true, depthWrite: false }));
     m.position.copy(from).lerp(to, 0.5); m.quaternion.setFromUnitVectors(V().set(0, 1, 0), to.clone().sub(from).normalize());
@@ -443,7 +512,7 @@ export class View {
     const img = e.src && this.o.picture(e.src), kind = e.src && this.o.kind(e.src);
     if (e.type === "shot" && from) {
       from.shot = sim.time;
-      if (this.shown(e.from) || this.shown(e.to)) { const a = this.chest(e.from, 1.5), b = this.chest(e.to, e.crit ? 1.95 : 1.35); if (e.miss) b.add(V().set(0.7, 0.5, 0.7)); this.line(a, b, e.crit ? 0xffffff : 0xfff8ea, 0.09, 0.02); }
+      if (this.shown(e.from) || e.to && this.shown(e.to)) this.bullets(e, sim);
     } else if (e.type === "melee" && from) { from.melee = { t: 0, dur: e.heavy ? 0.6 : 0.35 }; from.model.begin?.(e.heavy ? "heavy" : "light"); }
     else if (e.type === "cast" && from) {
       from.cast = { t: 0, slot: e.slot, dur: 0.55 }; from.model.begin?.("cast", e.slot); this.icon(img, e.from, e.ult ? 1 : 0.75);
@@ -494,11 +563,12 @@ export class View {
       }
       const [vx, vz] = a.v, speed = Math.hypot(vx, vz);
       // Whom you move by hand looks where they run when they have nothing to do with the target.
+      const drive = u === viewer && u.id === "me" && this.drive;
       const roams = u.steering && !u.order.shoot && u !== viewer && speed > 1 && sim.time - a.shot > 0.6 && !a.cast && !a.melee;
       const facing = !roams && target || (speed > 0.5 ? { x: u.x + vx, y: u.y + vz } : null);
-      if (facing && u.alive) { const yaw = Math.atan2(facing.x - u.x, facing.y - u.y); a.yaw += Math.atan2(Math.sin(yaw - a.yaw), Math.cos(yaw - a.yaw)) * smooth; }
-      const status = s => u.has(s), held = u.alive && ["sleep", "lift", "stun"].find(status), acted = held && a.model.shows?.(held), jump = !held && u.effects.find(e => e.src === "dashjump"), up = jump ? 0 : status("airborne") ? 2.4 : status("lift") ? 1.6 : status("void") ? 0.7 : 0;
-      if (jump) { const t = Math.min(1, Math.max(0, (sim.time - (1 - by) * TICK - jump.born) / (jump.until - jump.born))); a.y += (6.4 * t * (1 - t) - a.y) * Math.min(1, dt * 30); } // up 1.6 m and down again
+      if (drive) { if (u.alive) a.yaw = drive.yaw; } else if (facing && u.alive) { const yaw = Math.atan2(facing.x - u.x, facing.y - u.y); a.yaw += Math.atan2(Math.sin(yaw - a.yaw), Math.cos(yaw - a.yaw)) * smooth; }
+      const status = s => u.has(s), held = u.alive && ["sleep", "lift", "stun"].find(status), acted = held && a.model.shows?.(held), high = (from[2] || 0) + ((u.z || 0) - (from[2] || 0)) * by, jump = !held && u.effects.find(e => e.src === "dashjump" && !e.lands), up = jump || high > 0 ? 0 : status("airborne") ? 2.4 : status("lift") ? 1.6 : status("void") ? 0.7 : 0;
+      if (high > 0) a.y = high; else if (jump) { const t = Math.min(1, Math.max(0, (sim.time - (1 - by) * TICK - jump.born) / (jump.until - jump.born))); a.y += (6.4 * t * (1 - t) - a.y) * Math.min(1, dt * 30); } // up 1.6 m and down again
       else a.y += (up - a.y) * Math.min(1, dt * (up ? 6 : 12)); a.fall += ((u.alive ? status("sleep") && !acted ? 0.8 : 0 : 1) - a.fall) * Math.min(1, dt * 6);
       let grow = 1; for (const e of u.effects) if (e.grow) grow *= e.grow;
       a.scale += (grow - a.scale) * Math.min(1, dt * 5);
@@ -507,7 +577,7 @@ export class View {
       if (running) for (const k of ["melee", "cast"]) if (a[k] && (a[k].t += dt) > a[k].dur) a[k] = null;
       const moving = speed > 0.6, lean = (v, p) => Math.max(-0.26, Math.min(0.26, v * 0.013 + p * 0.004));
       const side = vx * Math.cos(a.yaw) - vz * Math.sin(a.yaw), ahead = vx * Math.sin(a.yaw) + vz * Math.cos(a.yaw); // side is their left
-      a.model.update(running ? dt : 0, { yaw: a.yaw, state: held, way: Math.atan2(-side, ahead), since: u.alive ? sim.time - a.shot : 9, shot: a.shot, moving: moving && !up, air: !!jump || up > 1, speed, pace: speed / (u.hero.stats.max_move_speed || 7), lean: [lean(ahead, a.push[0] * Math.sin(a.yaw) + a.push[1] * Math.cos(a.yaw)), lean(side, a.push[0] * Math.cos(a.yaw) - a.push[1] * Math.sin(a.yaw))], shooting: u.alive && sim.time - a.shot < 0.35, melee: a.melee ? a.melee.t / a.melee.dur : -1, casting: !!a.cast, slot: a.cast?.slot, frozen: status("freeze") || status("petrify") || !u.alive });
+      a.model.update(running ? dt : 0, { yaw: a.yaw, state: held, way: Math.atan2(-side, ahead), since: u.alive ? sim.time - a.shot : 9, shot: a.shot, moving: moving && !up, air: !!jump || up > 1 || high > 0.05, pitch: drive && u.alive ? drive.pitch : 0, ready: !!drive && u.alive, speed, pace: speed / (u.hero.stats.max_move_speed || 7), lean: [lean(ahead, a.push[0] * Math.sin(a.yaw) + a.push[1] * Math.cos(a.yaw)), lean(side, a.push[0] * Math.cos(a.yaw) - a.push[1] * Math.sin(a.yaw))], shooting: u.alive && sim.time - a.shot < 0.35, melee: a.melee ? a.melee.t / a.melee.dur : -1, casting: !!a.cast, slot: a.cast?.slot, frozen: status("freeze") || status("petrify") || !u.alive });
       // Who sees whom: through somebody's eyes a stealthed enemy is gone, or an outline up close.
       let alpha = u.alive ? 1 : 0.45, tint = null;
       const hidden = u.effects.find(e => e.status === "stealth");
@@ -531,12 +601,12 @@ export class View {
       const a = z.on && this.actors.get(z.on); if (a) z.obj.position.set(a.root.position.x, 0.05, a.root.position.z);
     }
     if (running) for (const f of [...this.fx]) { f.t += dt; const k = Math.min(1, f.t / f.dur); f.update?.(k); if (k >= 1) { this.fx.splice(this.fx.indexOf(f), 1); if (f.obj) this.scene.remove(f.obj); f.end?.(); } }
-    if (viewer) {
+    const dark = viewer?.effects.find(e => e.dark); this.scene.fog.near = dark ? 3 : 45; this.scene.fog.far = dark ? dark.dark + 4 : 120;
+    if (viewer && this.drive) this.shoulder(dt); else if (viewer) {
       const a = this.actors.get(viewer.id), f = V().set(Math.sin(a.yaw), 0, Math.cos(a.yaw)), right = V().set(-f.z, 0, f.x);
       const want = V().copy(a.root.position).addScaledVector(f, -6.6).addScaledVector(right, 2.6).add(V().set(0, 3.3, 0));
       this.camera.position.lerp(want, 1 - Math.exp(-dt * 7)); this.controls.target.copy(a.root.position).addScaledVector(f, 7).add(V().set(0, 2.1, 0)); this.camera.lookAt(this.controls.target);
-      const dark = viewer.effects.find(e => e.dark); this.scene.fog.near = dark ? 3 : 45; this.scene.fog.far = dark ? dark.dark + 4 : 120;
-    } else { this.scene.fog.near = 45; this.scene.fog.far = 120; this.follow(dt); this.glide(dt); this.controls.update(); }
+    } else { this.follow(dt); this.glide(dt); this.controls.update(); }
     this.controls.enabled = !viewer;
     this.renderer.render(this.scene, this.camera);
   }
@@ -553,11 +623,14 @@ export class View {
     if (mine) c.copy(mine.root.position).setY(0); else { for (const a of this.actors.values()) c.add(a.root.position); c.divideScalar(this.actors.size || 1).setY(0); }
     const go = c.clone().sub(this.middle ||= c.clone()).multiplyScalar(1 - Math.exp(-dt * (this.chase = mine ? Math.min(9, (this.chase || 2) + dt * 7) : 3)));
     this.middle.add(go); this.camera.position.add(go); this.controls.target.add(go); if (this.goal) { this.goal.at.add(go); this.goal.target.add(go); }
+    this.light(this.middle);
+  }
+  light(at) {
     const me = this.actors.get("me"); if (me) this.arcs.position.set(me.root.position.x, 0.01, me.root.position.z);
-    this.sun.target.position.copy(this.middle); this.sun.position.set(-12, 22, 14).add(this.middle); // shadows reach 30 m
+    this.sun.target.position.copy(at); this.sun.position.set(-12, 22, 14).add(at); // shadows reach 30 m
   }
   // ahead is the direction "forward" on the floor, for moving with the keys.
-  ahead() { const eyes = this.actors.get(this.pov); if (eyes) return [Math.sin(eyes.yaw), Math.cos(eyes.yaw)]; const d = V(); this.camera.getWorldDirection(d); const n = Math.hypot(d.x, d.z) || 1; return [d.x / n, d.z / n]; }
+  ahead() { if (this.drive) return [Math.sin(this.drive.yaw), Math.cos(this.drive.yaw)]; const eyes = this.actors.get(this.pov); if (eyes) return [Math.sin(eyes.yaw), Math.cos(eyes.yaw)]; const d = V(); this.camera.getWorldDirection(d); const n = Math.hypot(d.x, d.z) || 1; return [d.x / n, d.z / n]; }
   // stuck is why a hero of the installed game does not move as in the game, if the clips could not be read.
   stuck() { return [...this.actors.values()].map(a => a.model?.d?.error || (a.from === "web" && this.failed?.get(a.hero))).find(Boolean) || ""; }
   sources() { return new Set([...this.actors.values()].map(a => a.from)); }

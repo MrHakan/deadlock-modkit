@@ -15,7 +15,7 @@ import { facts, gradeDiff, imbueDiff, score, spellDamage, spellRanking, statChan
 import { ART, LINE_ICONS, iconButton } from "../tools/dlmod/trainer/icons.mjs";
 import { beside, called } from "../tools/dlmod/trainer/roster.mjs";
 import { ACTIVES, SLOTS, components, invested, isActive, offer, pointsSpent, souls } from "../tools/dlmod/trainer/shop.mjs";
-import { EDGE, rush, steer } from "../tools/dlmod/trainer/motion.mjs";
+import { EDGE, jump, rush, steer, surge } from "../tools/dlmod/trainer/motion.mjs";
 import { moves } from "../tools/dlmod/trainer/moves.mjs";
 import { bundled, changed, past, span, withOld } from "../tools/dlmod/trainer/patches.mjs";
 import { BOUTS, better, bouts } from "../tools/dlmod/trainer/duel.mjs";
@@ -223,6 +223,26 @@ test("a hero moved by hand speeds up, sprints, slows down to shoot and dashes as
   assert.ok(dash() > 9.9 && dash() < 11, `${dash()} m`); assert.ok(dash(0.2) < 9);
   [sim, me] = start(); sim.effect(me, { src: "x", by: me, status: "immobilize", dur: 9 }); assert.equal(rush(sim, me, 0, 1), "stopped"); go(sim, 1); near(me.y, 0);
   [sim, me] = start(); go(sim, 3, 1, 0); assert.ok(me.x < 5.01, "not through the enemy at 6 m"); go(sim, 30); assert.ok(Math.hypot(me.x, me.y) <= EDGE + 1e-9);
+  finite(sim);
+});
+
+test("in control of a hero, jumps, air dashes and dash-jumps cost the game's stamina", () => {
+  const start = (items = []) => { const sim = fight({ items }); return [sim, sim.unit("me")]; }, go = (sim, n, x = 0) => { const u = sim.unit("me"); let top = 0; while (n-- > 0) { steer(sim, u, x, 0, TICK); sim.step(); top = Math.max(top, u.z || 0); } return top; };
+  let [sim, me] = start(); const full = me.stamina;
+  assert.equal(jump(sim, me, 0, 0), ""); assert.ok(me.has("airborne")); near(go(sim, 40), 1.6, 0.1); assert.equal(me.z, 0); assert.ok(!me.has("airborne")); near(me.stamina, full); // a jump is free
+  jump(sim, me, 0, 0); go(sim, 4); jump(sim, me, 0, 0); assert.ok(me.stamina < full - 0.9); const left = me.stamina; jump(sim, me, 0, 0); near(me.stamina, left); // once more in the air, not twice
+  const at = me.x; surge(sim, me, -1, 0); while (me.rush) go(sim, 1, -1); assert.ok(at - me.x > 7.5 && at - me.x < 8.6, `${at - me.x} m`); assert.ok(me.stamina < left - 0.8); const last = me.x; surge(sim, me, -1, 0); assert.ok(!me.rush, "one air dash"); assert.equal(me.x, last);
+  [sim, me] = start(); surge(sim, me, -1, 0); assert.ok(!me.has("airborne")); go(sim, 6, -1); jump(sim, me, -1, 0); assert.ok(me.effects.some(e => e.src === "dashjump")); assert.ok(me.stamina < full - 1.9); assert.ok(Math.hypot(...me.v) > 12, "it keeps the speed of the dash");
+  [sim, me] = start(["upgrade_superior_stamina"]); jump(sim, me, 0, 0); go(sim, 2); jump(sim, me, 0, 0); go(sim, 2); const had = me.stamina; jump(sim, me, 0, 0); assert.ok(me.stamina < had - 0.9, "Stamina Mastery adds one");
+});
+
+test("who aims by hand hits what the crosshair is on, and nothing else", () => {
+  const shots = (aim, order = {}) => { const sim = fight({ order: { shoot: true, accuracy: 0, headshots: 1, ...order } }), me = sim.unit("me"); me.aim = { on: null, crit: false, near: null, yaw: Math.PI / 2, ...aim }; sim.runFor(1); return [sim, me]; };
+  let [sim, me] = shots({}); assert.equal(sim.totals("me").damage, 0); assert.ok(me.ammo < me.S.clip, "bullets into the air are gone too"); assert.equal(sim.targetOf(me), null);
+  [sim] = shots({ on: "foe", near: "foe" }); const body = sim.totals("me").bullet; assert.ok(body > 0, "no dice");
+  [sim] = shots({ on: "foe", near: "foe", crit: true }); assert.ok(sim.totals("me").bullet / body > 1.6);
+  [sim, me] = shots({ near: "foe" }, { shoot: false }); assert.equal(sim.targetOf(me).id, "foe"); me.ammo = 3; sim.reload(me); sim.runFor(me.S.reload + 0.2); assert.equal(me.ammo, me.S.clip, "a reload ends without the trigger");
+  const foe = sim.unit("foe"); foe.x = 2; foe.y = 0; const hp = foe.hp; me.aim.yaw = -Math.PI / 2; assert.equal(sim.melee(me, false), ""); sim.runFor(1); near(foe.hp, hp, 5); me.aim.yaw = Math.PI / 2; sim.melee(me, false); sim.runFor(0.3); assert.ok(foe.hp < hp - 20);
   finite(sim);
 });
 
