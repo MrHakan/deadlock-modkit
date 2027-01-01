@@ -39,6 +39,7 @@ Read this before you change the repository. People should read [README.md](READM
 | Meshy character creator | `creator*.go`, `meshy_client.go`, `workspace*.go` (off with build tag `nomeshy`) |
 | Trainer rules | `trainer/engine.mjs`; items: `items.mjs`; hero abilities: `abilities.mjs`; scenes: `scenarios.mjs`; shop rules and investments: `shop.mjs`; items before a patch: `patches.mjs`; what a set is worth: `goals.mjs`; the search for the best set: `best.mjs`; two builds against each other: `duel.mjs` |
 | Trainer links (*Share*), trainer on the web | `trainer/share.mjs`; `.github/workflows/pages.yml` |
+| Trainer heroes on the web | `trainer/hero.mjs` (materials, bones, weapons in hands, clips); free clips: `clips.json`; the player's own game's clips as a file: `pack.mjs` |
 | Trainer page | `trainer/app.mjs`, `view.mjs`, `control.mjs` (controlling the hero with the mouse), `motion.mjs` (running, jumping, dashing), `sound.mjs`, `roster.mjs` (hero select), `icons.mjs`, `tips.mjs`, `trainer.css`; its own text, English and Turkish: `text.mjs` |
 | HUD suggestions | `src/engine.js` (logic, no Panorama), `src/observer.js` (reads the game's panels), `src/hud.js` (draws) |
 | Counter picks | `src/counters.json` (edited by hand) |
@@ -56,6 +57,7 @@ Paths without a folder are in `tools/dlmod/`.
 | `src/patches.json` | `tools/patch_notes.py` |
 | `tools/dlmod/trainer/data.json`, `history.json` (items before each patch) | `tools/update_trainer_data.py <build>` |
 | `tools/dlmod/trainer/sounds.json` | `tools/update_trainer_sounds.py <build>` |
+| `tools/dlmod/trainer/clips.json` (free animations, CC0) | `tools/update_trainer_clips.py`, needs numpy; no game update changes it |
 | `tools/dlmod/hero_abilities.go` | `go run ./internal/genabilities <build>` in `tools/dlmod` |
 | `tools/dlmod/trainer/icon.svg`, `rsrc_windows_amd64.syso` | `go run ./winres` in `tools/dlmod` |
 | `meshy/` except `assets/` | `dlmod meshy all meshy` (needs the installed game) |
@@ -130,6 +132,7 @@ It stops when the live game build is not `clientVersion`. Every release shows a 
 - Internal hero names differ from the shown ones (`hero_atlas` is Abrams, `hero_gigawatt` is Seven). See `tools/dlmod/heroes.go`.
 
 - A push made by a workflow starts no other workflow, so `game-update.yml` starts `release.yml` and `pages.yml` itself.
+- The game's animation files belong to Valve: never commit them or put them on the web page. `trainer/pack.mjs` has players bring their own.
 - Trainer links (`trainer/share.mjs`) are kept by people: add fields at the end, never change what one means.
 
 ## Documentation style
