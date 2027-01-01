@@ -44,7 +44,7 @@ def catalog(language):
     hero = {
         "id": 1, "class_name": "hero_sample", "name": f"{language} hero", "starting_stats": {"max_health": {"value": 700}},
         "items": {"weapon_primary": "gun", **{f"signature{n}": f"ability_{n}" for n in range(1, 5)}},
-        "standard_level_up_upgrades": {"MODIFIER_VALUE_TECH_POWER": 1.1}, "images": {"icon_hero_card_webp": PICTURE},
+        "standard_level_up_upgrades": {"MODIFIER_VALUE_TECH_POWER": 1.1}, "images": {"icon_hero_card_webp": PICTURE, "name_image": PICTURE}, "tags": [f"{language} tag"],
         "models": {"hero_select": ASSETS + "models/x.glb"},
         "level_info": {"1": {"required_gold": 0}, "2": {"required_gold": 400, "use_standard_upgrade": True, "bonus_currencies": ["EAbilityPoints"]}},
         "cost_bonuses": {slot: [{"gold_threshold": 800, "bonus": 7}] for slot in ("weapon", "vitality", "spirit")},
@@ -80,6 +80,7 @@ class TrainerDataTest(unittest.TestCase):
         self.assertEqual([h["name"][0] for h in self.data["heroes"]], ["English hero"])  # one without abilities stays out
         hero = self.data["heroes"][0]
         self.assertEqual((hero["gun"]["damage"], hero["gun"]["falloff"][0], hero["model"]), (5, 25.4, "models/x.glb"))
+        self.assertEqual((hero["tags"], hero["logo"]), ([["English tag", "Turkish tag"]], hero["card"]))
         self.assertEqual(hero["perBoon"], {"TECH_POWER": 1.1})
         self.assertEqual(self.data["levels"], [[0, 0, 0], [400, 1, 1]])
         ability = self.data["abilities"]["ability_1"]

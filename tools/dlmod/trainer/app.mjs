@@ -5,6 +5,7 @@ import { rush, steer } from "./motion.mjs";
 import { Sim, TICK, distance, imbuable, imbueSlot, index, itemRules, itemState, scaled } from "./engine.mjs";
 import { bundled, changed, past, span, withOld } from "./patches.mjs";
 import { GUN_SECONDS, SHOWN, facts, gradeDiff, imbueDiff, ranking, score, spellDamage, spellRanking, statChange, statDiff, withItem, withoutItem } from "./probe.mjs";
+import { beside, called } from "./roster.mjs";
 import { SCENARIOS } from "./scenarios.mjs";
 import { person, readLink, writeLink } from "./share.mjs";
 import { ART, iconButton, line } from "./icons.mjs";
@@ -12,7 +13,7 @@ import { ACTIVES, GRADES, SLOTS, invested, isActive, offer, pointsSpent, souls, 
 import { Sound } from "./sound.mjs";
 import { STATES, STATS, language, num, pick, secs, setLanguage, statName, statValue, t } from "./text.mjs";
 import { nameTips } from "./tips.mjs";
-import { View, load3D } from "./view.mjs";
+import { Portrait, View, load3D } from "./view.mjs";
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
@@ -200,7 +201,6 @@ function suit(f, want) {
 const option = (value, label, now) => `<option value="${esc(value)}"${String(value) === String(now) ? " selected" : ""}>${esc(label)}</option>`;
 const field = (label, input, out = "") => `<div class="field"><label>${esc(label)}</label>${input}${out ? `<output>${out}</output>` : ""}</div>`;
 const slider = (act, min, max, step, value, label) => `<input type="range" data-act="${act}" min="${min}" max="${max}" step="${step}" value="${value}" aria-label="${esc(label)}">`;
-const heroes = [...data.heroes];
 const tile = (act, attrs, inner, cls = "") => `<button class="tile ${cls}" data-act="${act}" ${attrs}>${inner}</button>`;
 
 // --- the item card ---
@@ -351,7 +351,7 @@ function gradeText(a, n) {
 }
 function renderBar() {
   const u = mine(), h = ix.heroes.get(u.hero), points = data.levels[u.level - 1][2], rest = points - pointsSpent(u.tiers), on = document.activeElement?.closest?.("#bar [id]")?.id;
-  $("bar").innerHTML = `${tile("unit", `data-id="me" data-hint aria-label="${esc(heroName(u) + ", " + t("level") + " " + u.level)}"`, pic(h.icon, "") + `<span class="n">${u.level}</span>`, "face")}
+  $("bar").innerHTML = `<div class="skill"><button class="swap" data-act="roster" id="swap" data-hint data-key="H" aria-label="${t("changeHero")}">${line("swap")}</button>${tile("unit", `data-id="me" data-hint aria-label="${esc(heroName(u) + ", " + t("level") + " " + u.level)}"`, pic(h.icon, "") + `<span class="n">${u.level}</span>`, "face")}</div>
     <div class="group">${h.abilities.map((c, i) => {
       const a = ix.abilities[c], im = u.items.find(x => ix.items.get(x).imbue && (u.imbue[x] ?? 0) === i);
       return `<div class="skill"><div class="grades" aria-hidden="true">${[3, 2, 1].map(n => `<i${u.tiers[i] >= n ? ' class="has"' : ""}>${u.tiers[i] >= n ? "" : GRADES[n - 1]}</i>`).join("")}</div>${tile("raise", `data-slot="${i}" id="ab${i}" data-tip aria-label="${esc(pick(a.name))}, ${t("gradeOf", u.tiers[i])}"`, `${pic(a.img, "")}<kbd>${i + 1}</kbd>${im ? pic(image(im), "badge") : ""}<span class="n"></span><span class="cd"></span>`)}</div>`;
@@ -429,7 +429,7 @@ const drawers = {
       ${field(t("speed"), `<div class="pips">${[0.25, 0.5, 1, 2].map(v => `<button data-act="speed" data-v="${v}" aria-pressed="${v === state.speed}">${num(v)}×</button>`).join("")}</div>`)}
       ${sound ? field(t("sound"), slider("volume", 0, 1, 0.05, state.muted ? 0 : state.volume, t("sound")), Math.round((state.muted ? 0 : state.volume) * 100) + "%") : ""}
       ${field(t("lang"), `<div class="pips">${[["tr", "Türkçe"], ["en", "English"]].map(([k, n]) => `<button data-act="lang" data-v="${k}" lang="${k}" aria-pressed="${k === language()}">${n}</button>`).join("")}</div>`)}
-      <h3>${t("keysTitle")}</h3><dl class="keys">${[[t("space"), "holdFire"], ["R", "autoFire"], ["1–4", "abilities"], ["Z X C V", "keyItems"], ["B", "shop"], ["Q", "lightM"], ["E", "heavyM"], ["F", "parry"], ["Shift", "dash"], ["W A S D", "move"], ["P", "pause"], ["M", "mute"]].map(([k, n]) => `<dt><kbd>${k}</kbd></dt><dd>${t(n)}</dd>`).join("")}</dl>
+      <h3>${t("keysTitle")}</h3><dl class="keys">${[[t("space"), "holdFire"], ["R", "autoFire"], ["1–4", "abilities"], ["Z X C V", "keyItems"], ["B", "shop"], ["H", "changeHero"], ["Q", "lightM"], ["E", "heavyM"], ["F", "parry"], ["Shift", "dash"], ["W A S D", "move"], ["P", "pause"], ["M", "mute"]].map(([k, n]) => `<dt><kbd>${k}</kbd></dt><dd>${t(n)}</dd>`).join("")}</dl>
       <p class="dim">${esc(sourceNote())} ${t("schematic")}</p>
       <button data-act="reset">${t("reset")}</button>
       <p class="app"><img src="icon.svg" width="28" height="28" alt=""> ${TOKEN ? "Deadlock Modkit " + esc(about?.version ?? "") : `<span><a href="${PROJECT}">Deadlock Modkit</a> <span class="dim">${t("getApp")}</span></span>`}</p>`;
@@ -452,7 +452,7 @@ const opened = new Set(["does"]); // the sections of a character that stand open
 const part = (k, title, inner) => `<details data-k="${k}"${opened.has(k) ? " open" : ""}><summary>${title}</summary>${inner}</details>`;
 function unitBody() {
   const u = selected(), me = mine(), h = ix.heroes.get(u.hero), row = data.levels[u.level - 1], o = u.order, foes = state.units.filter(x => (x.role === "enemy") !== (u.role === "enemy"));
-  return `<div class="who ${u.role}">${pic(h.icon, "")}<div class="grow"><span class="dim">${t(u.role)}</span><select data-act="hero" aria-label="${t("hero")}">${heroes.sort((a, b) => pick(a.name).localeCompare(pick(b.name))).map(x => option(x.cls, pick(x.name), u.hero)).join("")}</select></div></div>
+  return `<button class="who ${u.role}" data-act="roster" data-for="${u.id}">${pic(h.icon, "")}<span class="grow"><span class="dim">${t(u.role)}</span><b>${esc(heroName(u))}</b><span>${line("swap")}${t("changeHero")}</span></span></button>
     ${field(t("level"), slider("level", 1, data.levels.length, 1, u.level, t("level")), u.level)}
     ${u !== me ? field(t("distance"), slider("distance", 1.5, 60, 0.5, distance(u, me), t("distance")), num(distance(u, me), 1) + " m") : ""}
     ${part("does", t(u === me ? "ordersMe" : "orders"), deeds(u, h))}
@@ -716,8 +716,8 @@ function realCard(i, u, e) {
     ${itemRules(i)?.missing || itemState(i) === "stats" ? `<p class="dim">${t("statePart")}.</p>` : itemRules(i)?.guess ? `<p class="dim">${t("guess")}: ${esc(pick(itemRules(i).guess))}</p>` : ""}</aside>`;
 }
 // abilityCard is the game's card of an ability, with the values your build gives it, and its three upgrades.
-function abilityCard(u, slot, bar) {
-  const a = abilityOf(u, slot), unit = sim.unit(u.id), S = unit.abilityStats(slot), tr = language() === "tr" ? 1 : 0, tier = u.tiers[slot], label = n => a.props[n] && data.labels[a.props[n].l];
+function abilityCard(u, slot, bar, from = sim) {
+  const a = abilityOf(u, slot), unit = from.unit(u.id), S = unit.abilityStats(slot), tr = language() === "tr" ? 1 : 0, tier = u.tiers[slot], label = n => a.props[n] && data.labels[a.props[n].l];
   const number = n => n === "AbilityCooldown" ? unit.cooldown(slot, S) : unit.value(slot, n, S), value = n => { const l = label(n), v = number(n); return (v > 0 && l[2] !== "-" ? esc(l[2]) : "") + num(v) + esc(l[3]); };
   const has = n => label(n) && Math.abs(number(n)) > 1e-6, charges = unit.maxCharges(unit.abilities[slot]), cool = has("AbilityCooldown");
   const box = b => { if (Array.isArray(b)) return `<div><b>${esc(b[tr])}</b>${has(b[2]) ? `<span>${value(b[2])}</span>` : ""}</div>`; const s = a.props[b].s; return `<div><b>${value(b)}</b><span>${esc(pick(label(b)))}</span>${s?.[0] && GROWS[s[1]] ? `<i class="${GROWS[s[1]]}">×${num(s[0])}</i>` : ""}</div>`; };
@@ -735,22 +735,23 @@ function abilityReal(u, slot, e) {
   return `<aside><h4>${t("realEffect")}</h4><p class="dim">${esc(t(u.tiers[slot] > e.from ? "gradeLast" : "gradeNext", e.from + 1))}</p>${e.diff.length ? `<h5>${esc(pick(a.name))}</h5><ul>${gradeDiffs(a, e.diff)}</ul>` : ""}${fightPart(e.fight)}</aside>`;
 }
 function showTip(el, touch = false) {
-  const cls = el.dataset.cls, i = cls && ix.items.get(cls), slot = cls ? null : +el.dataset.slot, u = el.closest("#shop") ? shopper() : el.closest("#drawer") ? selected() : mine(); if (cls && !i) return;
+  const cls = el.dataset.cls, i = cls && ix.items.get(cls), slot = cls ? null : +el.dataset.slot, hero = el.closest("#roster") && { ...who(castFor), hero: shown }, u = hero || (el.closest("#shop") ? shopper() : el.closest("#drawer") ? selected() : mine()); if (cls && !i) return;
   tipOf = el; tipJob++;
-  const home = $("shop").open ? $("shop") : document.body; if (tip.parentNode !== home) home.append(tip);
+  const home = document.querySelector("dialog[open]") || document.body; if (tip.parentNode !== home) home.append(tip);
   tip.className = touch ? "touch" : ""; tip.style.scale = 1;
   const button = (act, name, off = false) => `<button data-act="${act}" ${i ? `data-cls="${cls}"` : `data-slot="${slot}"`}${off ? " disabled" : ""}>${name}</button>`, close = iconButton("tipclose", "close", t("close"));
   const foot = !touch ? "" : `<div class="row">${i ? button(...u.items.includes(cls) ? ["tipsell", t("sell")] : ["tipbuy", t("buy")]) : button("tipgrade", t("upgrade"), u.tiers[slot] >= GRADES.length) + button("tiplower", t("lower"), !u.tiers[slot]) + button("tipcast", t("use"))}${close}</div>`;
-  const card = i ? gameCard(i, u) : abilityCard(u, slot, !!el.closest("#bar") && !touch);
-  const draw = e => { tip.innerHTML = card + (!e ? "<aside></aside>" : i ? realCard(i, u, e) : abilityReal(u, slot, e)) + foot; if (!tip.matches(":popover-open")) tip.showPopover(); if (!touch) placeTip(el); };
+  const card = i ? gameCard(i, u) : abilityCard(u, slot, !!el.closest("#bar") && !touch, hero ? new Sim(data, { ...state, units: [hero] }) : sim);
+  const draw = e => { tip.innerHTML = card + (hero ? "" : !e ? "<aside></aside>" : i ? realCard(i, u, e) : abilityReal(u, slot, e)) + foot; if (!tip.matches(":popover-open")) tip.showPopover(); if (!touch) placeTip(el); };
   draw(null);
+  if (hero) return; // somebody you only look at
   const job = tipJob; setTimeout(() => { if (job === tipJob) i ? weighItem(i, u, draw) : weighGrade(u, slot, draw); }, 30);
 }
 function placeTip(el) {
   tip.classList.remove("left");
   const fits = Math.min(1, (innerHeight - 16) / tip.offsetHeight); tip.style.scale = fits; // the longest cards in a low window
   const r = el.getBoundingClientRect(), w = tip.offsetWidth * fits, h = tip.offsetHeight * fits, gap = 10, clamp = (v, size, all) => Math.max(8, Math.min(v, all - size - 8));
-  const low = el.matches("#bar *, .slots *"), left = !low && r.right + gap + w > innerWidth - 8 && (r.left - gap - w >= 8 || r.left > innerWidth - r.right);
+  const low = el.matches("#bar *, .slots *, #roster *"), left = !low && r.right + gap + w > innerWidth - 8 && (r.left - gap - w >= 8 || r.left > innerWidth - r.right);
   tip.classList.toggle("left", left);
   tip.style.left = clamp(low ? r.left + r.width / 2 - w / 2 : left ? r.left - gap - w : r.right + gap, w, innerWidth) + "px";
   tip.style.top = clamp(low ? r.top - gap - h : r.top + r.height / 2 - h / 2, h, innerHeight) + "px";
@@ -772,6 +773,72 @@ document.addEventListener("focusin", e => { const el = e.target.closest?.("[data
 document.addEventListener("focusout", e => { if (tipOf === e.target && !tip.classList.contains("touch")) hideTip(); });
 document.addEventListener("scroll", e => { if (tipOf && !tip.contains(e.target)) hideTip(); }, true);
 $("shop").addEventListener("close", hideTip);
+
+// --- the roster: the game's own screen for changing a hero (panorama/layout/popups/citadel_popup_roster_select) ---
+// castFor is who changes, shown the hero looked at, typed the name being typed.
+// touched is who was looked at when a finger came down: the first tap shows a hero, the next one takes them.
+let castFor = "me", shown = "", touched = "", typed = "", typing = 0, staging = 0, portrait = null;
+const cssUrl = path => `url(${data.assets}${path})`;
+function openRoster(id) {
+  const u = who(id) || mine(), box = $("roster"), list = [...data.heroes].sort((a, b) => pick(a.name).localeCompare(pick(b.name), language()));
+  castFor = u.id; shown = typed = ""; hideTip(); held.clear(); box.className = "";
+  box.innerHTML = `<div class="back"></div><div class="stand"></div>
+    <div class="choose"><header>${u === mine() ? "" : `<p>${t(u.role)}</p>`}<h2 id="whom">${t("selectHero")}</h2></header>
+      <div class="heroes">${list.map(h => `<button class="pick${h.cls === u.hero ? " now" : ""}" data-act="hero" data-cls="${h.cls}" aria-label="${esc(pick(h.name))}"${h.cls === u.hero ? ' aria-current="true"' : ""}><i></i>${pic(h.tall, "")}<em></em></button>`).join("")}</div><p class="how">${t("rosterHint")}</p></div>
+    <div class="lift" aria-hidden="true"><i></i><img alt=""><em></em></div><div class="about"></div><p class="typed" role="status"></p>
+    <button class="out" data-act="leave"><kbd>Esc</kbd>${t("close")}</button>`;
+  box.showModal(); preview(u.hero); box.querySelector(".now").focus({ preventScroll: true });
+}
+function preview(cls, over) {
+  const box = $("roster"), h = ix.heroes.get(cls), lift = box.querySelector(".lift");
+  if (over) { // the card under the pointer, lifted out of the row
+    const r = over.getBoundingClientRect(); lift.querySelector("img").src = data.assets + h.tall; lift.style.left = r.right + "px"; lift.style.top = r.top + r.height / 2 + "px";
+  }
+  lift.classList.toggle("on", !!over);
+  if (cls === shown) return; shown = cls;
+  for (const el of box.querySelectorAll(".pick")) el.classList.toggle("at", el.dataset.cls === cls);
+  const [r, g, b] = h.color, dark = r * 0.299 + g * 0.587 + b * 0.114 > 140; box.style.setProperty("--hue", `rgb(${h.color})`); box.style.setProperty("--on-hue", dark ? "#10130d" : "#ffefd7");
+  box.querySelector(".about").innerHTML = `<h3 aria-label="${esc(pick(h.name))}">${h.logo ? `<i style="--art:${cssUrl(h.logo)}"></i>` : ""}${!h.logo || pick(h.name) !== h.name[0] ? `<span>${esc(pick(h.name))}</span>` : ""}</h3>
+    <p class="tags">${(h.tags || []).map(x => `<span>${esc(pick(x))}</span>`).join("")}</p>
+    <div class="kit">${h.abilities.map((c, n) => `<span data-tip data-slot="${n}" role="img" tabindex="0" aria-label="${esc(pick(ix.abilities[c].name))}" style="--art:${cssUrl(ix.abilities[c].img)}"></span>`).join("")}</div><button class="become" data-act="become">${t("chooseThis")}</button>`;
+  clearTimeout(staging); for (const el of box.querySelectorAll(".back, .stand")) el.classList.remove("on");
+  staging = setTimeout(() => stage(h), 150); // not for every card the pointer crosses
+}
+// stage brings the hero's backdrop and the hero: their card's picture, until the model is there.
+function stage(h) {
+  const box = $("roster"), back = box.querySelector(".back"), stand = box.querySelector(".stand"), still = () => box.open && shown === h.cls && stand.isConnected;
+  if (h.back && innerWidth > 820) { const p = new Image(); p.onload = () => { if (still()) { back.style.backgroundImage = cssUrl(h.back); back.classList.add("on"); } }; p.src = data.assets + h.back; }
+  const art = () => { if (still() && !stand.classList.contains("on")) { stand.innerHTML = pic(h.card, "flat"); stand.classList.add("on"); } };
+  if (!view) return art();
+  const wait = setTimeout(art, 400);
+  (portrait ||= new Portrait(view)).show(h).then(there => { clearTimeout(wait); if (!there || !still()) return; stand.replaceChildren(portrait.renderer.domElement); stand.classList.add("on"); }).catch(e => { console.warn(e); clearTimeout(wait); art(); });
+}
+function become(cls) {
+  const u = who(castFor); $("roster").close(); if (!u || u.hero === cls) return;
+  u.hero = cls; if (u !== mine()) state.auto = false; rebuild();
+}
+function write(s) { // typing anywhere in the roster looks for a hero, and is forgotten after a moment
+  typed = s; clearTimeout(typing);
+  const box = $("roster"), found = called(data.heroes, typed), all = [...box.querySelectorAll(".pick")];
+  box.classList.toggle("finding", !!found.length); for (const el of all) el.classList.toggle("found", found.some(h => h.cls === el.dataset.cls));
+  const say = box.querySelector(".typed"); say.textContent = typed; say.classList.toggle("bad", !!typed && !found.length); say.title = found.length || !typed ? "" : t("noHero");
+  if (!typed) return;
+  typing = setTimeout(() => write(""), 2500); all.find(el => el.classList.contains("found"))?.focus();
+}
+function rosterKey(e) {
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  const all = [...$("roster").querySelectorAll(".pick")], k = e.key, at = all.findIndex(el => el.dataset.cls === shown);
+  if (/^Arrow(Left|Right|Up|Down)$/.test(k)) { e.preventDefault(); all[beside(all.map(el => ({ x: el.offsetLeft, y: el.offsetTop })), Math.max(0, at), k)].focus(); }
+  else if (k === "Enter" && !e.target.closest("button:not(.pick)")) { e.preventDefault(); become(shown); }
+  else if (/^[\p{L}\p{N}]$/u.test(k) || (k === " " && typed)) { e.preventDefault(); write(typed + k); }
+  else if (typed && (k === "Backspace" || k === "Escape")) { e.preventDefault(); write(k === "Escape" ? "" : typed.slice(0, -1)); }
+}
+$("roster").addEventListener("keyup", e => { if (e.key === " " && typed) e.preventDefault(); }); // the space in a name presses no card
+$("roster").addEventListener("pointerover", e => { if (byTouch(e)) return; const el = e.target.closest(".pick"); if (el) { if (document.activeElement !== el) document.activeElement?.blur(); preview(el.dataset.cls, el); } else $("roster").querySelector(".lift")?.classList.remove("on"); });
+$("roster").addEventListener("pointerdown", () => { touched = shown; }, true);
+$("roster").addEventListener("pointermove", e => { if (portrait && !byTouch(e)) portrait.lean = (e.clientX / innerWidth - 0.5) * -0.5; }); // the hero turns a little with the mouse
+$("roster").addEventListener("focusin", e => { const el = e.target.closest(".pick"); if (el && el.dataset.cls !== shown) preview(el.dataset.cls); });
+$("roster").addEventListener("close", () => { hideTip(); clearTimeout(staging); clearTimeout(typing); });
 
 // --- names, health and effects over the units ---
 function updatePlates(box, view, sim) {
@@ -862,6 +929,7 @@ const clicks = {
   keep() { const why = mine().items.includes(state.item) ? "" : buy(mine(), state.item); if (why) return told(why); state.trying = null; rebuild(); },
   sell(d, el) { const u = who(actor(el)); if (u !== mine()) state.auto = false; take(u, d.cls); rebuild(); }, clear() { change(() => { for (const c of [...selected().items]) take(selected(), c); }); },
   shop(d) { shopFor = d.for || "me"; find = wanted = said = ""; if (shopFor === "me" && state.trying) { state.trying = null; renderCard(); renderBar(); } $("shop").innerHTML = ""; renderShop(); $("shop").showModal(); $("shop").focus(); }, closeshop() { closeShop(); },
+  roster(d) { openRoster(d.for || "me"); }, hero(d, el, e) { if (byTouch(e) && d.cls !== touched) { $("roster").classList.add("touch"); preview(d.cls); } else become(d.cls); }, become() { become(shown); }, leave() { $("roster").close(); },
   shelf(d) { state.shelf = d.k; find = $("find").value = ""; save(); renderShop(); $("shop").querySelector(".page").scrollTop = 0; },
   tier(d) { change(() => { selected().tiers[+d.slot] = +d.n; }); }, slot(d) { state.imbueSlot = +d.slot; const u = mine(); if (u.items.includes(state.item)) u.imbue[state.item] = +d.slot; if (state.auto) u.order.cast = [0, 1, 2, 3].map(n => n === +d.slot); rebuild(); },
   loop(d) { const o = selected().order, k = d.k; if (k === "shoot" && selected() === mine()) return autoFire(); if (k.startsWith("cast")) order("cast", o.cast.map((v, n) => n === +k[4] ? !v : v)); else if (k === "heavy" || k === "light") order("melee", o.melee === k ? "" : k); else order(k, !o[k]); },
@@ -879,7 +947,7 @@ document.addEventListener("contextmenu", e => {
 document.addEventListener("toggle", e => { const k = e.target.dataset?.k; if (k && e.target.tagName === "DETAILS") opened[e.target.open ? "add" : "delete"](k); }, true);
 const changes = {
   auto: (v, el) => { state.auto = el.checked; if (state.auto && state.item) { choose(state.item); drawer = "scene"; renderTools(); renderDrawer(); } else save(); },
-  hero: v => change(() => { selected().hero = v; }), copy: v => v && change(() => { const u = selected(), o = who(v); u.items = [...o.items]; u.imbue = { ...o.imbue }; }),
+  copy: v => v && change(() => { const u = selected(), o = who(v); u.items = [...o.items]; u.imbue = { ...o.imbue }; }),
   level: v => change(() => { selected().level = +v; }), hpPct: v => change(() => { selected().hpPct = +v; }), immortal: (v, el) => change(() => { state.immortal = el.checked; }),
   distance: v => { change(() => { const u = selected(), me = mine(), far = distance(u, me) || 1, x = far > 0.1 ? (u.x - me.x) / far : 1, y = far > 0.1 ? (u.y - me.y) / far : 0; u.x = me.x + x * v; u.y = me.y + y * v; }); if (!state.pov) refocus(); },
   imbue: (v, el) => change(() => { selected().imbue[el.dataset.cls] = +v; }), headshots: v => order("headshots", +v), accuracy: v => order("accuracy", +v), move: v => order("move", v), target: v => order("target", v || null),
@@ -905,6 +973,7 @@ function pull() { if (!byHand) { byHand = true; if (mine().order.shoot) { setTex
 addEventListener("pointerdown", () => { byKeys = false; }, true);
 addEventListener("keydown", e => {
   if (e.key === "Tab") byKeys = true;
+  if ($("roster").open) return rosterKey(e);
   const slot = (e.key === "Delete" || e.key === "Backspace") && e.target.closest?.("#bar [data-slot]"); if (slot) { e.preventDefault(); grade(+slot.dataset.slot, -1); return; }
   const good = (e.key === "Delete" || e.key === "Backspace") && e.target.closest?.("#shop [data-cls], #hud [data-cls]"); if (good) { e.preventDefault(); sellFrom(good.closest("#shop") ? shopper() : mine(), good.dataset.cls); return; }
   if (e.ctrlKey || e.metaKey || e.altKey || $("shop").open || /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName) && e.target.type !== "checkbox") return;
@@ -914,7 +983,7 @@ addEventListener("keydown", e => {
   if (e.repeat) return;
   const acts = { q: "lightm", e: "heavym", f: "parry", shift: "dash" }, use = document.querySelector(`#hud button[data-key="${CSS.escape(k)}"]`);
   if (k.length === 1 && k >= "1" && k <= "4") act("cast", +k - 1);
-  else if (acts[k]) { e.preventDefault(); act(acts[k]); } else if (k === "r") autoFire(); else if (k === "p") clicks.play(); else if (k === "m" && sound) clicks.mute(); else if (k === "b") { e.preventDefault(); clicks.shop({}); } else if (k === "escape" && drawer) clicks.close(); else if (k === "escape" && older) clicks.versus({}); else if (use) act("use", use.dataset.cls);
+  else if (acts[k]) { e.preventDefault(); act(acts[k]); } else if (k === "r") autoFire(); else if (k === "p") clicks.play(); else if (k === "m" && sound) clicks.mute(); else if (k === "b") { e.preventDefault(); clicks.shop({}); } else if (k === "h") { e.preventDefault(); openRoster("me"); } else if (k === "escape" && drawer) clicks.close(); else if (k === "escape" && older) clicks.versus({}); else if (use) act("use", use.dataset.cls);
 });
 addEventListener("keyup", e => held.delete(e.key.toLowerCase())); addEventListener("blur", () => held.clear());
 addEventListener("keyup", e => { if (e.key === "Meta") held.clear(); }); // a Mac does not tell of keys let go while Cmd is down
@@ -946,6 +1015,7 @@ let last = performance.now(), slowAt = 0;
 function frame(now) {
   requestAnimationFrame(frame);
   const real = Math.min(0.1, (now - last) / 1000), dt = real * state.speed; last = now;
+  if ($("roster").open) { portrait?.draw(real); return; } // it covers the arena, where the fight waits
   if (running) { left += dt; while (left >= TICK - 1e-9) { left -= TICK; walk(TICK); sim.step(); older?.sim.step(); } }
   if (older) for (const e of older.sim.events.splice(0)) pastView?.event(e, older.sim);
   for (const e of sim.events.splice(0)) { view?.event(e, sim); sound?.mixer.event(e, sim); if (e.type !== "shot" && !e.quiet) log.push(e); }

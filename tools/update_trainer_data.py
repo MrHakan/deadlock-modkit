@@ -277,6 +277,9 @@ def hero(english, turkish, by_class):
                         for name, row in (english.get("scaling_stats") or {}).items()},
             "gun": gun(by_class[kit["weapon_primary"]]), "abilities": abilities,
             "color": (english.get("colors") or {}).get("ui") or [200, 200, 200],
+            "tags": [list(pair) for pair in zip(english.get("tags") or [], turkish.get("tags") or english.get("tags") or [])],
+            "tall": image(images.get("top_bar_vertical_image_webp")), "logo": image(images.get("name_image")),
+            "back": image(images.get("background_image_webp")),
             "card": image(images.get("icon_hero_card_webp")), "icon": image(images.get("icon_image_small_webp")),
             "model": image((english.get("models") or {}).get("hero_select"))}
 
