@@ -5,11 +5,12 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { ABILITIES } from "../tools/dlmod/trainer/abilities.mjs";
-import { STATUS, Sim, imbuable, imbueSlot, index, investment, itemRules, itemState } from "../tools/dlmod/trainer/engine.mjs";
+import { STATUS, Sim, TICK, imbuable, imbueSlot, index, investment, itemRules, itemState } from "../tools/dlmod/trainer/engine.mjs";
 import { ITEMS } from "../tools/dlmod/trainer/items.mjs";
 import { facts, gradeDiff, imbueDiff, score, statChange, statDiff, withItem } from "../tools/dlmod/trainer/probe.mjs";
 import { ART, LINE_ICONS, iconButton } from "../tools/dlmod/trainer/icons.mjs";
 import { ACTIVES, SLOTS, components, invested, isActive, offer, pointsSpent, souls } from "../tools/dlmod/trainer/shop.mjs";
+import { EDGE, rush, steer } from "../tools/dlmod/trainer/motion.mjs";
 import { moves } from "../tools/dlmod/trainer/moves.mjs";
 import { bundled, changed, past, span, withOld } from "../tools/dlmod/trainer/patches.mjs";
 import { SCENARIOS } from "../tools/dlmod/trainer/scenarios.mjs";
@@ -163,6 +164,23 @@ test("the scenarios and the page's words", () => {
 // game is drawn in inches, lying down in the middle of the arena (issue 25).
 test("the installed game's heroes keep their size and place", () => {
   assert.match(read("view.mjs"), /mesh\.bindMode = THREE\.DetachedBindMode; mesh\.bind\(/);
+});
+
+test("a hero moved by hand speeds up, sprints, slows down to shoot and dashes as far as the game says", () => {
+  const go = (sim, seconds, x = 0, y = -1) => { const u = sim.unit("me"); for (let n = Math.round(seconds / TICK); n > 0; n--) { steer(sim, u, x, y, TICK); sim.step(); } return Math.hypot(...u.v); };
+  const start = (items = [], order = {}) => { const sim = fight({ items, order }); return [sim, sim.unit("me")]; };
+  let [sim, me] = start();
+  assert.ok(go(sim, TICK) < me.S.speed / 2, "not at full speed at once");
+  near(go(sim, 1), me.S.speed + me.S.sprint); near(go(sim, 1, 0, 0), 0);
+  sim.damage(sim.unit("foe"), me, 10, "spirit", { src: "x" }); near(go(sim, 1), me.S.speed); near(go(sim, 3), me.S.speed + me.S.sprint); // no sprint for 3 s after being hurt
+  [sim, me] = start(["upgrade_sprint_booster"]); assert.ok(me.S.sprint > 2.5); near(go(sim, 0.5), me.S.speed + 2.5, 0.1); near(go(sim, 9), me.S.speed + me.S.sprint);
+  [sim, me] = start([], { shoot: true }); near(go(sim, 1), me.S.speed * 0.7);
+  [sim, me] = start(["upgrade_fleetfoot_boots"], { shoot: true }); near(go(sim, 1), me.S.speed); // that is what Fleetfoot is for
+  const dash = slow => { [sim, me] = start(); if (slow) sim.effect(me, { src: "x", by: me, mods: { dashSlow: slow }, dur: 9 }); assert.equal(rush(sim, me, 0, -3), ""); while (me.rush) go(sim, TICK, 0, 0); return -me.y; };
+  assert.ok(dash() > 9.9 && dash() < 11, `${dash()} m`); assert.ok(dash(0.2) < 9);
+  [sim, me] = start(); sim.effect(me, { src: "x", by: me, status: "immobilize", dur: 9 }); assert.equal(rush(sim, me, 0, 1), "stopped"); go(sim, 1); near(me.y, 0);
+  [sim, me] = start(); go(sim, 3, 1, 0); assert.ok(me.x < 5.01, "not through the enemy at 6 m"); go(sim, 30); assert.ok(Math.hypot(me.x, me.y) <= EDGE + 1e-9);
+  finite(sim);
 });
 
 // The lists are the clips these heroes have in the game (build 6965), less those that play no part here.

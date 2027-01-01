@@ -31,6 +31,7 @@ const STAT = {
   HEAL_AMP_REGEN_PERCENT: "regenIn", STATUS_RESISTANCE: "tenacity", MOVEMENT_SLOW_RESISTANCE: "slowRes",
   MOVEMENT_SPEED_SLOW_PERCENT: "slow", MOVEMENT_SPEED_MAX: "speed", MOVEMENT_SPEED_MAX_PERCENT: "speedPct", SPRINT_SPEED_BONUS: "sprint",
   STAMINA: "stamina", STAMINA_REGEN_PER_SECOND_PERCENTAGE: "staminaRegen", MOVEMENT_GROUND_DASH_REDUCTION_PERCENT: "dashSlow",
+  MOVEMENT_SPEED_WHILE_SHOOTING_PENALTY_REDUCTION_PERCENT: "steady",
   ALL_DAMAGE_MULTIPLIER: "dmgOut", OUTGOING_DAMAGE_PERCENTAGE_CHANGE: "dmgOut", TECH_DAMAGE_MULTIPLIER: "spiritOut",
   ALL_DAMAGE_TAKEN_INCREASE: "taken", BULLET_DAMAGE_TAKEN_INCREASE: "bulletTaken", ALL_DAMAGE_TAKEN_REDUCTION: "takenCut",
   BULLET_EVASION: "evasion", PARRY_COOLDOWN_REDUCTION_FIXED: "parryCd", CRIT_DAMAGE_RECEIVED_SCALE: "critResist",
@@ -248,7 +249,7 @@ class Unit {
     S.mres = cut("mres"); S.mshred = cut("mshred");
     S.bshred = cut("bshred"); S.sshred = cut("sshred");
     for (const k of ["cdr", "icdr", "ultCdr", "chargeCdr", "tenacity", "slowRes", "healCut", "regenCut", "dmgCut", "spiritCut", "takenCut", "evasion", "frSlow", "dashSlow"]) S[k] = cut(k);
-    for (const k of ["range", "radius", "dur", "blife", "slife", "healOut", "healIn", "regenIn", "dmgOut", "spiritOut", "taken", "bulletTaken", "charges", "critResist", "bulletSpeed", "falloff", "staminaRegen", "parryCd"]) S[k] = g(k);
+    for (const k of ["range", "radius", "dur", "blife", "slife", "healOut", "healIn", "regenIn", "dmgOut", "spiritOut", "taken", "bulletTaken", "charges", "critResist", "bulletSpeed", "falloff", "staminaRegen", "parryCd", "steady"]) S[k] = g(k);
     S.stamina = Math.max(0, (st.stamina || 3) + g("stamina"));
     S.slow = cut("slow") * (1 - S.slowRes);
     S.sprint = (st.sprint_speed || 0) + g("sprint") + grow("ESprintSpeed");
@@ -866,7 +867,7 @@ export class Sim {
   // obey carries out what the scenario told the unit to keep doing.
   obey(u, dt) {
     const o = u.order, target = this.targetOf(u);
-    if (!u.stops("move") && target && this.time >= u.busy) {
+    if (!u.steering && !u.stops("move") && target && this.time >= u.busy) { // the keys come first (motion.mjs)
       const far = distance(u, target), close = o.melee ? 2 : 1.5;
       if ((o.move === "approach" || (o.melee && far > (o.melee === "heavy" ? HEAVY_MELEE : LIGHT_MELEE).range * u.S.meleeRange * 0.9)) && far > close) this.walk(u, target, u.S.speed * dt);
       else if (o.move === "retreat" && far < 60) this.walk(u, target, -u.S.speed * dt);
