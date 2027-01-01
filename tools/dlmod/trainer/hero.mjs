@@ -70,7 +70,8 @@ function finish(m) {
 export function shade(m, alpha, tint) {
   const look = m.userData.look;
   m.userData.solid ??= !m.transparent && !(look?.clear < 1);
-  m.transparent = alpha < 1 || !m.userData.solid; m.opacity = alpha * (look?.clear ?? 1);
+  const clear = alpha < 1 || !m.userData.solid; if (clear !== m.transparent) { m.transparent = clear; m.needsUpdate = true; } // or three.js goes on drawing it solid
+  m.opacity = alpha * (look?.clear ?? 1);
   if (!m.emissive) return;
   if (tint && !look?.light) { m.emissive.setHex(tint); m.emissiveIntensity = 0.45; } else if (look) { m.emissive.copy(look.glow); m.emissiveIntensity = look.power; } else m.emissiveIntensity = 0;
 }

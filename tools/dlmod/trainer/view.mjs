@@ -412,6 +412,12 @@ export class View {
     return out;
   }
   behind(me) { const a = this.actors.get(me.id); return a ? this.camera.position.distanceTo(V().set(a.root.position.x, this.camera.position.y, a.root.position.z)) * 0.9 : 3; } // who stands behind you is not in the way
+  // blocks says whether an actor stands between the camera and the one it follows, and so in your sight.
+  blocks(a, viewer) {
+    const eye = this.camera.position, me = this.actors.get(viewer.id), f = this.ahead(), x = a.root.position.x - eye.x, z = a.root.position.z - eye.z;
+    const far = x * f[0] + z * f[1], mine = me ? (me.root.position.x - eye.x) * f[0] + (me.root.position.z - eye.z) * f[1] : 0;
+    return far > -1 && far < mine * 0.9 && Math.abs(x * f[1] - z * f[0]) < 2 * a.scale;
+  }
   line(from, to, color, dur, width = 0.03) {
     const len = from.distanceTo(to), m = new THREE.Mesh(new THREE.CylinderGeometry(width, width, len, 6, 1, true), new THREE.MeshBasicMaterial({ color, transparent: true, depthWrite: false }));
     m.position.copy(from).lerp(to, 0.5); m.quaternion.setFromUnitVectors(V().set(0, 1, 0), to.clone().sub(from).normalize());
@@ -532,7 +538,8 @@ export class View {
       const dark = viewer && viewer.effects.find(e => e.dark);
       if (dark && u !== viewer && Math.hypot(u.x - viewer.x, u.y - viewer.y) > dark.dark) a.visible = false;
       a.root.visible = a.visible;
-      for (const m of a.model.materials) shade(m, alpha, tint);
+      a.veil = (a.veil || 0) + ((viewer && u !== viewer && this.blocks(a, viewer) ? 1 : 0) - (a.veil || 0)) * (1 - Math.exp(-dt * 14)); if (a.veil < 0.01) a.veil = 0;
+      for (const m of a.model.materials) shade(m, alpha * (1 - 0.8 * a.veil), tint);
       const barrier = u.barrier(); a.shell.material.opacity += ((barrier > 0 ? 0.2 : 0) - a.shell.material.opacity) * Math.min(1, dt * 8); a.shell.visible = a.shell.material.opacity > 0.01; a.shell.scale.set(0.95 * a.scale, 1.4 * a.scale, 0.95 * a.scale);
       a.ring.position.y = 0.03 - a.y;
     }
