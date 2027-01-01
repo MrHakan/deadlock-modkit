@@ -238,7 +238,7 @@ def ability(english, turkish, labels, named):
     upgraded = {change[0] for tier in upgrades for change in tier}
     described, translated = english.get("description") or {}, turkish.get("description") or {}
     behaviours = {b.removeprefix("CITADEL_ABILITY_BEHAVIOR_").lower() for b in english.get("behaviours") or []}
-    return {"cls": english["class_name"], "name": [english["name"], turkish["name"]],
+    return {"id": english["id"], "cls": english["class_name"], "name": [english["name"], turkish["name"]],
             "text": card(english, turkish, named),
             "tiers": [[text(described.get(f"t{n}_desc")), text(translated.get(f"t{n}_desc"))] for n in (1, 2, 3)],
             "img": image(english.get("image_webp")),

@@ -15,6 +15,8 @@ from tools.update_catalog import merge, write_catalog
 from tools.patch_notes import collect, format_notes
 from tools.update_counter_stats import compute, download_window, format_stats, latest_gameplay_patch, report
 
+TEXT = json.loads((ROOT / "src/text.json").read_text(encoding="utf-8"))
+
 STOCK = """
 <root><styles><include src="stock.vcss"/></styles><CitadelHud>
   <CitadelHudTopBar id="TopBar"/>
@@ -85,7 +87,7 @@ def read_resource(data):
 
 class PackagingTests(unittest.TestCase):
     def test_patch_keeps_the_base_hud_and_adds_only_its_own_controls(self):
-        root = ET.fromstring(patch_hud(STOCK))
+        root = ET.fromstring(patch_hud(STOCK, TEXT["en"]))
         self.assertEqual(root.find("styles/include").get("src"), "stock.vcss")
         self.assertEqual(root.findall("styles/include")[-1].get("src"), STYLE)
         self.assertEqual(root.find("scripts/include").get("src"), SCRIPT)
@@ -115,17 +117,17 @@ class PackagingTests(unittest.TestCase):
 
     def test_popups_menus_and_tooltips_draw_over_the_counter_panel(self):
         # The panel sits just above the ability bar, where the ability descriptions open.
-        order = [panel.get("id") for panel in ET.fromstring(patch_hud(STOCK)).find("CitadelHud")]
+        order = [panel.get("id") for panel in ET.fromstring(patch_hud(STOCK, TEXT["en"])).find("CitadelHud")]
         self.assertEqual(order, ["TopBar", "CitadelHudHeroShop", "DCIRoot",
                                  "PopupManager", "ContextMenuManager", "TooltipManager"])
         with self.assertRaises(ValueError):
-            patch_hud(STOCK.replace('id="TooltipManager"', 'id="Tooltips"'))
+            patch_hud(STOCK.replace('id="TooltipManager"', 'id="Tooltips"'), TEXT["en"])
 
     def test_patch_refuses_an_incompatible_or_already_patched_layout(self):
         with self.assertRaises(ValueError):
-            patch_hud(STOCK.replace("TopBar\"", "Different\""))
+            patch_hud(STOCK.replace("TopBar\"", "Different\""), TEXT["en"])
         with self.assertRaises(ValueError):
-            patch_hud(patch_hud(STOCK))
+            patch_hud(patch_hud(STOCK, TEXT["en"]), TEXT["en"])
 
     def test_zip_contains_a_self_contained_vpk_with_real_source2_resources(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -143,14 +145,28 @@ class PackagingTests(unittest.TestCase):
             layout = ET.fromstring(read_resource(resources["panorama/layout/hud.vxml_c"]))
             script_path = layout.find("scripts/include").get("src").removeprefix("s2r://") + "_c"
             script = read_resource(resources[script_path])
-            self.assertIn('alertTitle: "Enemy counter purchase"', script)
+            self.assertIn('"alertTitle":"Enemy counter purchase"', script)
             self.assertIn('var DCI_COUNTERS = {"source"', script)
             self.assertIn('var DCI_STATS = {"source"', script)
             self.assertIn('var DCI_PATCHES = {"reviewed"', script)
-            self.assertNotIn("DCI_LANGUAGE", script)
+            self.assertIn('var DCI_LANGUAGE = "en";', script)
+            self.assertNotIn("RAK", script, "only the chosen language is packed")
             style = read_resource(resources["panorama/styles/dci_hud.vcss_c"])
             self.assertIn(".gShopOpen .DCIBox", style)
             self.assertIn(".DCIHidden { visibility: collapse; }", style)
+
+    def test_the_turkish_build_has_turkish_labels_and_text(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            output = Path(tmp) / "dci.zip"
+            build(STOCK, ROOT / "src/catalog.json", output, language="tr")
+            with ZipFile(output) as archive:
+                resources = unpack_vpk(archive.read("pak01_dir.vpk"))
+        layout = ET.fromstring(read_resource(resources["panorama/layout/hud.vxml_c"]))
+        labels = {panel.get("text") for panel in layout.find(".//*[@id='DCIVisibility']").iter() if panel.get("text")}
+        self.assertEqual(labels, {TEXT["tr"][key] for key in ("title", "patched", "waiting", "buyNow", "alertTitle")} | {"!"})
+        script = read_resource(resources["panorama/scripts/dci_hud.vts_c"])
+        self.assertIn('var DCI_LANGUAGE = "tr";', script)
+        self.assertNotIn("Enemy counter purchase", script)
 
     def test_olde_chat_runs_its_script_on_enter_and_falls_back_to_the_stock_event(self):
         root = ET.fromstring(build_olde_chat.patch_chat(STOCK_CHAT))

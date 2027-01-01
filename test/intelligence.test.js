@@ -5,8 +5,16 @@ const test = require("node:test");
 const catalog = require("../src/catalog.json");
 const table = require("../src/counters.json");
 const stats = require("../src/stats.json");
-const { create, validate, formatImpact, formatStats, formatNotes } = require("../src/engine");
+const text = require("../src/text.json");
+const engineModule = require("../src/engine");
+const { validate } = engineModule;
 const { observe } = require("../src/observer");
+
+// English unless a test says otherwise.
+const create = (catalog, counters, stats, patches, words = text.en, column) =>
+  engineModule.create(catalog, counters, stats, patches, words, column);
+const formatImpact = (value, words = text.en) => engineModule.formatImpact(value, words);
+const formatStats = (item, words = text.en) => engineModule.formatStats(item, words);
 
 // Fixed lists for the heroes the tests play against, so a review of the counter table does not change them.
 const counters = {...table, heroes: {...table.heroes,
@@ -336,7 +344,7 @@ test("the bundled scripts produce item rows from stock-shaped cards in scoreboar
       },
       Msg: (line) => { if (!line.endsWith("HUD loaded")) assert.fail(line); },
     },
-    DCI_CATALOG: catalog, DCI_COUNTERS: counters, DCI_STATS: fixture,
+    DCI_LANGUAGE: "en", DCI_TEXT: text.en, DCI_CATALOG: catalog, DCI_COUNTERS: counters, DCI_STATS: fixture,
   });
   const node = (id) => view.FindChildTraverse(id);
   scheduled.shift()();
@@ -387,7 +395,7 @@ test("HUD shows lineup counters and an alert that expires and fires once per pur
       Schedule: (delay, callback) => scheduled.push({delay, callback}),
       Msg: (line) => { if (!line.endsWith("HUD loaded")) assert.fail(line); },
     },
-    DCIEngine: {create, formatImpact, formatStats, formatNotes},
+    DCIEngine: engineModule, DCI_LANGUAGE: "en", DCI_TEXT: text.en,
     DCI_CATALOG: catalog,
     DCI_COUNTERS: counters,
     DCI_STATS: fixture,
@@ -490,7 +498,7 @@ test("HUD marks what to buy now, hides owned items and uses lane counters until 
   const filename = path.resolve(__dirname, "../src/hud.js");
   vm.runInNewContext(fs.readFileSync(filename, "utf8"), {
     $: { GetContextPanel: () => root, Schedule: (delay, callback) => scheduled.push(callback), Msg: (line) => { if (!line.endsWith("HUD loaded")) assert.fail(line); } },
-    DCIEngine: {create, formatImpact, formatStats, formatNotes},
+    DCIEngine: engineModule, DCI_LANGUAGE: "en", DCI_TEXT: text.en,
     DCI_CATALOG: catalog,
     DCI_COUNTERS: counters,
     DCI_STATS: fixture,
@@ -558,7 +566,7 @@ test("HUD flags patched enemies and items and shows what changed on hover", () =
   const filename = path.resolve(__dirname, "../src/hud.js");
   vm.runInNewContext(fs.readFileSync(filename, "utf8"), {
     $: { GetContextPanel: () => root, Schedule: (delay, callback) => scheduled.push(callback), Msg: (line) => { if (!line.endsWith("HUD loaded")) assert.fail(line); } },
-    DCIEngine: {create, formatImpact, formatStats, formatNotes},
+    DCIEngine: engineModule, DCI_LANGUAGE: "en", DCI_TEXT: text.en,
     DCI_CATALOG: catalog, DCI_COUNTERS: counters, DCI_STATS: fixture, DCI_PATCHES: patches,
     DCIObserver: {observe: () => observed},
   }, {filename});
@@ -595,4 +603,77 @@ test("HUD flags patched enemies and items and shows what changed on hover", () =
   nodes.DCIPatchBadge.events.onmouseover();
   assert.equal(nodes.DCITipTitle.text, "Changed in an update without patch notes · counters not reviewed for it yet");
   assert.equal(nodes.DCITipText.text, "Infernus: Afterburn - Damage 10 → 12");
+});
+
+test("the Turkish text has every English entry, fits its row and covers every tagged item", () => {
+  const shape = (value) => typeof value === "string" ? (value.match(/\{\d\}/g) || []).sort().join("")
+    : Object.fromEntries(Object.entries(value).map(([key, inner]) => [key, shape(inner)]));
+  const {tags, patchTitles, ...turkish} = text.tr;
+  const {tags: noTags, patchTitles: noTitles, ...english} = text.en;
+  assert.deepEqual(shape(turkish), shape(english), "the same entries with the same blanks");
+  assert.deepEqual(Object.keys(tags).sort(), Object.keys(table.tags).sort());
+  // A row's second line holds about 45 characters before the game cuts it.
+  for (const tag of Object.values(tags)) assert.ok(`${tag} · ${text.tr.countersMany}`.length <= 45, tag);
+});
+
+test("the Turkish HUD names items and heroes as the game does", () => {
+  const fs = require("node:fs");
+  const path = require("node:path");
+  const vm = require("node:vm");
+  const healbane = {hero: "hero_haze", item: "upgrade_healbane"};
+  const patches = {patches: [{title: "an update without patch notes",
+    heroes: {hero_haze: {lines: ["Sleep Dagger - Cooldown 25 → 30"], more: 2}}, items: {}}]};
+  const run = (localizeToken) => {
+    const nodes = {};
+    const scheduled = [];
+    const root = {
+      IsValid: () => true,
+      BHasClass: () => false,
+      GetParent: () => ({ IsValid: () => true, BHasClass: (name) => name === "gShopOpen" }),
+      FindChildTraverse: (id) => id === "DCIVisibility" ? root : (nodes[id] ||= {
+        FindChildTraverse: root.FindChildTraverse,
+        SetHasClass(name, active) { this[name] = active; },
+        SetPanelEvent(event, handler) { (this.events ||= {})[event] = handler; },
+      }),
+    };
+    vm.runInNewContext(fs.readFileSync(path.resolve(__dirname, "../src/hud.js"), "utf8"), {
+      $: { GetContextPanel: () => root, Schedule: (delay, callback) => scheduled.push(callback), Localize: localizeToken,
+        Msg: (line) => { if (!line.endsWith("HUD loaded")) assert.fail(line); } },
+      DCIEngine: engineModule, DCI_LANGUAGE: "tr", DCI_TEXT: text.tr,
+      DCI_CATALOG: catalog, DCI_COUNTERS: counters, DCI_STATS: fixture, DCI_PATCHES: patches,
+      DCIObserver: {observe: () => ({heroes: lineup, allies: ["hero_inferno", "hero_ghost"], self: "hero_inferno",
+        purchases: [healbane], enemyItems: []})},
+    });
+    scheduled.shift()();
+    return nodes;
+  };
+  const row = Object.fromEntries(catalog.items.map((item) => ["#" + item[1], item]));
+
+  // The game in English: Turkish sentences around the names the shop shows.
+  const english = run((token) => row[token] ? row[token][2] : token);
+  assert.equal(english.DCISource.text, "Rakipler");
+  assert.equal(english.DCIName0.text, "Metal Skin");
+  assert.equal(english.DCIPrice0.text, "3.200");
+  assert.equal(english.DCIReason0.text, "Mermi işlemez · 3 rakibe karşı");
+  assert.equal(english.DCIEvidence0.text, "Karşı:");
+  assert.equal(english.DCIImpact0.text, "+1,5 WR · ~14 dk");
+  assert.equal(english.DCIReason3.text, "Maç verisi");
+  assert.equal(english.DCIEvidence3.text, "En etkili:");
+  assert.equal(english.DCIThreats.text, "Sana karşı: Healbane (Haze)");
+  assert.equal(english.DCIAlertText.text, "Haze, Healbane aldı — etkilediği: sen (Infernus), Lady Geist");
+  assert.equal(english.DCIPatchBadge.text, "DEĞİŞTİ");
+  english.DCIPatchBadge.events.onmouseover();
+  assert.equal(english.DCITipTitle.text,
+    "Değiştiren: yama notu olmayan bir güncelleme · öneriler buna göre henüz gözden geçirilmedi");
+  assert.equal(english.DCITipText.text, "Haze: Sleep Dagger - Cooldown 25 → 30\n    +2 değişiklik daha");
+
+  // The game in Turkish: its own names.
+  const turkish = run((token) => row[token] ? row[token][3] : token);
+  const name = (rows, key) => rows.find((entry) => entry[1] === key)[3];
+  assert.equal(turkish.DCIName0.text, name(catalog.items, "upgrade_metal_skin"));
+  assert.equal(turkish.DCIThreats.text, `Sana karşı: Şifakıran (${name(catalog.heroes, "hero_haze")})`);
+
+  // A game that does not answer leaves the English names.
+  assert.equal(run((token) => token).DCIName0.text, "Metal Skin");
+  assert.equal(run(() => { throw new Error("no such token"); }).DCIName0.text, "Metal Skin");
 });
