@@ -1,0 +1,49 @@
+name: Trainer on the web
+
+# Publishes the item trainer at https://mrhakan.github.io/deadlock-modkit/, where the links its
+# Share button makes lead. It is the folder dlmod serves, as it is. Needs Settings > Pages > Source
+# set to GitHub Actions, once. The Game update workflow starts it after it refreshes the data.
+on:
+  push:
+    branches: [main]
+    paths: [tools/dlmod/trainer/**, docs/images/trainer.png, .github/workflows/pages.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Item trainer tests
+        run: node --test test/trainer.test.mjs
+
+      - name: Put the page together
+        run: |
+          cp -r tools/dlmod/trainer site
+          cp docs/images/trainer.png site/preview.png # what chats show under a link
+
+      - uses: actions/configure-pages@v5
+
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: site
+
+      - id: deployment
+        uses: actions/deploy-pages@v4

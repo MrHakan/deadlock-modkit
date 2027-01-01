@@ -134,4 +134,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ steps.commit.outputs.version }}
-        run: gh workflow run release.yml --ref main -f version="$VERSION"
+        run: |
+          gh workflow run release.yml --ref main -f version="$VERSION"
+          # A push made by a workflow starts no other workflow, so the trainer on the web is asked to follow.
+          gh workflow run pages.yml --ref main || echo "::warning::The trainer on the web keeps its previous data"
