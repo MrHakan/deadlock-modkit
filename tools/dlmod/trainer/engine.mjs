@@ -11,6 +11,7 @@ import { ABILITIES } from "./abilities.mjs";
 export const TICK = 0.05;
 const LIGHT_MELEE = { every: 0.7, range: 3 }, HEAVY_MELEE = { every: 1.5, range: 6 };
 const COMBAT_SECONDS = 5; // out of combat after this long without damage dealt or taken
+const SWING = 0.5; // a swing by hand reaches whoever stands up to 60° off the way they look
 const PARRY_SECONDS = 0.6, PARRY_COOLDOWN = 5, PARRY_STUN = 2.75;
 
 // The game's name for what a value changes -> the simulation's.
@@ -336,8 +337,13 @@ export class Sim {
   enemiesOf(u) { return this.units.filter(o => o.team !== u.team && o.alive); }
   alliesOf(u) { return this.units.filter(o => o.team === u.team && o.alive); }
   near(u, radius, list) { return list.filter(o => distance(u, o) <= radius + 0.01).sort((a, b) => distance(u, a) - distance(u, b)); }
+  // targetOf is whom a unit is up against: the one it was told, or the nearest. Who aims by hand has
+  // an aim, set before every step (app.mjs): on is the unit under the crosshair, if any, crit whether
+  // that is the head, near the one closest to the crosshair for what needs no exact aim, and yaw the
+  // way they look.
   targetOf(u) {
     const chosen = u.order.target && this.unit(u.order.target);
+    if (u.aim) { const o = u.aim.near && this.unit(u.aim.near); return o?.alive ? o : null; }
     if (chosen && chosen.alive && chosen.team !== u.team) return chosen;
     return this.near(u, 1e9, this.enemiesOf(u))[0] || null;
   }
@@ -569,13 +575,13 @@ export class Sim {
 
   // --- the gun ---
   shoot(u, dt) {
-    const target = this.targetOf(u), gun = u.hero.gun;
+    const aim = u.aim, target = aim ? aim.on && this.unit(aim.on) : this.targetOf(u), gun = u.hero.gun;
+    if (u.reloading && this.time >= u.reloadUntil) { u.reloading = false; u.ammo = u.S.clip; this.note("reloaded", { from: u.id }); }
     if (gun.spin) u.spin = Math.min(1, Math.max(0, u.spin + (u.shootingSince >= 0 ? gun.spin[1] : -gun.spin[2]) * dt));
     // A burst once begun is fired to its end, and one that is cut short still has its pause.
     const pause = () => { if (u.burstLeft) { u.burstLeft = 0; u.nextShot += u.gap(0); } };
-    if (!target || !(u.order.shoot || u.burstLeft) || u.stops("shoot") || this.time < u.busy || target.has("untargetable") || this.hidden(target, u)) { pause(); u.shootingSince = -1; return; }
+    if (!(u.order.shoot || u.burstLeft) || u.stops("shoot") || this.time < u.busy || !aim && (!target || target.has("untargetable") || this.hidden(target, u))) { pause(); u.shootingSince = -1; return; }
     if (this.time < u.reloadUntil) return;
-    if (u.reloading) { u.reloading = false; u.ammo = u.S.clip; this.note("reloaded", { from: u.id }); }
     if (u.shootingSince < 0) { u.shootingSince = this.time; u.nextShot = Math.max(u.nextShot, this.time); }
     while (u.nextShot <= this.time + 1e-9) {
       const endless = u.owned.some(o => o.def.endless) || u.effects.some(e => e.endless);
@@ -584,7 +590,8 @@ export class Sim {
       if (!endless) u.ammo -= 1;
       u.burstLeft = (u.burstLeft || gun.burst) - 1;
       u.nextShot += (gun.burst > 1 ? gun.burstCycle : 0) + (u.burstLeft ? 0 : u.gap(u.spin));
-      if (!target.alive || !(u.order.shoot || u.burstLeft)) return;
+      if (aim && u.ammo < 1 && !endless) { pause(); this.reload(u); return; } // as the game does at once
+      if (!aim && !target.alive || !(u.order.shoot || u.burstLeft)) return;
     }
   }
   reload(u) {
@@ -598,9 +605,9 @@ export class Sim {
 
   shot(u, target) {
     this.breakStealth(u);
-    const gun = u.hero.gun, far = distance(u, target);
-    if (this.random() >= u.order.accuracy) { this.note("shot", { from: u.id, to: target.id, miss: true }); return; }
-    const shot = { crit: this.random() < u.order.headshots, wp: 0, flat: 0, extra: 0, mult: 1, pierce: false, repeat: 1, extraTargets: [] };
+    const gun = u.hero.gun, aim = u.aim, far = target ? distance(u, target) : 0;
+    if (aim ? !target?.alive : this.random() >= u.order.accuracy) { this.note("shot", { from: u.id, to: target?.id, miss: true }); return; }
+    const shot = { crit: aim ? aim.crit : this.random() < u.order.headshots, wp: 0, flat: 0, extra: 0, mult: 1, pierce: false, repeat: 1, extraTargets: [] };
     this.hook(u, "bullet", { to: target, far, shot });
     for (const e of u.effects) if (e.onShot) e.onShot(target, shot);
     for (const a of u.abilities) if (a.spec.bullet) a.spec.bullet(this.kit(u, a.slot, target), shot);
@@ -634,12 +641,14 @@ export class Sim {
 
   // --- melee, dash, parry ---
   melee(u, heavy, target = this.targetOf(u)) {
-    if (!target || u.stops("act") || this.time < u.nextMelee || this.time < u.busy) return "busy";
-    const way = heavy ? HEAVY_MELEE : LIGHT_MELEE;
-    if (distance(u, target) > way.range * u.S.meleeRange) return "far";
+    const way = heavy ? HEAVY_MELEE : LIGHT_MELEE, reach = way.range * u.S.meleeRange;
+    if (u.aim) target = this.near(u, reach, this.enemiesOf(u)).find(o => Math.cos(Math.atan2(o.x - u.x, o.y - u.y) - u.aim.yaw) > SWING); // whoever stands in front, or the air
+    if (!target && !u.aim || u.stops("act") || this.time < u.nextMelee || this.time < u.busy) return "busy";
+    if (target && distance(u, target) > reach) return "far";
     u.nextMelee = this.time + way.every; u.busy = Math.max(u.busy, this.time + (heavy ? 0.6 : 0.3));
     this.breakStealth(u);
-    this.note("melee", { from: u.id, to: target.id, heavy });
+    this.note("melee", { from: u.id, to: target?.id, heavy });
+    if (!target) return "";
     this.after(heavy ? 0.45 : 0.15, () => {
       if (!u.alive || !target.alive || u.stops("act")) return;
       const pierces = u.owned.some(o => o.def.throughParry);
@@ -663,12 +672,17 @@ export class Sim {
     this.hook(u, "parryup", {});
     return "";
   }
-  dash(u, jump = true) {
+  // tire takes the stamina for one dash or jump, and says why not if there is none.
+  tire(u) {
     if (u.stops("move") || u.has("nostamina")) return "stopped";
     if (u.stamina < 1) return "stamina";
     u.stamina -= 1;
-    this.note("dash", { from: u.id });
     this.hook(u, "stamina", {});
+    return "";
+  }
+  dash(u, jump = true) {
+    const why = this.tire(u); if (why) return why;
+    this.note("dash", { from: u.id });
     if (jump) { this.effect(u, { src: "dashjump", by: u, status: "airborne", key: "airborne", dur: 0.9 }); this.hook(u, "dashjump", {}); }
     return "";
   }

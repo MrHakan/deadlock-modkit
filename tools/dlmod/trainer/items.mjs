@@ -395,7 +395,7 @@ export const ITEMS = {
       if (c.to !== c.me) { c.show("beam", { at: c.me.id, to: c.to.id, good: true }); c.sim.stepTo(c.to, c.me, 99, 2); }
     },
   },
-  superior_stamina: { missing: ["Air Jump and Air Dash are not simulated.", "Havada zıplama ve atılma simüle edilmez."] },
+  superior_stamina: { airMoves: 1, missing: ["The extra Air Jump or Air Dash counts only while you control the hero, and they go no further.", "İlave havada zıplama veya atılma yalnızca karakteri kontrol ederken sayılır, mesafeleri de artmaz."] },
   veil_walker: { missing: ["There is no cosmic veil in the arena; only the stats count.", "Arenada kozmik perde yok; yalnızca istatistikleri sayılır."] },
   warp_stone: { move: true, active(c) { if (c.to) c.sim.stepTo(c.me, c.to, c.p("AbilityCastRange"), 2); c.buff(["BulletResist"], c.p("CasterBuffDuration")); }, wants: inFight },
   cheat_death: {
