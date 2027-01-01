@@ -7,6 +7,8 @@ import fs from "node:fs";
 import { ABILITIES } from "../tools/dlmod/trainer/abilities.mjs";
 import { earned, outfit, popular, published, upgraded } from "../tools/dlmod/trainer/builds.mjs";
 import { STATUS, Sim, TICK, imbuable, imbueSlot, index, investment, itemRules, itemState } from "../tools/dlmod/trainer/engine.mjs";
+import { GOALS, power } from "../tools/dlmod/trainer/goals.mjs";
+import { bestOrder, curve, levelAt, replay, tiersAt, valueAt, wanted } from "../tools/dlmod/trainer/order.mjs";
 import { ITEMS } from "../tools/dlmod/trainer/items.mjs";
 import { facts, gradeDiff, imbueDiff, score, spellDamage, spellRanking, statChange, statDiff, withItem } from "../tools/dlmod/trainer/probe.mjs";
 import { ART, LINE_ICONS, iconButton } from "../tools/dlmod/trainer/icons.mjs";
@@ -439,4 +441,73 @@ test("every picture of the page is drawn, and a button always has its name", () 
   for (const path of Object.values(ART)) assert.match(path, /^(icons|images)\/[\w/]+\.(svg|webp)$/);
   const used = [...read("app.mjs").matchAll(/\bline\("(\w+)"\)|iconButton\("\w+", "(\w+)"/g)].map(m => m[1] || m[2]);
   assert.ok(used.length > 8); for (const name of used) assert.ok(LINE_ICONS.includes(name), name);
+});
+
+test("a build's worth grows with what serves the goal, and only with that", () => {
+  const worth = (goal, items = [], more = {}) => power(data, { hero: "hero_inferno", level: 15, tiers: [1, 1, 1, 1], items: items.map(c => "upgrade_" + c), imbue: {}, ...more }, goal);
+  const gun = ["rapid_rounds"], life = ["health"];
+  for (const c of [...gun, ...life]) assert.ok(item(c), c);
+  for (const goal of [...GOALS, "use1"]) { const n = worth(goal); assert.ok(Number.isFinite(n) && n > 0, `${goal} is ${n}`); assert.equal(worth(goal), n); }
+  assert.ok(worth("gun", gun) > worth("gun") * 1.02 && worth("tough", life) > worth("tough") * 1.02);
+  near(worth("gun", life), worth("gun"), 0.01);
+  for (const goal of ["gun", "tough", "all"]) assert.ok(worth(goal, [], { level: 30 }) > worth(goal) * 1.1, goal);
+  assert.ok(worth("tough", ["healbane"]) < worth("tough") * 1.35, "nobody dies, so what heals on a kill does not");
+  const healer = ["vampire", "health_stealing_magic", "unstoppable", "colossus"].filter(c => item(c)); // somebody hard to kill still has a number
+  assert.ok(Number.isFinite(worth("tough", healer, { level: 36 })) && worth("tough", healer) > worth("tough"));
+});
+
+const finish = run => { for (;;) { const r = run.next(); if (r.done) return r.value; } };
+const ordering = (items, more = {}) => ({ hero: "hero_haze", tiers: [2, 1, 2, 1], items: items.map(c => "upgrade_" + c), imbue: {}, ...more });
+
+test("souls on the way set the level and the upgrades, as in a match", () => {
+  const levels = data.levels.length;
+  assert.equal(levelAt(data, 0), 1); assert.equal(levelAt(data, 1e9), levels);
+  data.levels.forEach(([n], i) => { if (i) { assert.equal(levelAt(data, n), i + 1); assert.equal(levelAt(data, n - 1), i); } });
+  for (let level = 1; level <= levels; level++) {
+    const tiers = tiersAt(data, level, [3, 2, 3, 1], 2);
+    assert.ok(pointsSpent(tiers) <= data.levels[level - 1][2] && tiers.every((n, i) => n <= [3, 2, 3, 1][i]));
+    assert.ok(tiers[2] === 3 || [0, 1, 3].every(i => tiers[i] === 0) || pointsSpent([0, 0, tiers[2] + 1, 0]) > data.levels[level - 1][2], "the goal's ability comes first");
+  }
+  assert.deepEqual(tiersAt(data, levels, [3, 2, 3, 1], "all"), pointsSpent([3, 2, 3, 1]) <= data.levels.at(-1)[2] ? [3, 2, 3, 1] : tiersAt(data, levels, [3, 2, 3, 1], "all"));
+});
+
+test("the buying order is one the shop sells, and no other order is stronger on the way", () => {
+  const big = data.items.find(i => i.tier === 4 && i.from?.length === 1 && ix.items.get(i.from[0]).from?.length), plain = data.items.filter(i => i.cost < 9999 && !i.from?.length && !data.items.some(o => o.from?.includes(i.cls))).slice(0, 3);
+  assert.ok(big && plain.length === 3);
+  const build = ordering([]); build.items = [big.cls, ...plain.map(i => i.cls)];
+  // A made-up worth, with items that help each other, for which every order can be tried.
+  const points = new Map([[big.cls, 9], [big.from[0], 2], [ix.items.get(big.from[0]).from[0], 1.5], [plain[0].cls, 3], [plain[1].cls, 0], [plain[2].cls, 0.5]]);
+  const worth = b => 10 * b.level + b.items.reduce((n, c) => n + points.get(c), 1) * (b.items.includes(plain[0].cls) && b.items.includes(plain[2].cls) ? 2 : 1) * 10;
+  const score = list => { const steps = replay(ix, list); if (!steps) return -Infinity; return steps.reduce((n, s, i) => i ? n + s.price * Math.log((worth({ level: levelAt(data, steps[i - 1].souls), items: steps[i - 1].items }) + least) / (worth({ level: levelAt(data, steps[i - 1].souls), items: [] }) + least)) : 0, 0); };
+  const all = [...points.keys()], end = build.items.reduce((n, c) => n + souls(ix.items.get(c)), 0), least = worth({ level: levelAt(data, end), items: build.items }) * 0.01;
+  let most = -Infinity;
+  (function walk(list) { if (build.items.every(c => list.includes(c))) most = Math.max(most, score(list)); for (const c of all) if (!list.includes(c)) { const next = [...list, c]; if (replay(ix, next)) walk(next); } })([]);
+  const list = finish(bestOrder(data, build, "all", { worth })), steps = replay(ix, list);
+  assert.ok(steps, "the shop sells it"); assert.deepEqual([...steps.at(-1).items].sort(), [...build.items].sort()); assert.equal(steps.at(-1).souls, end);
+  assert.ok(score(list) >= most * 0.995, `${score(list)} of ${most}`);
+  assert.equal(list.at(-1), plain[1].cls, "what does nothing comes last");
+});
+
+test("a real build gets an order that beats the way it is carried", () => {
+  const build = ordering(["health", "colossus", "rapid_rounds", "chain_lightning"]), own = wanted(ix, build.items);
+  assert.ok(!own.includes("upgrade_health"), "a part of another item is on the way to it");
+  const list = finish(bestOrder(data, build, "gun")), best = finish(curve(data, build, "gun", list, { gains: true })), mine = finish(curve(data, build, "gun", own));
+  const area = points => points.reduce((n, p, i) => i ? n + (p.souls - points[i - 1].souls) * points[i - 1].value : 0, 0);
+  assert.ok(area(best) >= area(mine)); near(best.at(-1).value, mine.at(-1).value, 0.02);
+  assert.equal(best.filter(p => p.was !== undefined).length, list.length);
+  assert.equal(valueAt(best, 0), best[0]); assert.equal(valueAt(best, 1e9), best.at(-1));
+  assert.deepEqual(finish(bestOrder(data, build, "gun")), list, "the same build gets the same order");
+});
+
+test("a build that the shop would not sell still gets an order", () => {
+  const many = data.items.filter(i => isActive(i) && i.cost < 9999 && !i.from?.length).slice(0, ACTIVES + 1).map(i => i.cls), list = finish(bestOrder(data, { ...ordering([]), items: many }, "all", { worth: b => 1 + b.items.length }));
+  assert.deepEqual([...list].sort(), [...many].sort());
+  assert.equal(replay(ix, list), null); assert.equal(replay(ix, list, true).length, many.length);
+  assert.equal(finish(curve(data, { ...ordering([]), items: many }, "all", list, { worth: b => b.items.length })).at(-1).value, many.length);
+  assert.deepEqual(finish(bestOrder(data, ordering([]), "all", { worth: () => 1 })), []);
+});
+
+test("no text of the page is written twice", () => { // the later one would win without a word
+  const keys = [...read("text.mjs").split("export const TEXT")[1].matchAll(/(?:^|[,{]) *(\w+): \[["']/gm)].map(m => m[1]);
+  assert.ok(keys.length > 200); assert.deepEqual(keys.filter((k, i) => keys.indexOf(k) !== i), []);
 });
