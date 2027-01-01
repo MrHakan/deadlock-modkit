@@ -8,6 +8,11 @@ var DCIEngine = (function () {
     return typeof text === "string" ? text.trim().toLowerCase().replace(/[’‘]/g, "'") : "";
   }
 
+  // "{0} bought {1}" with its blanks filled in.
+  function fill(template, values) {
+    return template.replace(/\{(\d)\}/g, function (_, position) { return values[position]; });
+  }
+
   function index(rows) {
     var keys = Object.create(null);
     var aliases = Object.create(null);
@@ -24,10 +29,16 @@ var DCIEngine = (function () {
     };
   }
 
-  function create(catalog, counters, stats, patches) {
+  // text is one language of text.json. Names come from that column of the catalog's rows: 2 for
+  // English (the default), 3 for Turkish.
+  function create(catalog, counters, stats, patches, text, nameColumn) {
+    var NAME = nameColumn || 2;
     var heroes = index(catalog.heroes);
     var items = index(catalog.items);
-    var tags = counters.tags || {};
+    var tags = Object.create(null);
+    [counters.tags || {}, text.tags].forEach(function (source) {
+      Object.keys(source).forEach(function (item) { tags[item] = source[item]; });
+    });
     var table = Object.create(null);
     Object.keys(counters.heroes).forEach(function (hero) {
       if (!heroes.keys[hero]) return;
@@ -45,7 +56,7 @@ var DCIEngine = (function () {
           var row = group === "heroes" ? heroes.keys[key] : items.keys[key];
           if (!row) return;
           (changed[key] = changed[key] || []).push({
-            name: row[2], patch: patch.title, date: patch.date,
+            name: row[NAME], patch: text.patchTitles[patch.title] || patch.title, date: patch.date,
             lines: patch[group][key].lines || [], more: patch[group][key].more || 0,
           });
         });
@@ -75,7 +86,7 @@ var DCIEngine = (function () {
     }
 
     function names(keys) {
-      return keys.map(function (key) { return heroes.keys[key][2]; }).join(" · ");
+      return keys.map(function (key) { return heroes.keys[key][NAME]; }).join(" · ");
     }
 
     function lift(item, hero) {
@@ -99,7 +110,7 @@ var DCIEngine = (function () {
       var result = {
         key: key,
         id: row[0],
-        name: row[2],
+        name: row[NAME],
         cost: row[4],
         category: row[5],
         icon: row[6] || "", // the game's own item texture
@@ -138,7 +149,7 @@ var DCIEngine = (function () {
           score: count,
           rank: pick.rank,
           heroes: pick.heroes,
-          reason: (tag ? tag + " · " : "") + (count === 1 ? "counters 1 enemy" : "counters " + count + " enemies"),
+          reason: (tag ? tag + " · " : "") + (count === 1 ? text.countersOne : fill(text.countersMany, [count])),
           evidence: names(pick.heroes),
         });
       }).sort(function (a, b) {
@@ -166,8 +177,8 @@ var DCIEngine = (function () {
         source: "data",
         score: 0,
         heroes: strongest,
-        reason: "Match data" + (tag ? " · " + tag : ""),
-        evidence: "Strongest vs " + names(strongest),
+        reason: text.matchData + (tag ? " · " + tag : ""),
+        evidence: text.versus.data + " " + names(strongest),
       });
     }
 
@@ -193,8 +204,8 @@ var DCIEngine = (function () {
         source: "lane",
         score: 0,
         heroes: against,
-        reason: "Lane phase" + (tag ? " · " + tag : ""),
-        evidence: "Early vs " + names(against),
+        reason: text.lanePhase + (tag ? " · " + tag : ""),
+        evidence: text.versus.lane + " " + names(against),
       });
       result.impact = totals[best];
       result.minute = null; // the usual buy minute is for the whole match, not for the lane
@@ -240,15 +251,15 @@ var DCIEngine = (function () {
         if (!targets.length) return;
         var targetsYou = targets.indexOf(self) !== -1;
         if (targetsYou) targets = [self].concat(targets.filter(function (hero) { return hero !== self; }));
-        var labels = targets.map(function (hero) { return heroes.keys[hero][2]; });
-        if (targetsYou) labels[0] = "you (" + labels[0] + ")";
+        var labels = targets.map(function (hero) { return heroes.keys[hero][NAME]; });
+        if (targetsYou) labels[0] = fill(text.you, [labels[0]]);
         result.push({
           key: key,
-          buyer: buyer[2],
-          item: item[2],
+          buyer: buyer[NAME],
+          item: item[NAME],
           targets: targets,
           targetsYou: targetsYou,
-          text: buyer[2] + " bought " + item[2] + " — counters " + labels.join(", "),
+          text: fill(text.bought, [buyer[NAME], item[NAME], labels.join(", ")]),
         });
       });
       return result.sort(function (a, b) { return b.targetsYou - a.targetsYou; });
@@ -295,43 +306,47 @@ var DCIEngine = (function () {
     return missing;
   }
 
-  function formatImpact(value) {
+  function formatImpact(value, text) {
     if (value === null || value === undefined) return "";
-    if (Math.round(Math.abs(value) / 10) === 0) return "±0 WR";
-    return (value > 0 ? "+" : "−") + (Math.abs(value) / 100).toFixed(1) + " WR";
+    if (Math.round(Math.abs(value) / 10) === 0) return fill(text.winRate, ["±0"]);
+    return fill(text.winRate, [(value > 0 ? "+" : "−") + (Math.abs(value) / 100).toFixed(1).replace(".", text.decimal)]);
+  }
+
+  // "3,200", or "3.200" in Turkish.
+  function formatPrice(cost, text) {
+    return String(cost).replace(/\B(?=(\d{3})+(?!\d))/g, text.thousands);
   }
 
   // "+0.6 WR · ~14m": the measured change and the typical buy minute, whichever are known.
-  function formatStats(item) {
+  function formatStats(item, text) {
     var parts = [];
-    var impact = formatImpact(item.impact);
+    var impact = formatImpact(item.impact, text);
     if (impact) parts.push(impact);
-    if (typeof item.minute === "number") parts.push("~" + item.minute + "m");
+    if (typeof item.minute === "number") parts.push(fill(text.minute, [item.minute]));
     return parts.join(" · ");
   }
 
   // Tooltip text for patch changes: a title naming the patch, then up to three changes per hero
   // or item and how many more the notes list.
-  function formatNotes(notes) {
+  function formatNotes(notes, text) {
     if (!notes.length) return { title: "", text: "" };
     var patches = [];
     notes.forEach(function (note) {
       if (patches.indexOf(note.patch) === -1) patches.push(note.patch);
     });
-    var title = (patches.length === 1 ? "Changed in " + patches[0] : "Changed in " + patches.length + " patches") +
-      " · counters not reviewed for it yet";
+    var title = fill(text.changedIn, [patches.length === 1 ? patches[0] : fill(text.severalPatches, [patches.length])]);
     var lines = [];
     notes.forEach(function (note) {
       note.lines.forEach(function (line, index) {
         lines.push((index === 0 ? note.name + ": " : "    ") + line);
       });
-      if (note.more) lines.push("    +" + note.more + (note.more === 1 ? " more change" : " more changes"));
+      if (note.more) lines.push("    " + (note.more === 1 ? text.moreChangesOne : fill(text.moreChangesMany, [note.more])));
     });
     return { title: title, text: lines.join("\n") };
   }
 
-  return { create: create, validate: validate, formatImpact: formatImpact, formatStats: formatStats,
-    formatNotes: formatNotes };
+  return { create: create, validate: validate, fill: fill, formatImpact: formatImpact, formatPrice: formatPrice,
+    formatStats: formatStats, formatNotes: formatNotes };
 })();
 
 if (typeof module !== "undefined") module.exports = DCIEngine;
