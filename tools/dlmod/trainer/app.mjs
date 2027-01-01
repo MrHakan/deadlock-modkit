@@ -1,6 +1,7 @@
 // The Item Trainer's page: scenarios, builds, the item pages and the controls around the arena.
 // engine.mjs plays the fight, view.mjs draws it, probe.mjs answers "what does this item do".
 
+import { DAYS, earned, outfit, popular, upgraded } from "./builds.mjs";
 import { rush, steer } from "./motion.mjs";
 import { Sim, TICK, distance, imbuable, imbueSlot, index, itemRules, itemState, scaled } from "./engine.mjs";
 import { bundled, changed, past, span, withOld } from "./patches.mjs";
@@ -176,11 +177,26 @@ function show(cls, old = null) {
   const me = mine();
   versus = old; scouted = "";
   state.item = cls; state.shelf = souls(ix.items.get(cls)) ? ix.items.get(cls).slot : "brawl"; state.selected = "me";
-  if (drawer !== "details" && drawer !== "compare") drawer = "";
+  if (!["details", "compare", "popular"].includes(drawer)) drawer = "";
   const f = factsOf(buildOf(me), cls), says = list => list.some(x => !x.always && sentence(x));
   look(itemRules(ix.items.get(cls))?.on === "ally" ? "ally" : says(f.enemy) ? "enemy" : says(f.ally) && !says(f.me) ? "ally" : "me");
   if (state.auto) suit(f);
   running = true; rebuild(true);
+}
+// wear puts a whole set of items on you, with the level and upgrades that come with it, if any. What
+// you had on before is kept until unwear brings it back; sets tried one after another do not replace it.
+let kept = null, worn = "";
+const wearing = () => { const { level, tiers, items, imbue } = mine(); return { level, tiers: [...tiers], items: [...items], imbue: { ...imbue } }; };
+function wear(items, imbue, more = {}) {
+  if (!kept || JSON.stringify(wearing()) !== worn) kept = wearing();
+  dress({ ...more, items: [...items], imbue: { ...imbue } });
+  worn = JSON.stringify(wearing());
+}
+function unwear() { const was = kept; kept = null; if (was) dress(was); }
+function dress(set) {
+  Object.assign(mine(), set); state.trying = null;
+  const item = set.items.includes(state.item) ? state.item : set.items.at(-1);
+  if (item) show(item); else { state.item = null; rebuild(); }
 }
 // suit sets up the fight in which the item does its thing.
 function suit(f, want) {
@@ -391,7 +407,7 @@ function updateBar() {
 function renderTools() {
   const s = SCENARIOS.find(s => s.id === state.scenario);
   const asleep = sound?.asleep && !state.muted, opens = k => `data-k="${k}" aria-expanded="${drawer === k}"`;
-  $("tools").innerHTML = `<button data-act="open" ${opens("scene")} class="icon" data-hint="${t("scenario")}" aria-label="${t("scenario")}: ${esc(pick(s.name))}">${line("scene")}<b>${esc(pick(s.name))}</b></button>${iconButton("play", "pause", t("pause"), 'id="play" data-key="P"')}${iconButton("restart", "restart", t("restart"))}${sound ? iconButton("mute", state.muted ? "silent" : "sound", t(asleep ? "wakeSound" : "sound"), `data-key="M" aria-pressed="${!state.muted}"`, asleep ? '<i class="dot"></i>' : "") : ""}${iconButton("share", "share", t("share"), `data-hint="${t("shareAbout")}"`)}${iconButton("open", "more", t("more"), opens("more"))}`;
+  $("tools").innerHTML = `<button data-act="open" ${opens("scene")} class="icon" data-hint="${t("scenario")}" aria-label="${t("scenario")}: ${esc(pick(s.name))}">${line("scene")}<b>${esc(pick(s.name))}</b></button>${iconButton("play", "pause", t("pause"), 'id="play" data-key="P"')}${iconButton("restart", "restart", t("restart"))}${sound ? iconButton("mute", state.muted ? "silent" : "sound", t(asleep ? "wakeSound" : "sound"), `data-key="M" aria-pressed="${!state.muted}"`, asleep ? '<i class="dot"></i>' : "") : ""}${iconButton("share", "share", t("share"), `data-hint="${t("shareAbout")}"`)}${iconButton("open", "build", t("buildMenu"), opens("builds"))}${iconButton("open", "more", t("more"), opens("more"))}`;
   document.documentElement.lang = language(); document.title = "Deadlock Modkit: " + t("title");
   renderPlay();
 }
@@ -434,6 +450,8 @@ const drawers = {
       <button data-act="reset">${t("reset")}</button>
       <p class="app"><img src="icon.svg" width="28" height="28" alt=""> ${TOKEN ? "Deadlock Modkit " + esc(about?.version ?? "") : `<span><a href="${PROJECT}">Deadlock Modkit</a> <span class="dim">${t("getApp")}</span></span>`}</p>`;
   } },
+  builds: { title: () => t("buildMenu"), body: () => `<nav class="menu"><button data-act="open" data-k="popular">${line("popular")}<b>${t("popular")}</b><span>${t("popularAbout")}</span></button></nav>` },
+  popular: { title: () => t("popular"), back: "builds", body: popularBody },
   compare: { title: () => t("tabCompare"), back: "more", body: compareBody }, stats: { title: () => t("statsOf", unitName(state.selected)), back: "more", body: statsBody }, log: { title: () => t("tabLog"), back: "more", body: logBody },
 };
 const sourceNote = () => { const from = view && view.sources(); return [no3d || (from?.has("figure") ? "" : t(from?.has("game") ? "modelsGame" : "modelsWeb")), view?.stuck() && t("noClips", view.stuck()), game && game.values ? t("valuesGame", game.build, game.values) : t("valuesData", data.clientVersion)].filter(Boolean).join(". ") + "."; };
@@ -489,6 +507,27 @@ function detailsBody() {
     ${diff.length ? `<section><h3>${esc(t("changesYou", heroName(u), u.level))}</h3>${diffTable(diff, r => esc(statName(r.stat)), (r, v) => statValue(r.stat, v))}<p class="dim">${t("withInvestment")}</p></section>` : ""}
     ${i.from?.length ? `<section><h3>${t("builds")}</h3><div class="row wrap">${i.from.map(link).join("")}</div></section>` : ""}${into.length ? `<section><h3>${t("buildsInto")}</h3><div class="row wrap">${into.map(x => link(x.cls)).join("")}</div></section>` : ""}`;
 }
+
+// --- what players use ---
+const played = new Map(); // hero -> { list } once deadlock-api answered, { failed } when it did not
+function popularBody() {
+  const u = mine(), got = played.get(u.hero);
+  if (!got) {
+    const mark = {}; played.set(u.hero, mark);
+    popular(ix, u.hero).then(list => { mark.list = list; }, e => { console.warn(e); mark.failed = true; }).then(() => { if (drawer === "popular") renderDrawer(); });
+  }
+  if (got?.failed) return `<p>${t("popularFail")}</p><button data-act="repopular">${t("retry")}</button>`;
+  if (!got?.list) return `<p class="dim">…</p>`;
+  if (!got.list.length) return `<p>${t("popularNone")}</p>`;
+  const back = kept ? `<button data-act="unwear">${t("undoWear")}</button>` : "";
+  let any = false;
+  return `<p>${esc(t("popularOf", heroName(u), DAYS))}</p><div class="pubs">${got.list.map((b, n) => {
+    const { items, left } = b.set ||= outfit(ix, b), on = !any && items.length === u.items.length && items.every(c => u.items.includes(c)); any ||= on;
+    return `<button data-act="wear" data-n="${n}" aria-pressed="${on}"><b>${esc(b.name)}</b><span>${t("playedWon", num(b.matches, 0), num(b.wins / b.matches * 100, 0))}</span><span class="set">${items.map(c => pic(image(c), ix.items.get(c).slot)).join("")}</span></button>${on ? `<div class="plan"><p>${t(left.length ? "woreMost" : "woreAll", items.length, u.level, left.length)}</p>${back}${part("plan", t("wholeList"), b.groups.map(g => `<section><h3>${esc(g.optional ? t("optional", groupName(g)) : groupName(g))}</h3><div class="carry">${g.items.map(m => tile("item", `data-cls="${m.cls}" data-tip aria-label="${esc(sourceName(m.cls))}"`, pic(image(m.cls), ""), ix.items.get(m.cls).slot + (u.items.includes(m.cls) ? "" : " spare"))).join("")}</div></section>`).join(""))}</div>` : ""}`;
+  }).join("")}</div>${any ? "" : back}<p class="dim">${t("popularNote")}</p>`;
+}
+// Groups have their author's own names, or one of the game's, which builds hold by its key.
+const groupName = g => { const k = g.name.match(/^#Citadel_HeroBuilds_(Early|Mid|Late|Lane)(Game)?$/)?.[1]; return k ? t("grp" + k) : g.name.startsWith("#") || !g.name.trim() ? t("items") : g.name; };
 
 // --- comparing ---
 const MEASURES = [["dps", "mDps", 1], ["heal", "mHeal", 1], ["taken", "mTaken", -1], ["foes", "mFoes", -1], ["kill", "mKill", -1], ["death", "mDeath", 1]];
@@ -925,6 +964,8 @@ const clicks = {
     const k = d.k, id = actor(el); if (!once) return clicks.loop({ k });
     if (k.startsWith("cast")) act("cast", +k[4], id); else if (k === "use") for (const c of who(id).items) { if (itemRules(ix.items.get(c))?.active) act("use", c, id); } else act({ light: "lightm", heavy: "heavym" }[k] || k, null, id);
   },
+  wear(d) { const b = played.get(mine().hero)?.list?.[+d.n]; if (!b) return; const { items, imbue } = b.set, level = earned(data.levels, items.reduce((n, c) => n + souls(ix.items.get(c)), 0)); wear(items, imbue, { level, ...(b.points.length && { tiers: upgraded(b.points, data.levels[level - 1][2]) }) }); },
+  unwear, repopular() { played.delete(mine().hero); renderDrawer(); },
   versus(d) { drawer = ""; choose(state.item, d.n ? +d.n : null); },
   keep() { const why = mine().items.includes(state.item) ? "" : buy(mine(), state.item); if (why) return told(why); state.trying = null; rebuild(); },
   sell(d, el) { const u = who(actor(el)); if (u !== mine()) state.auto = false; take(u, d.cls); rebuild(); }, clear() { change(() => { for (const c of [...selected().items]) take(selected(), c); }); },
